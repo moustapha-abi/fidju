@@ -70,11 +70,30 @@ class HeldSafetyAlertRepository {
     }
 
     /** Issue d'une alerte en cours, acquise une fois pour toutes ; les valeurs gardées restent. */
-    void recordOutcome(UUID alertId, HeldSafetyAlertOutcome outcome) {
-        jdbc.update(
-                "UPDATE alerts SET held_safety_outcome = :outcome"
-                        + " WHERE id = :id AND status <> 'RESOLVED' AND held_safety_outcome IS NULL",
-                new MapSqlParameterSource().addValue("id", alertId).addValue("outcome", outcome.name()));
+    boolean recordOutcome(UUID alertId, HeldSafetyAlertOutcome outcome) {
+        return jdbc.update(
+                        "UPDATE alerts SET held_safety_outcome = :outcome"
+                                + " WHERE id = :id AND status <> 'RESOLVED' AND held_safety_outcome IS NULL",
+                        new MapSqlParameterSource().addValue("id", alertId).addValue("outcome", outcome.name()))
+                == 1;
+    }
+
+    /**
+     * Ferme une alerte en cours, {@code OPEN} ou {@code ACKNOWLEDGED}, sur l'arrivée de l'alerte réelle : statut, issue
+     * et alerte désignée d'un seul tenant (contrainte {@code alerts_held_safety_outcome_ck}).
+     */
+    boolean closeReceived(UUID alertId, UUID safetyAlertId, Instant resolvedAt) {
+        return jdbc.update(
+                        "UPDATE alerts SET status = 'RESOLVED',"
+                                + " resolved_at = GREATEST(CAST(:resolvedAt AS timestamptz), created_at),"
+                                + " held_safety_outcome = 'SAFETY_ALERT_RECEIVED', safety_alert_id = :safetyAlertId"
+                                + " WHERE id = :id AND type = 'HELD_SAFETY_ALERT' AND status <> 'RESOLVED'"
+                                + " AND held_safety_outcome IS NULL",
+                        new MapSqlParameterSource()
+                                .addValue("id", alertId)
+                                .addValue("safetyAlertId", safetyAlertId)
+                                .addValue("resolvedAt", AlertRepository.utc(resolvedAt)))
+                == 1;
     }
 
     private static MapSqlParameterSource held(HeldSafetyAlertRules.Held held) {

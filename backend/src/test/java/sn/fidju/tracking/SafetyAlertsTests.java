@@ -87,7 +87,8 @@ class SafetyAlertsTests {
             .addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
-    private final SafetyAlerts registry = new SafetyAlerts(alerts, messages, views, mapper, new IdGenerator(), clock);
+    private final SafetyAlerts registry = new SafetyAlerts(
+            alerts, messages, views, mock(HeldSafetyAlerts.class), mapper, new IdGenerator(), clock);
 
     private NewSafetyAlert written;
 

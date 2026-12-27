@@ -239,6 +239,8 @@ class AlertsWebSocketIntegrationTests {
         // ce test n'en suppose aucune.
         jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.rides WHERE driver_id = ?", DRIVER);
+        jdbc.update("DELETE FROM fidju.safety_idempotent_requests WHERE caller_id = ?", DRIVER);
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
                 + " WHERE vehicle_id = ?", V1);
@@ -844,6 +846,87 @@ class AlertsWebSocketIntegrationTests {
         connections.add(connection);
         client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers, connection);
         return connection;
+    }
+
+    /**
+     * Alerte réelle arrivée (ADR 0093) : {@code ALERT_RAISED} de l'alerte {@code SAFETY} avant l'{@code ALERT_UPDATED}
+     * qui ferme l'alerte gardée ; au rejeu, seulement l'{@code ALERT_UPDATED} ; rien pour un rejeu sans alerte gardée.
+     */
+    @Test
+    void theRealSafetyAlertIsRaisedBeforeTheHeldOneIsClosed() throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+
+        UUID key = UUID.randomUUID();
+        String safetyId = triggerSafety(key, ride);
+        Frame first = nextOfThisTest(alerts);
+        Frame second = nextOfThisTest(alerts);
+        assertThat(JSON.readTree(first.body()).get("type").asText()).isEqualTo(ALERT_RAISED);
+        assertThat(alertOf(first).get("id").asText()).isEqualTo(safetyId);
+        assertThat(JSON.readTree(second.body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        JsonNode closed = alertOf(second);
+        assertThat(closed.get("id").asText()).isEqualTo(heldId);
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed.get("heldSafetyOutcome").asText()).isEqualTo("SAFETY_ALERT_RECEIVED");
+        assertThat(closed.get("safetyAlertId").asText()).isEqualTo(safetyId);
+        assertThat(closed).isEqualTo(getAlert("OPERATOR", heldId));
+
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+
+        reportHeldSafety(now.minusSeconds(40), 1);
+        String secondHeld = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        Frame replayed = nextOfThisTest(alerts);
+        assertThat(JSON.readTree(replayed.body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        assertThat(alertOf(replayed).get("id").asText()).isEqualTo(secondHeld);
+        assertThat(alertOf(replayed).get("safetyAlertId").asText()).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+
+        // L'action retirée du téléphone ne fait naître ni NO_LONGER_HELD ni message.
+        reportHeldSafety(now.minusSeconds(30), 0);
+        assertNothingElse(alerts);
+    }
+
+    private static Frame nextOfThisTest(Inbox inbox) throws Exception {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (System.nanoTime() < deadline) {
+            Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null && concernsThisTest(frame)) {
+                return frame;
+            }
+        }
+        throw new AssertionError("Message attendu non reçu.");
+    }
+
+    /** Course en cours du chauffeur sur V1. */
+    private UUID activeRide() {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update("INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
+                        + " created_at, started_at) VALUES (?, 'OPERATEUR', 'EN_COURSE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH',"
+                        + " '+221700000007', 'Client Fictif', 'fr', ?, now(), now())",
+                id, DRIVER, V1, shift, fare, UUID.randomUUID());
+        return id;
+    }
+
+    private String triggerSafety(UUID key, UUID ride) throws Exception {
+        String response = mvc.perform(post("/api/v1/safety/alerts")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(T1).subject(DRIVER.toString()).bearer())
+                        .header("Idempotency-Key", key.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rideId\":\"" + ride + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JSON.readTree(response).get("id").asText();
     }
 
     /** Signalement du téléphone de V1 : {@code held} actions gardées pour le chauffeur, plus aucune si zéro. */

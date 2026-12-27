@@ -57,7 +57,7 @@ class SafetyAlertController {
                         SafetyRules.fingerprint(order),
                         HttpStatus.CREATED.value(),
                         http.getRequestURI(),
-                        stored -> SafetyRules.replayedFor(caller, stored)),
+                        stored -> alerts.replayed(caller, stored)),
                 () -> alerts.trigger(caller, order));
     }
 }

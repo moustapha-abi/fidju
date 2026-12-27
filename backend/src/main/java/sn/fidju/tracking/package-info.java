@@ -25,7 +25,8 @@
  * visible de {@code FLEET_MANAGER} seulement (migration V57), avec ses messages {@code ALERT_RAISED} et
  * {@code ALERT_UPDATED} sur {@code /topic/alerts/driver-activity} ({@code websocket.md}, section 3.8) ; alerte {@code HELD_SAFETY_ALERT}
  * (alerte de sécurité gardée, ADR 0093, migration V58), visible comme {@code SAFETY} sur {@code /topic/alerts}, fermée
- * par l'accusé de réception quand l'alerte gardée est perdue. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * par l'accusé de réception quand l'alerte gardée est perdue, et d'elle-même à l'arrivée de l'alerte réelle
+ * ({@link sn.fidju.tracking.AlertRegistry#closeHeldSafetyAlert}). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}

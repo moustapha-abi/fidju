@@ -31,6 +31,7 @@ class SafetyAlerts implements AlertRegistry {
     private final AlertRepository alerts;
     private final AlertMessages messages;
     private final AlertViews views;
+    private final HeldSafetyAlerts heldSafetyAlerts;
     private final ObjectMapper mapper;
     private final IdGenerator ids;
     private final Clock clock;
@@ -39,12 +40,14 @@ class SafetyAlerts implements AlertRegistry {
             AlertRepository alerts,
             AlertMessages messages,
             AlertViews views,
+            HeldSafetyAlerts heldSafetyAlerts,
             ObjectMapper mapper,
             IdGenerator ids,
             Clock clock) {
         this.alerts = alerts;
         this.messages = messages;
         this.views = views;
+        this.heldSafetyAlerts = heldSafetyAlerts;
         this.mapper = mapper;
         this.ids = ids;
         this.clock = clock;
@@ -71,5 +74,14 @@ class SafetyAlerts implements AlertRegistry {
         StoredAlert stored = alerts.find(id)
                 .orElseThrow(() -> new IllegalStateException("Alerte de sécurité introuvable après son écriture."));
         return new OpenedSafetyAlert(id, now, mapper.valueToTree(views.raiserView(stored)));
+    }
+
+    @Override
+    @Transactional
+    public void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId) {
+        Objects.requireNonNull(tabletId, "tabletId");
+        Objects.requireNonNull(driverId, "driverId");
+        Objects.requireNonNull(safetyAlertId, "safetyAlertId");
+        heldSafetyAlerts.received(tabletId, driverId, safetyAlertId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
     }
 }

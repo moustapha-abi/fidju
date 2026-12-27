@@ -2,6 +2,7 @@ package sn.fidju.safety;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -23,8 +24,9 @@ import sn.fidju.shared.CallingTablet;
  * @param roles rôles du contrat portés par le jeton
  * @param callingVehicleId véhicule de la tablette appelante, pour le rôle {@code DRIVER} ; {@code null} sinon, ou pour
  *     une tablette libre
+ * @param callingTabletId tablette appelante, pour le rôle {@code DRIVER}, même libre ; {@code null} sinon
  */
-record SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId) {
+record SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId, UUID callingTabletId) {
 
     private static final Pattern UUID_FORM =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -32,6 +34,11 @@ record SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     SafetyCaller {
         Objects.requireNonNull(userId, "userId");
         roles = Set.copyOf(roles);
+    }
+
+    /** Appelant sans tablette identifiée. */
+    SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId) {
+        this(userId, roles, callingVehicleId, null);
     }
 
     /**
@@ -55,10 +62,13 @@ record SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId) {
         Set<Role> roles = Arrays.stream(Role.values())
                 .filter(role -> authorities.contains(role.authority()))
                 .collect(Collectors.toUnmodifiableSet());
-        UUID callingVehicle = roles.contains(Role.DRIVER)
-                ? CallingTablet.current().map(CallingTablet::vehicleId).orElse(null)
-                : null;
-        return new SafetyCaller(UUID.fromString(subject), roles, callingVehicle);
+        Optional<CallingTablet> tablet =
+                roles.contains(Role.DRIVER) ? CallingTablet.current() : Optional.empty();
+        return new SafetyCaller(
+                UUID.fromString(subject),
+                roles,
+                tablet.map(CallingTablet::vehicleId).orElse(null),
+                tablet.map(CallingTablet::tabletId).orElse(null));
     }
 
     @Override
