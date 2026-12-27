@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../report/lost_report.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
@@ -62,6 +63,12 @@ class HailedController extends Notifier<HailedState> {
     listenSelf((HailedState? previous, HailedState next) {
       if (previous != null && previous.phase != next.phase && ref.exists(serviceControllerProvider)) {
         ref.read(serviceControllerProvider.notifier).retrySettle();
+      }
+      // Course hélée commencée (ou gardée pour envoi) : l'avis d'un signalement resté sans
+      // suite est retiré (L1-SAF-02, proposition 66). L'état initial est au repos.
+      if (previous?.phase != next.phase &&
+          (next.phase == HailedPhase.active || next.phase == HailedPhase.queued)) {
+        ref.read(lostReportProvider.notifier).clear();
       }
     });
     ref.onDispose(() {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'lost_report.dart';
 import 'report_gateway.dart';
 import 'report_state.dart';
 
@@ -177,6 +178,7 @@ class ReportController extends Notifier<ReportState> {
     } on Object {
       if (!_current(generation, rideId)) return;
       // Erreur interne : le signalement a pu partir, la clé est gardée, rien n'est affirmé.
+      ref.read(lostReportProvider.notifier).retakeUnconfirmed(rideId);
       state = state.copyWith(
         phase: ReportPhase.editing,
         failure: ReportFailure.unexpected,
@@ -189,12 +191,14 @@ class ReportController extends Notifier<ReportState> {
       case ReportSaved():
         _forgetKey();
         ref.read(reportedRidesProvider.notifier).add(rideId);
+        ref.read(lostReportProvider.notifier).retakeSaved(rideId);
         state = state.copyWith(text: '', phase: ReportPhase.done, clearFailure: true);
       case ReportDeclined(:final ReportDecline decline, :final String? traceId):
         // Refus du cœur : la clé de cet essai est épuisée. Sur 409 et 404 du renvoi, le cœur a
         // d'abord rejoué un `201` mémorisé : « rien n'est parti » reste vrai. Sur 403, il ne
         // le dit pas : après un envoi non confirmé, le refus l'écrit « non confirmé ».
         _forgetKey();
+        ref.read(lostReportProvider.notifier).retakeDeclined(rideId);
         state = state.copyWith(
           text: '',
           phase: ReportPhase.declined,
@@ -226,6 +230,7 @@ class ReportController extends Notifier<ReportState> {
         );
       case ReportRetry(:final bool offline, :final ReportFailure? failure, :final String? traceId):
         // La clé est gardée : un nouveau toucher sur le même texte la réutilise.
+        ref.read(lostReportProvider.notifier).retakeUnconfirmed(rideId);
         state = state.copyWith(phase: ReportPhase.editing, textLocked: true);
         if (offline) {
           _setOnline(false);

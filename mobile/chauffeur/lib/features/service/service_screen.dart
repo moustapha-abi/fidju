@@ -14,6 +14,8 @@ import '../offer/widgets/offer_outcome_notice.dart';
 import '../payment/widgets/cash_queued_reminder_card.dart';
 import '../payment/widgets/wave_qr_refused_notice_card.dart';
 import '../queue/queue_screen.dart';
+import '../report/lost_report.dart';
+import '../report/widgets/lost_report_card.dart';
 import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
@@ -55,6 +57,8 @@ class ServiceScreen extends ConsumerWidget {
     // Position introuvable ou localisation coupée : exception de l'écran « Disponible »
     // (service ouvert, aucune course). `null` quand le suivi n'est pas fourni par l'app.
     final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
+    // Signalement resté sans suite, écrit sur « Disponible » (proposition 66).
+    final LostReport? lostReport = ref.watch(lostReportProvider);
 
     // Service non lu (coupure au démarrage) : aucun véhicule affiché, rien n'est lu.
     final bool serviceUnread = state.phase == ServicePhase.offDuty && state.contextUnavailable;
@@ -75,6 +79,7 @@ class ServiceScreen extends ConsumerWidget {
       bool dark = false,
       bool offlineBanner = false,
       bool scrollHint = false,
+      bool tightBody = false,
     }) => ServiceScaffold(
       vehicleTitle: vehicleTitle,
       vehicleSubtitle: vehicleSubtitle,
@@ -82,6 +87,7 @@ class ServiceScreen extends ConsumerWidget {
       actions: actions,
       dark: dark,
       scrollHint: scrollHint,
+      tightBody: tightBody,
       banner: stackBanners(
         alertStrip,
         offlineBanner
@@ -226,6 +232,7 @@ class ServiceScreen extends ConsumerWidget {
                   () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
                   notice,
                   loadFailure,
+                  lostReport,
                 ),
         ),
       ),
@@ -292,6 +299,7 @@ typedef _ScaffoldBuilder =
       bool dark,
       bool offlineBanner,
       bool scrollHint,
+      bool tightBody,
     });
 
 Widget _offDuty(
@@ -727,15 +735,23 @@ Widget _available(
   VoidCallback onHailed,
   String? notice,
   Widget? loadFailure,
+  LostReport? lostReport,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   final Shift? shift = state.shift;
+  // Un message à la fois : l'avis attend la fin du message de 8 secondes de « Disponible ».
+  final LostReport? shownReport = notice == null ? lostReport : null;
+  // Tant que l'avis est là, l'écran se resserre pour que tout tienne sans défiler : ligne du
+  // service repliée, état sur deux lignes, compteurs repliés à texte agrandi.
+  final bool compact = shownReport != null && shownReport.kind != LostReportKind.saved;
+  final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.15;
   return scaffold(
     dark: true,
     // Texte agrandi : la zone centrale défile (message de fin, échec de lecture, bloc vert)
     // et un indice dit qu'il reste du contenu sous le bord.
     scrollHint: true,
+    tightBody: compact,
     // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
     // du pouce (maquette « Disponible »).
     actions: <Widget>[
@@ -757,7 +773,7 @@ Widget _available(
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (shift != null)
+        if (shift != null && !compact)
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: Text(
@@ -784,6 +800,8 @@ Widget _available(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: loadFailure,
           ),
+        // Signalement non envoyé, non confirmé ou refusé : reste jusqu'à un de ses boutons.
+        if (shownReport != null) LostReportCard(lost: shownReport),
         // Encaissement en espèces encore en file : rappel au-dessus de l'état, sans rien
         // désactiver (L1-PAY-01, proposition 52).
         const CashQueuedReminderCard(),
@@ -793,7 +811,9 @@ Widget _available(
           liveRegion: true,
           container: true,
           child: Container(
-            padding: const EdgeInsets.all(FidjuSpacing.xl),
+            padding: compact
+                ? const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.sm)
+                : const EdgeInsets.all(FidjuSpacing.xl),
             decoration: BoxDecoration(
               color: FidjuColors.green,
               borderRadius: BorderRadius.circular(FidjuRadii.card),
@@ -816,17 +836,23 @@ Widget _available(
                         child: Text(
                           l10n.serviceAvailableTitle,
                           maxLines: 1,
-                          style: text.displayLarge!.copyWith(color: FidjuColors.white, fontSize: 40),
+                          style: text.displayLarge!.copyWith(
+                            color: FidjuColors.white,
+                            fontSize: compact ? 28 : 40,
+                          ),
                         ),
                       ),
                       Text(
                         l10n.serviceAvailableWaiting,
-                        style: text.titleLarge!.copyWith(color: FidjuColors.white),
+                        style: (compact ? text.bodyLarge! : text.titleLarge!).copyWith(
+                          color: FidjuColors.white,
+                        ),
                       ),
-                      Text(
-                        l10n.serviceAvailableHint,
-                        style: text.bodyLarge!.copyWith(color: FidjuColors.white),
-                      ),
+                      if (!compact)
+                        Text(
+                          l10n.serviceAvailableHint,
+                          style: text.bodyLarge!.copyWith(color: FidjuColors.white),
+                        ),
                     ],
                   ),
                 ),
@@ -836,8 +862,10 @@ Widget _available(
         ),
         // Compteurs du jour lus au cœur, entre l'état et « Course hélée » (charte).
         // Relus à chaque retour sur « Disponible » : l'écran est reconstruit.
-        const SizedBox(height: FidjuSpacing.sm),
-        DayCountersView(shiftId: shift?.id),
+        if (!(compact && largeText)) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.sm),
+          DayCountersView(shiftId: shift?.id),
+        ],
       ],
     ),
   );

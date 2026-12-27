@@ -15,12 +15,16 @@ import '../ride/widgets/ride_scaffold.dart';
 import '../service/widgets/service_button.dart';
 import '../service/widgets/service_notice.dart';
 import '../service/widgets/service_scaffold.dart';
+import 'lost_report.dart';
 import 'report_controller.dart';
 import 'report_gateway.dart';
 import 'report_state.dart';
 
 /// Ouvre l'écran « Signaler un passager » de la course [rideId] par-dessus l'écran d'origine
 /// (« Course payée », ou « Disponible » après l'annulation).
+///
+/// [fromNotice] : ouvert par « Refaire le signalement » de l'avis de « Disponible »
+/// (proposition 66) ; le bouton secondaire dit alors « Revenir à Disponible ».
 ///
 /// Remet le parcours à une saisie vide AVANT de poser l'écran : jamais le texte d'un
 /// signalement précédent. À l'enregistrement, l'écran se ferme ; l'écran d'origine affiche
@@ -30,6 +34,7 @@ Future<void> openReportScreen(
   required String rideId,
   required ReportOrigin origin,
   String? pickupLabel,
+  bool fromNotice = false,
 }) {
   ProviderScope.containerOf(context, listen: false)
       .read(reportControllerProvider.notifier)
@@ -38,7 +43,8 @@ Future<void> openReportScreen(
   final ModalRoute<Object?>? originRoute = ModalRoute.of(context);
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (BuildContext routeContext) => ReportScreen(originRoute: originRoute),
+      builder: (BuildContext routeContext) =>
+          ReportScreen(originRoute: originRoute, fromNotice: fromNotice),
     ),
   );
 }
@@ -50,7 +56,10 @@ Future<void> openReportScreen(
 /// Ne fait aucun appel réseau : tout passe par [ReportController]. « Revenir à la course »
 /// ferme l'écran sans rien envoyer. Aucune identité du passager n'est affichée.
 class ReportScreen extends ConsumerStatefulWidget {
-  const ReportScreen({super.key, this.originRoute});
+  const ReportScreen({super.key, this.originRoute, this.fromNotice = false});
+
+  /// Saisie rouverte depuis l'avis de « Disponible ».
+  final bool fromNotice;
 
   /// Route de l'écran d'origine. Quand elle est poussée par-dessus l'accueil (encaissement,
   /// paiement Wave), elle cacherait la course proposée ou attribuée : elle est retirée aussi.
@@ -76,6 +85,9 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   /// Une proposition de course, ou une course attribuée par l'opérateur, est arrivée pendant
   /// la rédaction : elle passe devant, l'écran se ferme et le texte est perdu.
   bool _offerFirst = false;
+
+  /// Course proposée ou attribuée qui ferme l'écran.
+  String? _closingRideId;
 
   @override
   void initState() {
@@ -110,12 +122,19 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
             (previous.phase == OfferPhase.accepted && previous.rideId == next.rideId));
     if (!arrived || already) return;
     _offerFirst = true;
+    _closingRideId = next.isOffering ? next.offer?.rideId : next.rideId;
     _closeForOffer();
   }
 
   void _closeForOffer() {
     if (!mounted || !_offerFirst) return;
-    if (ref.read(reportControllerProvider).phase == ReportPhase.sending) return;
+    final ReportState report = ref.read(reportControllerProvider);
+    if (report.phase == ReportPhase.sending) return;
+    _offerFirst = false;
+    // Le chauffeur saura au retour sur « Disponible » ce qu'est devenu le signalement. Le
+    // texte n'est pas repris.
+    final LostReport? lost = LostReport.of(report, closingRideId: _closingRideId);
+    if (lost != null) ref.read(lostReportProvider.notifier).record(lost);
     _text.clear();
     // Retrait direct, comme `_CloseOnOffer` : aucune image à attendre, la proposition est
     // montrée tout de suite (un post-frame que rien ne programme la laisserait cachée).
@@ -334,7 +353,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           onPressed: state.canSend ? () => unawaited(_controller.send()) : null,
         ),
         RideButton(
-          label: l10n.reportBack,
+          label: widget.fromNotice ? l10n.lostReportBack : l10n.reportBack,
           secondary: true,
           onPressed: sending ? null : _back,
         ),
@@ -392,7 +411,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         extra: state.declineUnconfirmed ? l10n.reportDeclinedUnconfirmed : l10n.reportDeclinedNext,
         traceId: state.traceId,
       ),
-      actions: <Widget>[ServiceButton(label: l10n.reportBack, onPressed: _back)],
+      actions: <Widget>[
+        ServiceButton(
+          label: widget.fromNotice ? l10n.lostReportBack : l10n.reportBack,
+          onPressed: _back,
+        ),
+      ],
     );
   }
 }

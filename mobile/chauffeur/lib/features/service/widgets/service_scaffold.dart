@@ -21,6 +21,7 @@ class ServiceScaffold extends StatelessWidget {
     this.banner,
     this.dark = false,
     this.scrollHint = false,
+    this.tightBody = false,
   });
 
   /// Ligne forte de l'en-tête, par exemple « Tricycle 02 ». `null` quand le
@@ -44,6 +45,10 @@ class ServiceScaffold extends StatelessWidget {
   /// Indice visible quand le corps défile encore vers le bas : dégradé de 24 dp et
   /// chevron au pied du corps (texte agrandi). Sans effet quand tout tient à l'écran.
   final bool scrollHint;
+
+  /// Marge haute du corps réduite, pour que tout tienne sans défiler (avis d'un signalement
+  /// resté sans suite sur « Disponible »).
+  final bool tightBody;
 
   @override
   Widget build(BuildContext context) {
@@ -131,9 +136,9 @@ class ServiceScaffold extends StatelessWidget {
                           child: HintedScroll(
                             hint: scrollHint,
                             background: dark ? FidjuColors.black : FidjuColors.white,
-                            padding: const EdgeInsets.fromLTRB(
+                            padding: EdgeInsets.fromLTRB(
                               FidjuSpacing.lg,
-                              FidjuSpacing.xl,
+                              tightBody ? FidjuSpacing.md : FidjuSpacing.xl,
                               FidjuSpacing.lg,
                               FidjuSpacing.sm,
                             ),

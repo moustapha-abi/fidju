@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../offer/offer_controller.dart' show offerResumeRideIdProvider;
 import '../queue/queue_gateway.dart' show queueGatewayProvider;
+import '../report/lost_report.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -114,6 +115,16 @@ class ServiceController extends Notifier<ServiceState> {
 
   @override
   ServiceState build() {
+    // Service fermé, ailleurs compris, ou remplacé : l'avis d'un signalement resté sans
+    // suite est effacé (L1-SAF-02, proposition 66). L'état initial (lecture en cours) est
+    // écarté : rien n'est modifié pendant la construction.
+    listenSelf((ServiceState? previous, ServiceState next) {
+      final String? shiftId = previous?.shift?.id;
+      if (previous == null || shiftId == null || next.phase == ServicePhase.loading) return;
+      if (next.shift?.id != shiftId || (next.shiftClosed && !previous.shiftClosed)) {
+        ref.read(lostReportProvider.notifier).clear();
+      }
+    });
     _generation++;
     _onlineDuringLoad = false;
     _onlineInFlow = false;
