@@ -1,5 +1,6 @@
 import { Alert, ALERT_ACKNOWLEDGEMENT_COMMENT_MAX, AlertType } from '../../api/alert.models';
 import { BackofficeRole } from '../../auth/roles';
+import { isHeldSafety, isLostHeldSafety } from '../live-fleet/held-safety';
 
 /**
  * Rôles du contrat (`x-roles`) de `acknowledgeAlert` : opérateur d'exploitation, gestionnaire de
@@ -46,6 +47,9 @@ export function hasExpiredActions(alert: Pick<Alert, 'type' | 'expiredActions'>)
 
 /** Clé du texte d'introduction du volet de prise en charge, selon le type de l'alerte. */
 export function acknowledgementIntroKey(alert: Alert): string {
+  if (isHeldSafety(alert)) {
+    return isLostHeldSafety(alert) ? 'alertAck.intro.heldSafetyLost' : 'alertAck.intro.heldSafety';
+  }
   if (alert.type === 'HELD_DRIVER_ACTIONS') {
     if (!hasExpiredActions(alert)) {
       return 'alertAck.intro.heldKept';

@@ -12,16 +12,16 @@
   }
 </p>
 
-@if (items().length > 0) {
+@if (items().length > 0 || store.heldReceived().length > 0) {
   <section class="safety-block" aria-labelledby="safety-alerts-title" data-testid="safety-alerts">
     <div class="safety-head">
       <!-- Titre ciblable : le focus y revient si la carte de l'alerte a disparu. -->
       <h2 id="safety-alerts-title" class="safety-title" tabindex="-1">
         {{ 'liveFleet.safety.title' | translate }}
       </h2>
-      <p class="safety-summary" data-testid="safety-alerts-summary">
-        {{ summaryKey() | translate: { count: toAcknowledgeCount() } }}
-      </p>
+      @if (items().length > 0) {
+        <p class="safety-summary" data-testid="safety-alerts-summary">{{ summary() }}</p>
+      }
       @if (rows().scrollable.length > rows().visible) {
         <p class="safety-scroll" data-testid="safety-alerts-scroll">
           {{ 'liveFleet.safety.scroll' | translate: { count: items().length } }}
@@ -32,7 +32,9 @@
     @if (rows().fixed.length > 0) {
       <ul class="safety-list" data-testid="safety-alerts-list">
         @for (alert of rows().fixed; track alert.id) {
-          <ng-container *ngTemplateOutlet="row; context: { $implicit: alert }" />
+          <ng-container
+            *ngTemplateOutlet="held(alert) ? heldRow : row; context: { $implicit: alert }"
+          />
         }
       </ul>
     }
@@ -44,9 +46,21 @@
         [style.max-height.px]="scrollableHeight()"
       >
         @for (alert of rows().scrollable; track alert.id) {
-          <ng-container *ngTemplateOutlet="row; context: { $implicit: alert }" />
+          <ng-container
+            *ngTemplateOutlet="held(alert) ? heldRow : row; context: { $implicit: alert }"
+          />
         }
       </ul>
+    }
+    <!-- Ligne visible, sans zone annoncée : l'annonce passe par la zone assertive du bandeau. -->
+    @for (line of store.heldReceived(); track line.id) {
+      <p class="held-received" data-testid="safety-held-received">
+        <svg class="held-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8 12.5 2.8 2.8L16.5 9.5" />
+        </svg>
+        <span>{{ 'liveFleet.heldSafety.received' | translate: { plate: line.plate } }}</span>
+      </p>
     }
   </section>
 }
@@ -226,12 +240,91 @@
   </li>
 </ng-template>
 
+<ng-template #heldRow let-alert>
+  @let open = alert.status === 'OPEN';
+  @let count = heldCount(alert);
+  <li
+    class="safety-card held-card"
+    [class.held-card-open]="open"
+    [class.held-card-handled]="!open"
+    tabindex="-1"
+    [attr.data-safety-alert]="alert.id"
+    [attr.aria-label]="'liveFleet.heldSafety.cardLabel' | translate: { plate: plateOf(alert) }"
+    data-testid="safety-held-alert"
+  >
+    <div class="held-who">
+      <p class="held-head">
+        <svg class="held-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
+          />
+        </svg>
+        <span class="held-title">{{ 'liveFleet.heldSafety.title' | translate }}</span>
+        <span class="badge held-badge" data-testid="safety-held-status">{{
+          heldBadgeKey(alert) | translate
+        }}</span>
+      </p>
+      <p class="card-time" data-testid="safety-held-who">
+        @if (driverName(alert.driver); as name) {
+          {{ name }} ·
+        }
+        {{ plateOf(alert) }} ·
+        @if (alert.vehicle?.fleetNumber; as fleetNumber) {
+          {{ 'liveFleet.fleetNumber' | translate: { fleet: fleetNumber } }} ·
+        }
+        {{
+          (count === 1 ? 'liveFleet.heldSafety.countOne' : 'liveFleet.heldSafety.countMany')
+            | translate: { count: count }
+        }}
+      </p>
+      <p class="card-time" data-testid="safety-held-dates">
+        {{ 'liveFleet.heldSafety.oldest' | translate: { at: heldTime(alert.heldSince) } }} ·
+        {{ heldDeadlineKey(alert) | translate: { at: heldTime(alert.heldExpiresAt) } }}
+      </p>
+    </div>
+
+    @if (!open) {
+      <p class="held-ack" data-testid="safety-held-ack-line">
+        @if (time(alert.acknowledgedAt); as at) {
+          {{ 'liveFleet.heldSafety.handledAt' | translate: { at: at } }}
+        } @else {
+          {{ 'liveFleet.heldSafety.handled' | translate }}
+        }
+        @if (heldAckRole(alert); as role) {
+          <br />{{ role }}
+        }
+      </p>
+    } @else if (canAcknowledge()) {
+      <button
+        type="button"
+        class="btn btn-small card-button held-button"
+        data-testid="safety-held-ack"
+        [attr.aria-label]="
+          heldActionLabelKey(alert)
+            | translate: { plate: plateOf(alert), at: heldTime(alert.heldSince) }
+        "
+        (click)="openAcknowledgement(alert)"
+      >
+        {{ heldActionKey(alert) | translate }}
+      </button>
+    }
+  </li>
+</ng-template>
+
 @if (acknowledging(); as target) {
   <fj-drawer
-    [title]="'alertAck.titleSafety' | translate"
+    [title]="drawerTitleKey(target) | translate"
     [subtitle]="
-      'liveFleet.safety.acknowledgeSubtitle'
-        | translate: { plate: plateOf(target), at: time(target.createdAt) }
+      (held(target)
+        ? 'liveFleet.heldSafety.drawer.subtitle'
+        : 'liveFleet.safety.acknowledgeSubtitle'
+      )
+        | translate
+          : {
+              plate: plateOf(target),
+              name: driverName(target.driver) ?? ('liveFleet.held.thisDriver' | translate),
+              at: time(target.createdAt),
+            }
     "
     [busy]="acknowledgeBusy()"
     (closed)="closeAcknowledgement()"

@@ -5,6 +5,7 @@ import {
   HELD_ACTION_TYPES,
   HeldActionCount,
   HeldActionType,
+  HeldSafetyOutcome,
 } from '../api/alert.models';
 import { Actor } from '../api/fleet.models';
 import { RealtimeEnvelope } from './realtime.service';
@@ -33,20 +34,23 @@ const STATUS_RANK: Readonly<Record<AlertStatus, number>> = {
  * Rang d'une alerte projetée : le statut d'abord, puis, à statut égal, l'envoi du SMS d'escalade
  * d'une alerte `SAFETY` (`ALERT_UPDATED` à statut inchangé, `websocket.md` § 3.3), qui passe de
  * `null` à une heure et ne revient jamais en arrière. Sans cela, ce message, de même statut que
- * l'alerte affichée, serait pris pour un doublon plus ancien.
+ * l'alerte affichée, serait pris pour un doublon plus ancien. De même pour l'issue d'une alerte
+ * `HELD_SAFETY_ALERT`, acquise une fois connue : un état sans issue est alors plus ancien.
  */
-function rankOf(alert: Pick<Alert, 'status' | 'escalatedBySmsAt'>): number {
-  return STATUS_RANK[alert.status] * 2 + (alert.escalatedBySmsAt ? 1 : 0);
+function rankOf(alert: Pick<Alert, 'status' | 'escalatedBySmsAt' | 'heldSafetyOutcome'>): number {
+  return (
+    STATUS_RANK[alert.status] * 2 + (alert.escalatedBySmsAt || alert.heldSafetyOutcome ? 1 : 0)
+  );
 }
 
 /**
  * Alerte dont le contenu change à statut égal : les nombres d'une alerte `HELD_DRIVER_ACTIONS`
  * (`ALERT_UPDATED` à chaque signalement du téléphone, `websocket.md` § 3.8). Le contrat ne lui
  * donne pas de `revision` : à statut égal, le dernier message reçu l'emporte (les doublons sont
- * écartés par `messageId`).
+ * écartés par `messageId`). De même pour le nombre et l'heure d'une alerte `HELD_SAFETY_ALERT`.
  */
 function updatedInPlace(alert: Pick<Alert, 'type'>): boolean {
-  return alert.type === 'HELD_DRIVER_ACTIONS';
+  return alert.type === 'HELD_DRIVER_ACTIONS' || alert.type === 'HELD_SAFETY_ALERT';
 }
 
 /** Nombres par type ; `null` si la liste est absente. Entrée illisible écartée, type inconnu lu `OTHER`. */
@@ -69,6 +73,29 @@ function heldCountsOf(value: unknown): HeldActionCount[] | null {
     counts.set(type, (counts.get(type) ?? 0) + count);
   }
   return Array.from(counts, ([type, count]) => ({ type, count }));
+}
+
+/**
+ * Issue d'une alerte `HELD_SAFETY_ALERT`. Une valeur inconnue est lue `NO_LONGER_HELD` : l'alerte
+ * n'est plus présentée comme en cours, sans affirmer ni réception ni suppression.
+ */
+function heldOutcomeOf(value: unknown): HeldSafetyOutcome | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return value === 'SAFETY_ALERT_RECEIVED' || value === 'EXPIRED_ON_PHONE'
+    ? value
+    : 'NO_LONGER_HELD';
+}
+
+/**
+ * Nombre d'alertes de sécurité gardées, seule entrée admise. Une alerte n'est ouverte que si une
+ * alerte au moins est gardée : entrée absente ou illisible, on en affiche une plutôt que de cacher
+ * la ligne.
+ */
+function heldSafetyCountsOf(value: unknown): HeldActionCount[] {
+  const found = heldCountsOf(value)?.find((entry) => entry.type === 'SAFETY_ALERT');
+  return [found ?? { type: 'SAFETY_ALERT', count: 1 }];
 }
 
 /** Alerte encore à suivre (`OPEN` ou `ACKNOWLEDGED`). */
@@ -209,6 +236,9 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - `HELD_DRIVER_ACTIONS` : en plus, chauffeur (prénom et nom), nombres d'actions gardées et
  *   supprimées par type, heure de la plus ancienne et échéance ; ni service, ni téléphone (ADR
  *   0092, point 2 : ni montant, ni course, ni motif, ni passager).
+ * - `HELD_SAFETY_ALERT` : en plus, chauffeur (prénom et nom), nombre d'alertes gardées, heure de la
+ *   plus ancienne, échéance et issue ; ni position, ni course, ni passager, ni l'identifiant de
+ *   l'alerte réelle.
  *
  * Jamais gardés : numéro de téléphone du passager (`SAFETY`), identifiant du compte de l'auteur du
  * déclenchement, identifiant et nom de l'auteur de la prise en charge, service, fermeture. `null` si
@@ -268,6 +298,16 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       heldSince: optionalDate(value['heldSince']),
       heldExpiresAt: optionalDate(value['heldExpiresAt']),
       expiredActions,
+    };
+  }
+  if (type === 'HELD_SAFETY_ALERT') {
+    return {
+      ...base,
+      driver: driverOf(value['driver']),
+      heldActions: heldSafetyCountsOf(value['heldActions']),
+      heldSince: optionalDate(value['heldSince']),
+      heldExpiresAt: optionalDate(value['heldExpiresAt']),
+      heldSafetyOutcome: heldOutcomeOf(value['heldSafetyOutcome']),
     };
   }
   if (type === 'MAINTENANCE_DUE') {

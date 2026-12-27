@@ -2142,6 +2142,42 @@
         "WAVE_QR_DECLARATION": "Paiement Wave déclaré",
         "SAFETY_ALERT": "Alerte de sécurité",
         "OTHER": "Autre action"
+      },
+      "security": {
+        "kept": "Alerte de sécurité gardée",
+        "expired": "Alerte de sécurité supprimée",
+        "banner": "À suivre aussi dans les alertes de sécurité, en haut de l'écran."
+      }
+    },
+    "heldSafety": {
+      "title": "Alerte de sécurité gardée sur le téléphone",
+      "cardLabel": "Alerte de sécurité gardée sur le téléphone, {{plate}}",
+      "toHandle": "À prendre en charge",
+      "handled": "Prise en charge",
+      "outcome": {
+        "EXPIRED_ON_PHONE": "Supprimée sur le téléphone",
+        "NO_LONGER_HELD": "Renvoi refusé ou plus gardée"
+      },
+      "countOne": "1 alerte gardée",
+      "countMany": "{{count}} alertes gardées",
+      "oldest": "Plus ancienne : {{at}}",
+      "suppression": "Suppression à 72 h : {{at}}",
+      "deadline": "Échéance de 72 h : {{at}}",
+      "overdue": "Échéance de 72 h dépassée : {{at}}",
+      "unknownTime": "heure inconnue",
+      "unknownVehicle": "Véhicule inconnu",
+      "handleLabel": "Prendre en charge l'alerte de sécurité gardée de {{plate}}, plus ancienne : {{at}}",
+      "accuseLabel": "Accuser réception de l'alerte de sécurité gardée de {{plate}}, plus ancienne : {{at}}",
+      "handledAt": "Prise en charge à {{at}}",
+      "summaryOne": "1 alerte gardée à traiter",
+      "summaryMany": "{{count}} alertes gardées à traiter",
+      "received": "Alerte gardée reçue par FIDJU · {{plate}} : elle figure dans les alertes de sécurité.",
+      "announce": "{{plate}} : alerte de sécurité gardée sur le téléphone",
+      "announceOnly": "{{changes}}",
+      "drawer": {
+        "handleTitle": "Prendre en charge l'alerte gardée",
+        "accuseTitle": "Accuser réception de l'alerte gardée",
+        "subtitle": "{{plate}} · {{name}} · alerte de sécurité gardée sur le téléphone"
       }
     }
   },
@@ -2155,7 +2191,9 @@
       "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
       "heldKept": "La prise en charge est enregistrée avec votre compte et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, quand le téléphone ne gardera plus rien.",
       "heldExpiredOnly": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire de la flotte en direct.",
-      "heldExpiredKept": "L'accusé de réception est enregistré avec votre compte et l'heure. L'alerte reste affichée tant que le téléphone garde des actions. Une nouvelle suppression ouvre une nouvelle alerte."
+      "heldExpiredKept": "L'accusé de réception est enregistré avec votre compte et l'heure. L'alerte reste affichée tant que le téléphone garde des actions. Une nouvelle suppression ouvre une nouvelle alerte.",
+      "heldSafety": "La prise en charge est enregistrée avec votre compte et l'heure. L'alerte reste affichée. Elle se ferme d'elle-même quand l'alerte de sécurité arrive. Si elle est perdue, un accusé de réception sera demandé. Aucun SMS n'est envoyé pour cette alerte gardée.",
+      "heldSafetyLost": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire du bandeau."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",

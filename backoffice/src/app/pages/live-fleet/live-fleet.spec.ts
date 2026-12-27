@@ -1278,7 +1278,7 @@ describe('Flotte en direct', () => {
       return text(zoneElement);
     }
 
-    it('lit les alertes TABLET_SILENT, SAFETY et OUT_OF_ZONE ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
+    it('lit les alertes TABLET_SILENT, SAFETY, OUT_OF_ZONE et HELD_SAFETY_ALERT ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
       await render();
       expectZones().flush({ items: [], nextCursor: null });
       expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
@@ -1292,6 +1292,7 @@ describe('Flotte en direct', () => {
         'TABLET_SILENT',
         'SAFETY',
         'OUT_OF_ZONE',
+        'HELD_SAFETY_ALERT',
       ]);
       expect(first.request.params.get('limit')).toBe('100');
       expect(first.request.params.has('cursor')).toBe(false);
@@ -2862,7 +2863,7 @@ describe('Flotte en direct', () => {
       http.expectNone((r) => r.url === ALERTS_URL);
     });
 
-    it('relit les alertes en repli, une seule requête pour les trois types, et retire une sortie close', async () => {
+    it('relit les alertes en repli, une seule requête pour les quatre types, et retire une sortie close', async () => {
       await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
 
       await tick();
@@ -2872,6 +2873,7 @@ describe('Flotte en direct', () => {
         'TABLET_SILENT',
         'SAFETY',
         'OUT_OF_ZONE',
+        'HELD_SAFETY_ALERT',
       ]);
       reread.flush({ items: [], nextCursor: null });
       await settle();

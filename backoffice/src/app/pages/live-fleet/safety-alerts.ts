@@ -21,6 +21,7 @@ import { Alert } from '../../api/alert.models';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
+import { formatDakarDateTime } from '../../shared/format.pipes';
 import {
   ALERT_ACKNOWLEDGE_ROLES,
   acknowledgementComment,
@@ -29,6 +30,7 @@ import {
 import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { RideDetail } from '../rides/ride-detail/ride-detail';
 import { FleetAlertsStore } from './fleet-alerts-store';
+import { heldSafetyCount, isHeldSafety, isLostHeldSafety } from './held-safety';
 import { driverName, formatPositionTime, positionAge } from './live-fleet-format';
 
 /**
@@ -61,6 +63,12 @@ const EXPANDED_PADDING_PX = 3;
  * toutes affichées en tête, hors de toute zone qui défile ; les alertes accusées suivent dans une
  * liste qui défile et occupe ce qui reste des trois lignes, une ligne au moins.
  *
+ * Alertes de sécurité gardées sur un téléphone (`HELD_SAFETY_ALERT`, proposition 69) : ligne
+ * blanche à contour en tirets, chauffeur, véhicule, nombre, heure de la plus ancienne et échéance ;
+ * ni « Détails », ni carte, ni course, ni passager. « Prendre en charge » tant qu'elle est en cours,
+ * « Accuser réception » quand elle est perdue, mêmes rôles que pour les alertes reçues. Elles
+ * viennent toujours après les alertes reçues du même groupe (à traiter, puis prises en charge).
+ *
  * Annonce : une alerte de sécurité apparue est annoncée tout de suite (zone `aria-live="assertive"`,
  * `FleetAlertsStore.urgent`), par immatriculation, sans nom ni position. Les textes reçus du
  * serveur (noms, commentaire) passent par l'interpolation d'Angular, jamais par `innerHTML`.
@@ -69,7 +77,7 @@ const EXPANDED_PADDING_PX = 3;
   selector: 'fj-safety-alerts',
   imports: [NgTemplateOutlet, TranslatePipe, Drawer, AlertAcknowledgementForm, RideDetail],
   templateUrl: './safety-alerts.html',
-  styleUrls: ['./safety-alerts.css', './safety-alerts-card.css'],
+  styleUrls: ['./safety-alerts.css', './safety-alerts-card.css', './held-safety-card.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(focusin)': 'focusTracked($event)' },
 })
@@ -91,12 +99,20 @@ export class SafetyAlerts {
   protected readonly driverName = driverName;
   protected readonly acknowledgementComment = acknowledgementComment;
 
-  /** Alertes à afficher : rien tant que la liste n'est pas lue, ni après un échec de lecture. */
+  /**
+   * Alertes à afficher, les reçues puis les gardées, chacune dans l'ordre du serveur : rien tant
+   * que la liste n'est pas lue, ni après un échec de lecture.
+   */
   protected readonly items = computed(() =>
-    this.store.state().kind === 'loaded' ? this.store.safety() : [],
+    this.store.state().kind === 'loaded'
+      ? [...this.store.safety(), ...this.store.heldSafety()]
+      : [],
   );
   protected readonly toAcknowledgeCount = computed(
-    () => this.items().filter((alert) => alert.status === 'OPEN').length,
+    () => this.items().filter((alert) => alert.status === 'OPEN' && !isHeldSafety(alert)).length,
+  );
+  protected readonly heldToHandleCount = computed(
+    () => this.items().filter((alert) => alert.status === 'OPEN' && isHeldSafety(alert)).length,
   );
 
   /**
@@ -122,8 +138,15 @@ export class SafetyAlerts {
   protected readonly canAcknowledge = computed(() => this.auth.hasAnyRole(ALERT_ACKNOWLEDGE_ROLES));
   protected readonly canReadRide = computed(() => this.auth.hasAnyRole(RIDE_READ_ROLES));
 
-  /** Alerte dont le volet d'accusé de réception est ouvert. */
-  protected readonly acknowledging = signal<Alert | null>(null);
+  /** Alerte telle qu'elle était à l'ouverture du volet d'accusé de réception. */
+  private readonly chosen = signal<Alert | null>(null);
+  /** Alerte du volet ; une alerte gardée y suit les changements reçus (perdue entre-temps). */
+  protected readonly acknowledging = computed(() => {
+    const chosen = this.chosen();
+    return chosen && isHeldSafety(chosen)
+      ? (this.items().find((item) => item.id === chosen.id) ?? chosen)
+      : chosen;
+  });
   protected readonly acknowledgeBusy = signal(false);
   /** Alerte dont le détail de la course est ouvert. */
   protected readonly viewingRide = signal<Alert | null>(null);
@@ -213,15 +236,15 @@ export class SafetyAlerts {
   protected openAcknowledgement(alert: Alert): void {
     this.rereadOnClose = false;
     this.acknowledgeBusy.set(false);
-    this.acknowledging.set(alert);
+    this.chosen.set(alert);
   }
 
   protected closeAcknowledgement(): void {
     if (this.acknowledgeBusy()) {
       return;
     }
-    const alertId = this.acknowledging()?.id ?? null;
-    this.acknowledging.set(null);
+    const alertId = this.chosen()?.id ?? null;
+    this.chosen.set(null);
     if (this.rereadOnClose) {
       this.rereadOnClose = false;
       this.store.refresh(true);
@@ -232,13 +255,21 @@ export class SafetyAlerts {
   /** Accusé enregistré : carte à jour, annonce, focus sur la carte, liste relue. */
   protected acknowledged(alert: Alert): void {
     this.acknowledgeBusy.set(false);
-    this.acknowledging.set(null);
+    this.chosen.set(null);
     this.rereadOnClose = false;
     this.store.replace(alert);
-    this.store.announce({
-      key: 'liveFleet.safety.announce.acknowledged',
-      params: { plate: this.plateOf(alert) },
-    });
+    if (isHeldSafety(alert)) {
+      const key = isLostHeldSafety(alert) ? 'accused' : 'handled';
+      this.store.announce({
+        key: `liveFleet.held.announce.${key}`,
+        params: { plate: this.plateOf(alert) },
+      });
+    } else {
+      this.store.announce({
+        key: 'liveFleet.safety.announce.acknowledged',
+        params: { plate: this.plateOf(alert) },
+      });
+    }
     this.store.refresh(true);
     this.restoreFocus(alert.id);
   }
@@ -266,8 +297,71 @@ export class SafetyAlerts {
   protected plateOf(alert: Alert): string {
     return (
       alert.vehicle?.plateNumber ||
-      (this.translate.instant('liveFleet.alerts.unknownVehicle') as string)
+      (this.translate.instant(
+        isHeldSafety(alert)
+          ? 'liveFleet.heldSafety.unknownVehicle'
+          : 'liveFleet.alerts.unknownVehicle',
+      ) as string)
     );
+  }
+
+  protected readonly held = isHeldSafety;
+  protected readonly lost = isLostHeldSafety;
+  protected readonly heldCount = heldSafetyCount;
+
+  /** Heure de la plus ancienne alerte gardée (Africa/Dakar), ou « heure inconnue ». */
+  protected heldTime(value: string | null | undefined): string {
+    return (
+      formatDakarDateTime(value) ||
+      (this.translate.instant('liveFleet.heldSafety.unknownTime') as string)
+    );
+  }
+
+  /**
+   * Échéance : « Suppression à 72 h » ; dépassée sans nouveau signalement, la suppression n'est pas
+   * affirmée ; alerte perdue, l'échéance seule.
+   */
+  protected heldDeadlineKey(alert: Alert): string {
+    if (isLostHeldSafety(alert)) {
+      return 'liveFleet.heldSafety.deadline';
+    }
+    return alert.heldExpiresAt && Date.parse(alert.heldExpiresAt) <= this.now().getTime()
+      ? 'liveFleet.heldSafety.overdue'
+      : 'liveFleet.heldSafety.suppression';
+  }
+
+  protected heldBadgeKey(alert: Alert): string {
+    if (isLostHeldSafety(alert)) {
+      return `liveFleet.heldSafety.outcome.${alert.heldSafetyOutcome}`;
+    }
+    return alert.status === 'OPEN'
+      ? 'liveFleet.heldSafety.toHandle'
+      : 'liveFleet.heldSafety.handled';
+  }
+
+  protected heldActionKey(alert: Alert): string {
+    return isLostHeldSafety(alert) ? 'alertAck.submitSafety' : 'alertAck.submit';
+  }
+
+  protected heldActionLabelKey(alert: Alert): string {
+    return isLostHeldSafety(alert)
+      ? 'liveFleet.heldSafety.accuseLabel'
+      : 'liveFleet.heldSafety.handleLabel';
+  }
+
+  protected drawerTitleKey(alert: Alert): string {
+    if (!isHeldSafety(alert)) {
+      return 'alertAck.titleSafety';
+    }
+    return isLostHeldSafety(alert)
+      ? 'liveFleet.heldSafety.drawer.accuseTitle'
+      : 'liveFleet.heldSafety.drawer.handleTitle';
+  }
+
+  /** Ligne « Prise en charge à … » et rôle de l'auteur, quand ils sont servis. */
+  protected heldAckRole(alert: Alert): string {
+    const key = acknowledgerRoleKey(alert);
+    return key ? (this.translate.instant(key) as string) : '';
   }
 
   protected time(value: string | null | undefined): string {
@@ -301,12 +395,19 @@ export class SafetyAlerts {
     };
   }
 
-  protected summaryKey(): string {
-    const count = this.toAcknowledgeCount();
-    if (count === 0) {
-      return 'liveFleet.safety.summaryNone';
+  /** Comptes à part : « 1 alerte à accuser · 1 alerte gardée à traiter » (choix 4). */
+  protected summary(): string {
+    const t = (key: string, count: number) => this.translate.instant(key, { count }) as string;
+    const received = this.toAcknowledgeCount();
+    const held = this.heldToHandleCount();
+    const parts: string[] = [];
+    if (received > 0) {
+      parts.push(t(`liveFleet.safety.summary${received === 1 ? 'One' : 'Many'}`, received));
     }
-    return count === 1 ? 'liveFleet.safety.summaryOne' : 'liveFleet.safety.summaryMany';
+    if (held > 0) {
+      parts.push(t(`liveFleet.heldSafety.summary${held === 1 ? 'One' : 'Many'}`, held));
+    }
+    return parts.length > 0 ? parts.join(' · ') : t('liveFleet.safety.summaryNone', 0);
   }
 
   /**
