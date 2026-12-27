@@ -959,7 +959,7 @@ class AlertsWebSocketIntegrationTests {
                     return invocation.callRealMethod();
                 })
                 .when(fleet)
-                .getVehicle(V1);
+                .findVehicle(V1);
 
         String safetyId = triggerSafety(UUID.randomUUID(), ride);
 

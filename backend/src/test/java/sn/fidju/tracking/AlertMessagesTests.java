@@ -303,7 +303,7 @@ class AlertMessagesTests {
     private void knownVehicleAndDriver() {
         when(fleet.findVehicle(VEHICLE)).thenReturn(
                 Optional.of(new Vehicle(
-                VEHICLE, "ZG-AL-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, AT)));
+                        VEHICLE, "ZG-AL-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, AT)));
         when(users.findById(DRIVER)).thenReturn(Optional.of(new DirectoryUser(
                 DRIVER, PhoneNumber.of("+221770009901"), "Awa", "Diatta", null, Set.of(Role.DRIVER), true, null)));
     }
