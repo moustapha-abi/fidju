@@ -2051,6 +2051,8 @@
       "summaryNone": "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
       "summaryOne": "1 alerte à accuser",
       "summaryMany": "{{count}} alertes à accuser",
+      "summaryAcknowledgedOne": "1 réception accusée",
+      "summaryAcknowledgedMany": "{{count}} réceptions accusées",
       "status": {
         "OPEN": "À accuser",
         "ACKNOWLEDGED": "Réception accusée"
@@ -2146,7 +2148,15 @@
       "security": {
         "kept": "Alerte de sécurité gardée",
         "expired": "Alerte de sécurité supprimée",
-        "banner": "À suivre aussi dans les alertes de sécurité, en haut de l'écran."
+        "banner": "À suivre aussi dans les alertes de sécurité, en haut de l'écran.",
+        "hintOne": "Elle sera envoyée si ce chauffeur se reconnecte sur ce téléphone avant cette heure.",
+        "hintMany": "Elles seront envoyées si ce chauffeur se reconnecte sur ce téléphone avant cette heure.",
+        "overdueTextOne": "Le téléphone n'a pas encore signalé ce qu'est devenue cette alerte.",
+        "overdueTextMany": "Le téléphone n'a pas encore signalé ce que sont devenues ces alertes.",
+        "expiredTextOne": "Le téléphone l'a supprimée à 72\u00a0h sans l'avoir envoyée à FIDJU.",
+        "expiredTextMany": "Le téléphone les a supprimées à 72\u00a0h sans les avoir envoyées à FIDJU.",
+        "accuseLabelOne": "Accuser réception de l'alerte de sécurité supprimée de {{name}}",
+        "accuseLabelMany": "Accuser réception des alertes de sécurité supprimées de {{name}}"
       }
     },
     "heldSafety": {
@@ -2171,6 +2181,8 @@
       "handledAt": "Prise en charge à {{at}}",
       "summaryOne": "1 alerte gardée à traiter",
       "summaryMany": "{{count}} alertes gardées à traiter",
+      "summaryHandledOne": "1 alerte gardée prise en charge",
+      "summaryHandledMany": "{{count}} alertes gardées prises en charge",
       "received": "Alerte gardée reçue par FIDJU · {{plate}} : elle figure dans les alertes de sécurité.",
       "announce": "{{plate}} : alerte de sécurité gardée sur le téléphone",
       "announceLost": "{{plate}}\u00a0: alerte gardée perdue, réception à accuser",

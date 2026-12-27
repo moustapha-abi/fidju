@@ -41,6 +41,10 @@ import { driverName, formatPositionTime, positionAge } from './live-fleet-format
  * Une alerte de sécurité gardée ou supprimée (proposition 69) est mise en avant en tête de la carte,
  * dans un bloc rouge clair, et retirée de la liste des types. Son accusé ici ne vaut pas pour la
  * ligne du bandeau des alertes de sécurité.
+ *
+ * Quand elle est seule, gardée ou supprimée (proposition 70), ni titre ni liste vide : le bloc rouge
+ * porte le nombre, et la consigne ou la phrase de suppression parle de l'alerte. Chaque partie
+ * (gardées, supprimées) suit cette règle séparément.
  */
 @Component({
   selector: 'fj-held-actions',
@@ -76,6 +80,20 @@ export class HeldActions {
   protected others(counts: Alert['heldActions']): HeldActionCount[] {
     return (counts ?? []).filter((entry) => entry.type !== 'SAFETY_ALERT');
   }
+
+  /**
+   * Nombre d'alertes de sécurité quand elles sont les seules entrées, sinon 0 : la liste des types
+   * serait vide, et les textes parlent alors de l'alerte et non des actions (proposition 70).
+   */
+  protected onlySafetyCount(counts: Alert['heldActions']): number {
+    return this.others(counts).length === 0 ? this.safetyCount(counts) : 0;
+  }
+
+  /** Suffixe des clés de traduction au singulier ou au pluriel. */
+  protected form(count: number): 'One' | 'Many' {
+    return count === 1 ? 'One' : 'Many';
+  }
+
   protected readonly dateTime = formatDakarDateTime;
 
   /** Alerte telle qu'elle était à l'ouverture du volet. */

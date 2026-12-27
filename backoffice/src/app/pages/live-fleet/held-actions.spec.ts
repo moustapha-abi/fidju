@@ -399,4 +399,120 @@ describe('Actions gardées sur un téléphone', () => {
       expect(one('held-safety-expired')).toBeNull();
     });
   });
+
+  describe('alerte de sécurité seule (proposition 70)', () => {
+    const ONLY = heldAlert({
+      id: 'h-1',
+      heldActions: [{ type: 'SAFETY_ALERT', count: 1 }],
+      expiredActions: [],
+      heldSince: '2026-12-27T09:12:00Z',
+      heldExpiresAt: '2026-12-30T09:12:00Z',
+    });
+    const TWO: Alert = { ...ONLY, heldActions: [{ type: 'SAFETY_ALERT', count: 2 }] };
+    const LOST_ONLY: Alert = {
+      ...PAPE,
+      heldActions: [],
+      heldSince: null,
+      heldExpiresAt: null,
+      expiredActions: [{ type: 'SAFETY_ALERT', count: 1 }],
+    };
+
+    const lists = () => root.querySelectorAll('dl.counts');
+    const hint = () => text(one('held-hint'));
+    const ackLabel = () => one('held-ack-open')?.getAttribute('aria-label');
+
+    it('gardée : ni titre ni liste, bloc, dates, consigne au singulier et « Prendre en charge »', async () => {
+      await render([ONLY]);
+
+      expect(text(one('held-safety-kept'))).toContain('Alerte de sécurité gardée 1');
+      expect(one('held-kept')).toBeNull();
+      expect(lists()).toHaveLength(0);
+      expect(text(cards()[0])).not.toContain('Encore gardées sur le téléphone');
+      expect(text(one('held-dates'))).toContain('Plus ancienne 27/12/2026 · 09:12');
+      expect(hint()).toBe(
+        'Elle sera envoyée si ce chauffeur se reconnecte sur ce téléphone avant cette heure.',
+      );
+      expect(text(one('held-ack-open'))).toBe('Prendre en charge');
+      expect(ackLabel()).toBe("Prendre en charge l'alerte des actions gardées de Modou Démo");
+    });
+
+    it('deux alertes gardées seules : consigne au pluriel', async () => {
+      await render([TWO]);
+
+      expect(text(one('held-safety-kept'))).toContain('Alerte de sécurité gardée 2');
+      expect(lists()).toHaveLength(0);
+      expect(hint()).toBe(
+        'Elles seront envoyées si ce chauffeur se reconnecte sur ce téléphone avant cette heure.',
+      );
+    });
+
+    it('prise en charge : plus de bouton, toujours ni titre ni liste', async () => {
+      await render([{ ...ONLY, status: 'ACKNOWLEDGED' }]);
+
+      expect(text(one('held-status'))).toBe('Prise en charge');
+      expect(one('held-ack-open')).toBeNull();
+      expect(lists()).toHaveLength(0);
+      expect(text(cards()[0])).not.toContain('Encore gardées sur le téléphone');
+      expect(hint()).toContain('Elle sera envoyée');
+    });
+
+    it.each([
+      [ONLY, "Le téléphone n'a pas encore signalé ce qu'est devenue cette alerte."],
+      [TWO, "Le téléphone n'a pas encore signalé ce que sont devenues ces alertes."],
+    ])('échéance dépassée : parle de l’alerte', async (alert, sentence) => {
+      await render([alert], new Date('2026-12-30T18:00:00Z'));
+
+      expect(text(one('held-overdue'))).toContain(sentence);
+      expect(text(one('held-overdue'))).not.toContain('actions');
+      expect(one('held-hint')).toBeNull();
+    });
+
+    it.each([
+      [
+        1,
+        "Le téléphone l'a supprimée à 72 h sans l'avoir envoyée à FIDJU.",
+        "Accuser réception de l'alerte de sécurité supprimée de Pape Démo",
+      ],
+      [
+        2,
+        'Le téléphone les a supprimées à 72 h sans les avoir envoyées à FIDJU.',
+        'Accuser réception des alertes de sécurité supprimées de Pape Démo',
+      ],
+    ])(
+      'supprimée seule (%i) : pas de bloc des actions, phrase dans le bloc rouge',
+      async (count, sentence, label) => {
+        await render([{ ...LOST_ONLY, expiredActions: [{ type: 'SAFETY_ALERT', count }] }]);
+
+        expect(text(one('held-safety-expired'))).toBe(
+          `Alerte de sécurité supprimée ${count} ${sentence}`,
+        );
+        expect(one('held-expired')).toBeNull();
+        expect(lists()).toHaveLength(0);
+        expect(text(cards()[0])).not.toContain('Actions supprimées');
+        expect(text(one('held-ack-open'))).toBe('Accuser réception');
+        expect(ackLabel()).toBe(label);
+        expect(one('held-safety-expired')!.nextElementSibling).toBe(one('held-ack-open'));
+      },
+    );
+
+    it('supprimée seule, d’autres actions gardées : chaque partie suit sa règle', async () => {
+      await render([{ ...PAPE, expiredActions: [{ type: 'SAFETY_ALERT', count: 1 }] }]);
+
+      expect(one('held-expired')).toBeNull();
+      expect(text(one('held-safety-expired'))).toContain("Le téléphone l'a supprimée");
+      expect(text(one('held-kept'))).toBe('Étape de course 2');
+      expect(text(cards()[0])).toContain('Encore gardées sur le téléphone');
+      expect(hint()).toContain('Elles seront envoyées');
+      expect(ackLabel()).toBe("Accuser réception de l'alerte de sécurité supprimée de Pape Démo");
+    });
+
+    it('gardée seule, d’autres actions supprimées : bloc des actions conservé', async () => {
+      await render([{ ...PAPE, heldActions: [{ type: 'SAFETY_ALERT', count: 1 }] }]);
+
+      expect(text(one('held-expired'))).toContain('Encaissement en espèces 2');
+      expect(one('held-kept')).toBeNull();
+      expect(hint()).toContain('Elle sera envoyée');
+      expect(ackLabel()).toBe('Accuser réception des actions supprimées de Pape Démo');
+    });
+  });
 });

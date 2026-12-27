@@ -395,7 +395,12 @@ export class SafetyAlerts {
     };
   }
 
-  /** Comptes à part : « 1 alerte à accuser · 1 alerte gardée à traiter » (choix 4). */
+  /**
+   * Comptes à part : « 1 alerte à accuser · 1 alerte gardée à traiter » (proposition 69, choix 4).
+   * Quand plus rien n'attend un geste et qu'une alerte gardée reste prise en charge, la phrase
+   * « Toutes les alertes de sécurité… » serait fausse : les alertes reçues accusées puis les gardées
+   * prises en charge sont comptées (proposition 70).
+   */
   protected summary(): string {
     const t = (key: string, count: number) => this.translate.instant(key, { count }) as string;
     const received = this.toAcknowledgeCount();
@@ -406,6 +411,21 @@ export class SafetyAlerts {
     }
     if (held > 0) {
       parts.push(t(`liveFleet.heldSafety.summary${held === 1 ? 'One' : 'Many'}`, held));
+    }
+    const handled = this.items().filter(
+      (alert) => isHeldSafety(alert) && alert.status === 'ACKNOWLEDGED',
+    ).length;
+    if (parts.length === 0 && handled > 0) {
+      const acknowledged = this.items().filter(
+        (alert) => alert.type === 'SAFETY' && alert.status === 'ACKNOWLEDGED',
+      ).length;
+      if (acknowledged > 0) {
+        const form = acknowledged === 1 ? 'One' : 'Many';
+        parts.push(t(`liveFleet.safety.summaryAcknowledged${form}`, acknowledged));
+      }
+      parts.push(
+        t(`liveFleet.heldSafety.summaryHandled${handled === 1 ? 'One' : 'Many'}`, handled),
+      );
     }
     return parts.length > 0 ? parts.join(' · ') : t('liveFleet.safety.summaryNone', 0);
   }

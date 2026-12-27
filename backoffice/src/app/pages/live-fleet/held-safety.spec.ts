@@ -220,6 +220,43 @@ describe('Alerte de sécurité gardée sur le téléphone', () => {
     expect(summary()).toBe('1 alerte à accuser · 1 alerte gardée à traiter');
   });
 
+  describe('résumé quand plus rien n’attend un geste (proposition 70)', () => {
+    const NONE = "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.";
+    const HANDLED = heldSafetyAlert({ id: 'h-1', ...HANDLED_PATCH });
+    const OTHER_HANDLED = heldSafetyAlert({ id: 'h-2', ...HANDLED_PATCH });
+    const OTHER_RECEIVED = safetyAlert({ id: 's-3', status: 'ACKNOWLEDGED' });
+
+    it.each([
+      ['alertes accusées seules', [RECEIVED_HANDLED], NONE],
+      ['une gardée prise en charge', [HANDLED], '1 alerte gardée prise en charge'],
+      [
+        'deux gardées prises en charge',
+        [HANDLED, OTHER_HANDLED],
+        '2 alertes gardées prises en charge',
+      ],
+      [
+        'une de chaque',
+        [RECEIVED_HANDLED, HANDLED],
+        '1 réception accusée · 1 alerte gardée prise en charge',
+      ],
+      [
+        'deux de chaque',
+        [RECEIVED_HANDLED, OTHER_RECEIVED, HANDLED, OTHER_HANDLED],
+        '2 réceptions accusées · 2 alertes gardées prises en charge',
+      ],
+    ])('%s', async (_case, alerts, expected) => {
+      await render(alerts);
+
+      expect(summary()).toBe(expected);
+    });
+
+    it('un geste encore attendu : les accusées et prises en charge ne sont pas comptées', async () => {
+      await render([RECEIVED_OPEN, RECEIVED_HANDLED, HANDLED]);
+
+      expect(summary()).toBe('1 alerte à accuser');
+    });
+  });
+
   it('au-delà de trois lignes : à traiter affichées (reçues puis gardées), les autres défilent', async () => {
     await render([{ ...HELD, id: 'h-2', ...HANDLED_PATCH }, HELD, RECEIVED_HANDLED, RECEIVED_OPEN]);
 
