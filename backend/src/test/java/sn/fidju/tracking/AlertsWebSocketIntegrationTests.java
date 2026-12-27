@@ -365,6 +365,47 @@ class AlertsWebSocketIntegrationTests {
         assertThat(publicationCount()).isEqualTo(publications);
     }
 
+    /**
+     * Nouvelle suppression sur une alerte accusée : {@code ALERT_UPDATED} de l'ancienne, close, puis
+     * {@code ALERT_RAISED} de la nouvelle.
+     */
+    @Test
+    void aNewDeletionReplacesTheAcknowledgedHeldDriverActionsAlert() throws Exception {
+        Inbox activity = subscribedInbox("FLEET_MANAGER", DRIVER_ACTIVITY_TOPIC);
+        Inbox others = subscribedInbox("FLEET_MANAGER");
+
+        reportHeld(now.minusSeconds(30), 2);
+        String firstId = alertOf(activity.next(ALERT_RAISED)).get("id").asText();
+        acknowledge("FLEET_MANAGER", firstId, null);
+        assertThat(alertOf(activity.next(ALERT_UPDATED)).get("status").asText()).isEqualTo("ACKNOWLEDGED");
+
+        reportHeld(now.minusSeconds(20), 2, 1);
+
+        // next() écarte les autres types : lecture dans l'ordre d'arrivée, témoins d'abonnement exclus.
+        List<Frame> frames = new ArrayList<>();
+        await().atMost(WAIT).until(() -> {
+            Frame frame = activity.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null && concernsThisTest(frame)) {
+                frames.add(frame);
+            }
+            return frames.size() == 2;
+        });
+        assertThat(JSON.readTree(frames.get(0).body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        assertThat(JSON.readTree(frames.get(1).body()).get("type").asText()).isEqualTo(ALERT_RAISED);
+        JsonNode closed = alertOf(frames.get(0));
+        assertThat(closed.get("id").asText()).isEqualTo(firstId);
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed).isEqualTo(getAlert("FLEET_MANAGER", firstId));
+        JsonNode replacement = alertOf(frames.get(1));
+        assertThat(replacement.get("id").asText()).isNotEqualTo(firstId);
+        assertThat(replacement.get("status").asText()).isEqualTo("OPEN");
+        assertThat(replacement.get("expiredActions").size()).isEqualTo(1);
+        assertThat(replacement).isEqualTo(getAlert("FLEET_MANAGER", replacement.get("id").asText()));
+
+        assertNothingElse(activity);
+        assertNothingElse(others);
+    }
+
     // ---------------------------------------------------------------- tablette silencieuse
 
     /**
@@ -748,9 +789,15 @@ class AlertsWebSocketIntegrationTests {
 
     /** Signalement du téléphone de V1 : {@code held} actions gardées pour le chauffeur, plus aucune si zéro. */
     private void reportHeld(Instant reportedAt, int held) throws Exception {
+        reportHeld(reportedAt, held, 0);
+    }
+
+    /** Idem, avec {@code expiredTotal} actions supprimées au total ; des actions gardées sont alors requises. */
+    private void reportHeld(Instant reportedAt, int held, int expiredTotal) throws Exception {
+        String expired = expiredTotal == 0 ? "" : "{\"type\":\"SHIFT_CLOSE\",\"count\":" + expiredTotal + "}";
         String drivers = held == 0 ? "" : "{\"driverId\":\"" + DRIVER + "\",\"shiftId\":\"" + shift
                 + "\",\"heldActions\":[{\"type\":\"SHIFT_CLOSE\",\"count\":" + held + "}],\"oldestHeldAt\":\""
-                + now.minusSeconds(900) + "\",\"expiredActionTotals\":[]}";
+                + now.minusSeconds(900) + "\",\"expiredActionTotals\":[" + expired + "]}";
         String body = "{\"reportedAt\":\"" + reportedAt + "\",\"countersStartedAt\":\""
                 + now.minus(1, ChronoUnit.DAYS) + "\",\"drivers\":[" + drivers + "]}";
         mvc.perform(put(HELD_ACTIONS)

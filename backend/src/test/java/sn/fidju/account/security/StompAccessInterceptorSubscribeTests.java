@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -178,6 +179,23 @@ class StompAccessInterceptorSubscribeTests {
                 .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
     }
 
+    /** Plusieurs rôles : un seul rôle admis suffit. */
+    @Test
+    void aTokenWithFleetManagerAmongItsRolesSubscribesToDriverActivityAlerts() {
+        Message<byte[]> subscribe = subscribe(Set.of(Role.FLEET_MANAGER, Role.OPERATOR), DRIVER_ACTIVITY);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+    }
+
+    /** Le cumul des autres rôles du back-office n'ouvre pas la destination. */
+    @Test
+    void theOtherBackOfficeRolesTogetherCannotSubscribeToDriverActivityAlerts() {
+        Message<byte[]> subscribe = subscribe(Set.of(Role.OPERATOR, Role.SUPPORT, Role.ADMIN), DRIVER_ACTIVITY);
+
+        assertThatThrownBy(() -> interceptor.preSend(subscribe, mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
     /**
      * Destination réservée de la section 3.7, pas encore servie, et toute destination voisine : refusées, même
      * pour {@code FLEET_MANAGER} et {@code ADMIN} ; {@code /topic/alerts} ne vaut pas préfixe.
@@ -197,6 +215,10 @@ class StompAccessInterceptorSubscribeTests {
     }
 
     private static Message<byte[]> subscribe(Role role, String destination) {
+        return subscribe(Set.of(role), destination);
+    }
+
+    private static Message<byte[]> subscribe(Set<Role> roles, String destination) {
         Jwt jwt = Jwt.withTokenValue("jeton")
                 .header("alg", "none")
                 .subject(UUID.fromString("7d1f6a5e-3b0c-4c55-9a2e-0f3a1b2c4d5e").toString())
@@ -204,11 +226,14 @@ class StompAccessInterceptorSubscribeTests {
                 .expiresAt(NOW.plusSeconds(600))
                 .build();
         JwtAuthenticationToken authentication =
-                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(role.authority())), jwt.getSubject());
+                new JwtAuthenticationToken(
+                jwt,
+                roles.stream().map(role -> new SimpleGrantedAuthority(role.authority())).toList(),
+                jwt.getSubject());
         Map<String, Object> attributes = new HashMap<>();
         attributes.put(StompAccessInterceptor.AUTHENTICATION_ATTRIBUTE, authentication);
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
-        accessor.setSessionId("session-" + role);
+        accessor.setSessionId("session-" + roles);
         accessor.setSessionAttributes(attributes);
         accessor.setSubscriptionId("0");
         accessor.setDestination(destination);
