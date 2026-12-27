@@ -25,6 +25,9 @@ const double _markerSize = 48;
 /// Hauteur, dans le pictogramme, de la pointe de l'épingle sous son centre.
 const double _markerTip = _markerSize * 10 / 24;
 
+/// Hauteur du repère au-dessus du point qu'il désigne.
+const double _markerAbove = _markerSize / 2 + _markerTip;
+
 /// Haut arrondi du panneau, qui chevauche la carte (charte, gabarit « course »).
 const double _panelOverlap = FidjuRadii.dialog;
 
@@ -187,7 +190,7 @@ class _RideApproachMapState extends ConsumerState<RideApproachMap> {
 enum _Slot { map, marker, attribution, message, banner, panelTop }
 
 /// Place le bandeau en haut, l'attribution au-dessus du panneau, et le repère (donc le centre
-/// de la carte) au milieu de la place libre entre les deux : le bandeau ne le cache jamais.
+/// de la carte) dans la place libre entre les deux : le bandeau ne le cache jamais.
 class _MapLayout extends MultiChildLayoutDelegate {
   static const double _edge = FidjuSpacing.sm;
 
@@ -223,7 +226,9 @@ class _MapLayout extends MultiChildLayoutDelegate {
       positionChild(_Slot.banner, const Offset(side, _edge));
       freeTop = _edge + banner.height;
     }
-    final double middle = (freeTop + freeBottom) / 2;
+    // L'épingle monte de [_markerAbove] au-dessus de sa pointe : sur une carte basse, le centre
+    // descend pour qu'elle reste entière sous le bandeau.
+    final double middle = math.max((freeTop + freeBottom) / 2, freeTop + _markerAbove);
     if (hasChild(_Slot.map)) {
       // La carte couvre toute la place et déborde (elle est coupée) pour que son centre
       // soit [middle].
