@@ -64,7 +64,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-8])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-9])(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
@@ -449,7 +449,7 @@
       '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone du passager 390 × 844, téléphone du chauffeur en portrait 360 × 800 (ADR 0056), back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
       '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Textes en français seul (ADR 0057)</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
       '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
-      (complementaires ? '<h2 class="pa-h2">Écran complémentaire, hors des sept parcours</h2><div class="grille-parcours">' + complementaires + '</div>' : '') +
+      (complementaires ? '<h2 class="pa-h2">Écrans complémentaires, hors des sept parcours</h2><div class="grille-parcours">' + complementaires + '</div>' : '') +
       '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
       '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
       '<div class="toast-page" role="status"></div></div>';
