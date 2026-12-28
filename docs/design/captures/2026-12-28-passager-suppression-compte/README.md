@@ -7,12 +7,12 @@ Maquettes (prototype, parcours 10, proposition 72 du README de design), 360 × 8
 | `01-compte-*.png` | Onglet « Compte » |
 | `02-confirmation-*.png` | Confirmation |
 | `03-envoi-en-cours-*.png` | Envoi en cours, boutons inactifs |
-| `04-sans-reseau-*.png` | Sans réseau : refus (variante, question 3) |
+| `04-sans-reseau-*.png` | Sans réseau : refus (décision 111 A) |
 | `05-erreur-serveur-*.png` | Erreur du serveur au premier envoi : compte actif, réessayer |
 | `06-reponse-non-recue-*.png` | Réponse non reçue : non confirmée, renvoi |
 | `06-reponse-non-recue-puis-erreur-*.png` | Renvoi après une réponse non reçue, puis erreur du serveur : toujours non confirmée |
-| `07-refus-course-en-cours-*.png` | Refus, course en cours (variante, question 2) |
-| `08-refus-course-non-payee-*.png` | Refus, course non payée (variante, question 2) |
+| `07-refus-course-en-cours-*.png` | Refus, course en cours (décision 110 C) |
+| `08-refus-course-non-payee-*.png` | Refus, course encore à payer (décision 110 C : tant qu'elle est dans « Courses non payées » et non levée) |
 | `09-compte-supprime-*.png` | Résultat « Compte supprimé » |
 | `10-retour-connexion-*.png` | Retour à la connexion |
 
@@ -20,7 +20,7 @@ Suffixes : `-100`, `-130`, `-200` (taille de texte, simulée) ; `-bas` : même �
 
 ## Réponse non reçue : règle d'affichage
 
-Après un envoi resté sans réponse, l'écran n'affirme plus que le compte reste actif, et le second bouton reste « Retour à mon compte », pendant le renvoi compris. Seule une réponse du serveur lève le doute : acceptation, ou refus pour une course en cours ou non payée. Une erreur du serveur (`p.sup.erreurDoute`), une coupure du réseau (`p.sup.incertainHl`) ou un aller-retour par « Compte » ne le lèvent pas.
+Après un envoi resté sans réponse, l'écran n'affirme plus que le compte reste actif, et le second bouton reste « Retour à mon compte », pendant le renvoi compris. Seule une réponse du serveur lève le doute : acceptation, ou refus pour une course en cours ou encore à payer. Une erreur du serveur (`p.sup.erreurDoute`), une coupure du réseau (`p.sup.incertainHl`) ou un aller-retour par « Compte » ne le lèvent pas.
 
 ## Libellés (fichier de traduction `fr`)
 
@@ -53,10 +53,10 @@ Après un envoi resté sans réponse, l'écran n'affirme plus que le compte rest
 | `p.sup.reessayer` | Réessayer la suppression |
 | `p.sup.retourCompte` | Retour à mon compte |
 | `p.sup.course.titre` | Vous avez une course en cours |
-| `p.sup.course.texte` | Vous pourrez supprimer votre compte après cette course. |
+| `p.sup.course.texte` | Vous pourrez supprimer votre compte quand cette course sera terminée et payée. |
 | `p.sup.course.voir` | Voir ma course |
-| `p.sup.impaye.titre` | Une course n’est pas payée |
-| `p.sup.impaye.texte` | Vous pourrez supprimer votre compte après le paiement. |
+| `p.sup.impaye.titre` | Une course reste à payer |
+| `p.sup.impaye.texte` | La suppression est refusée tant que FIDJU vous demande de payer cette course. Après le paiement, revenez supprimer votre compte. |
 | `p.sup.impaye.voir` | Payer ma course |
 | `p.sup.reste` | Votre compte reste actif. |
 | `p.sup.cnx.titre` | Votre numéro |

@@ -1,5 +1,5 @@
 /* FIDJU — prototype : parcours 10 et 11, suppression du compte passager (L1-ACC-03, issue #808, proposition 72).
-   Hors des sept parcours clés. Les règles des questions ouvertes 2 et 3 de la story sont des variantes proposées, non tranchées. */
+   Hors des sept parcours clés. Règles tranchées le 28 décembre 2026 : 110 C, 111 A, 113 A, 114 A, 116 A. */
 (function () {
   window.ACTS_EXT = window.ACTS_EXT || {};
   var A = window.ACTS_EXT;
@@ -45,16 +45,16 @@
   window.PARCOURS.push({
     id: 'p10', num: 10, titre: 'Suppression du compte passager', acteur: 'Passager', appareils: ['tel'],
     resume: 'Le passager ouvre l’onglet « Compte », confirme la suppression et revient à la connexion. Trois écrans : « Compte », confirmation, résultat.',
-    erreurs: ['Sans réseau', 'Erreur du serveur', 'Réponse non reçue', 'Course en cours', 'Course non payée'],
+    erreurs: ['Sans réseau', 'Erreur du serveur', 'Réponse non reçue', 'Course en cours', 'Course encore à payer'],
     init: function () { return { lienCompte: 'sc-compte' }; },
     chemin: ['sc-accueil', 'sc-compte', 'sc-confirmer', 'sc-envoi', 'sc-fait', 'sc-connexion'],
     etapes: {
       'sc-accueil': e('tel', 'p_accueil', 'Accueil', 'L’onglet « Compte » de la barre basse (ou l’avatar) ouvre le compte en un appui.', {}),
       'sc-compte': e('tel', 'p_sup_compte', 'Compte', '« Supprimer mon compte » avec son pictogramme, à deux appuis de l’accueil. Écran non décrit dans les maquettes : contenu minimal proposé.', {}),
-      'sc-confirmer': e('tel', 'p_sup_confirmer', 'Confirmation', '« Supprimer définitivement » (noir) et « Annuler » (blanc, en bas, sous le pouce) : couleur et position différentes. Le rouge reste réservé à l’alerte et aux erreurs. Couper le réseau pour voir le refus (question ouverte 3).',
+      'sc-confirmer': e('tel', 'p_sup_confirmer', 'Confirmation', '« Supprimer définitivement » (noir) et « Annuler » (blanc, en bas, sous le pouce) : couleur et position différentes. Le rouge reste réservé à l’alerte et aux erreurs. Couper le réseau pour voir le refus : rien n’est mis en file (décision 111 A).',
         { variantes: [
-          { label: 'Course en cours', aide: 'Question ouverte 2, variante : refus', go: 'sc-course', erreur: true },
-          { label: 'Course terminée non payée', aide: 'Question ouverte 2, variante : refus', go: 'sc-impaye', erreur: true }
+          { label: 'Course en cours', aide: 'Décision 110 C : refus', go: 'sc-course', erreur: true },
+          { label: 'Course encore dans les courses non payées', aide: 'Décision 110 C : refus tant qu’elle y est et que le blocage n’est pas levé', go: 'sc-impaye', erreur: true }
         ] }),
       'sc-envoi': e('tel', 'p_sup_confirmer', 'Envoi en cours', 'Les deux boutons sont inactifs. La demande porte une clé d’idempotence : un renvoi n’est traité qu’une fois.',
         { evt: { label: 'Le serveur accepte la demande', go: 'sc-fait', set: NET },
@@ -62,10 +62,10 @@
             { label: 'Erreur du serveur', go: 'sc-confirmer', set: { supEtat: 'erreur' }, erreur: true },
             { label: 'Réponse non reçue (délai ou coupure)', go: 'sc-confirmer', set: { supEtat: 'incertain', supDoute: true }, erreur: true },
             { label: 'Refus : course en cours', go: 'sc-course', set: NET, erreur: true },
-            { label: 'Refus : course non payée', go: 'sc-impaye', set: NET, erreur: true }
+            { label: 'Refus : course encore à payer', go: 'sc-impaye', set: NET, erreur: true }
           ] }),
-      'sc-course': e('tel', 'p_sup_course', 'Refus : course en cours', 'Variante proposée pour la question ouverte 2. La raison est écrite en français ; le compte reste actif.', { set: NET }),
-      'sc-impaye': e('tel', 'p_sup_impaye', 'Refus : course non payée', 'Variante proposée pour la question ouverte 2.', { set: NET }),
+      'sc-course': e('tel', 'p_sup_course', 'Refus : course en cours', 'Décision 110 C. La raison est écrite en français ; le compte reste actif.', { set: NET }),
+      'sc-impaye': e('tel', 'p_sup_impaye', 'Refus : course à payer', 'Décision 110 C : le refus dure tant que la course est dans « Courses non payées » et que le blocage n’est pas levé. Une course levée, ou sortie de la liste, ne bloque plus ; le passager n’est pas informé de la levée (ADR 0075).', { set: NET }),
       'sc-fait': e('tel', 'p_sup_fait', 'Compte supprimé', 'Affiché seulement sur réponse du serveur. Les jetons, l’historique en cache et la file locale sont effacés du téléphone. Le délai n’est pas fixé (question ouverte 4).', {}),
       'sc-connexion': e('tel', 'p_sup_connexion', 'Retour à la connexion', 'Écran de saisie du numéro de l’app. Un autre téléphone resté connecté au même compte revient aussi à la connexion à son prochain appel.', {})
     }
@@ -87,7 +87,7 @@
   window.PARCOURS.push({
     id: 'p11', num: 11, titre: 'Demande de suppression reçue par courriel', acteur: 'Support client ou administrateur', appareils: ['bo'],
     resume: 'Le support cherche le compte par son numéro, lance la suppression avec le canal « courriel » et la référence, puis suit son état. Le courriel n’est jamais copié.',
-    erreurs: ['Numéro incomplet ou sans compte', 'Course en cours ou non payée', 'Erreur et réponse non reçue', 'Autre rôle : refus'],
+    erreurs: ['Numéro incomplet ou sans compte', 'Course en cours', 'Course dans « Courses non payées »', 'Erreur et réponse non reçue', 'Autre rôle : refus'],
     init: function () { return avec({}); },
     chemin: ['sb-liste', 'sb-trouve', 'sb-volet', 'sb-envoi', 'sb-lancee'],
     etapes: {
@@ -103,7 +103,8 @@
       'sb-trouve': e('bo', 'bo_sup', 'Compte trouvé', 'La vérification du titulaire précède le lancement (procédure : question ouverte 6).', { set: avec({ boRecherche: 'trouve' }) }),
       'sb-volet': e('bo', 'bo_sup', 'Volet : lancer la suppression', 'Canal « courriel » et référence obligatoires, vérification cochée. « Supprimer définitivement » est la confirmation.',
         { set: avec(SAISIE), variantes: [
-          { label: 'Course en cours ou non payée', go: 'sb-course', erreur: true },
+          { label: 'Course en cours', go: 'sb-course', erreur: true },
+          { label: 'Course dans « Courses non payées », non levée', go: 'sb-impaye', erreur: true },
           { label: 'Erreur du serveur', go: 'sb-erreur', erreur: true },
           { label: 'Réponse non reçue', go: 'sb-incertain', erreur: true }
         ] }),
@@ -115,7 +116,8 @@
       'sb-vide': e('bo', 'bo_sup', 'Liste vide', '', { set: avec({ boListe: 'vide' }) }),
       'sb-panne': e('bo', 'bo_sup', 'Liste en échec', '', { set: avec({ boListe: 'erreur' }) }),
       'sb-refus': e('bo', 'bo_sup', 'Accès refusé', 'Tout autre rôle que support et administrateur reçoit un refus.', { set: avec({ boRole: 'operateur' }) }),
-      'sb-course': e('bo', 'bo_sup', 'Refus : course active', 'Même règle que dans l’app (question ouverte 2).', { set: auVolet('course') }),
+      'sb-course': e('bo', 'bo_sup', 'Refus : course en cours', 'Même règle que dans l’app (décision 110 C).', { set: auVolet('course') }),
+      'sb-impaye': e('bo', 'bo_sup', 'Refus : course non payée', 'Décision 110 C : la levée du blocage (ADR 0075) est faite par un opérateur ou un administrateur, pas par le support.', { set: auVolet('impaye') }),
       'sb-erreur': e('bo', 'bo_sup', 'Erreur du serveur', '', { set: auVolet('erreur') }),
       'sb-incertain': e('bo', 'bo_sup', 'Réponse non reçue', '', { set: auVolet('incertain') })
     }

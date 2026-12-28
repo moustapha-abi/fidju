@@ -20,7 +20,7 @@
 
   function ligne(icone, texte) { return '<li>' + ic(icone, 22) + '<span>' + texte + '</span></li>'; }
 
-  /* Confirmation et ses états : envoi, sans réseau, erreur du serveur, réponse non reçue (question ouverte 3).
+  /* Confirmation et ses états : envoi, sans réseau, erreur du serveur, réponse non reçue (décision 111 A : en ligne seulement).
      Tant qu'un envoi reste sans réponse (supDoute), l'écran n'affirme pas que le compte est actif. */
   function confirmation(c, d) {
     var etat = d.supEtat || null;
@@ -48,7 +48,8 @@
   }
   E.p_sup_confirmer = confirmation;
 
-  /* Refus : course active ou terminée non payée (question ouverte 2, variante proposée : refus) */
+  /* Refus (décision 110 C du 28 décembre 2026) : course active ; course non payée seulement tant qu'elle est dans
+     « Courses non payées » et que le blocage n'a pas été levé (le passager n'est pas informé de la levée, ADR 0075) */
   function refus(c, cle) {
     return ui.barreTel(c) + '<div class="p-plein centre p-sup-refus">' +
       ui.horsLigne(c, 'commun.sansReseau') +
@@ -135,7 +136,7 @@
     var envoi = etat === 'envoi';
     var pret = !!d.boRef && !!d.boCoche && !envoi;
     var msg = '';
-    if (etat === 'course') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 20) + '<span>' + c.t('bo.sup.courseActive') + '</span></p>';
+    if (etat === 'course' || etat === 'impaye') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 20) + '<span>' + c.t(etat === 'course' ? 'bo.sup.courseActive' : 'bo.sup.courseImpayee') + '</span></p>';
     else if (etat === 'erreur') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 20) + '<span>' + c.t('bo.sup.erreur') + '</span></p>';
     else if (etat === 'incertain') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 20) + '<span>' + c.t('bo.sup.incertain') + '</span></p>';
     else if (envoi) msg = '<p class="msg msg-info" role="status"><span class="disque-noir">' + ui.spinner(16, true) + '</span><span>' + c.t('p.sup.envoi') + '</span></p>';

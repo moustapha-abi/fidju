@@ -32,7 +32,8 @@ Maquettes (prototype, parcours 11, proposition 72), 1280 × 800, densité 2, don
 | `bo.sup.annuler` | Ne pas supprimer |
 | `bo.sup.pret` | Indiquez la référence et cochez la vérification pour continuer. |
 | `bo.sup.lancee` | Suppression lancée&nbsp;: le compte est désactivé. Répondez au demandeur par courriel sous {delai}. |
-| `bo.sup.courseActive` | Ce passager a une course en cours ou non payée. La suppression n’est pas lancée. Réessayez après la course et son paiement ou son annulation. |
+| `bo.sup.courseActive` | Ce passager a une course en cours. La suppression n’est pas lancée. Réessayez après la fin ou l’annulation de la course. |
+| `bo.sup.courseImpayee` | Ce passager a une course dans «&nbsp;Courses non payées&nbsp;», blocage non levé. La suppression n’est pas lancée. Réessayez après le paiement, la levée du blocage par un opérateur ou un administrateur, ou la sortie de la course de la liste. |
 | `bo.sup.erreur` | La suppression n’a pas été lancée. Le compte reste actif. Réessayez. |
 | `bo.sup.incertain` | La réponse n’est pas arrivée&nbsp;: la suppression n’est pas confirmée. Un nouvel essai ne l’enregistre pas deux fois. |
 | `bo.sup.reessayer` | Réessayer |

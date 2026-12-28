@@ -29,7 +29,7 @@ const APP = [
   { f: '06-reponse-non-recue', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.incertain },
   { f: '06-reponse-non-recue-puis-erreur', hash: 'p10/sc-confirmer', clics: [...ENVOI, VAR(V.incertain), ...ENVOI], variante: V.erreur, grand: true },
   { f: '07-refus-course-en-cours', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.course, grand: true },
-  { f: '08-refus-course-non-payee', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.impaye },
+  { f: '08-refus-course-non-payee', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.impaye, grand: true },
   { f: '09-compte-supprime', hash: 'p10/sc-confirmer', clics: ENVOI, evt: true, grand: true },
   { f: '10-retour-connexion', hash: 'p10/sc-connexion' }
 ];
@@ -41,6 +41,7 @@ const BO = [
   { f: '05-suppression-lancee', hash: 'p11/sb-lancee' },
   { f: '06-demande-recue', hash: 'p11/sb-recue' },
   { f: '07-refus-course-en-cours', hash: 'p11/sb-course' },
+  { f: '07b-refus-course-non-payee', hash: 'p11/sb-impaye' },
   { f: '08-erreur-serveur', hash: 'p11/sb-erreur' },
   { f: '09-reponse-non-recue', hash: 'p11/sb-incertain' },
   { f: '10-aucun-compte', hash: 'p11/sb-aucun' },
