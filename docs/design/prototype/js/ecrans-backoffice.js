@@ -45,6 +45,9 @@
       '</div>';
   }
 
+  /* Gabarit du back-office, repris par les écrans ajoutés dans un fichier à part (parcours 11) */
+  window.BO_CADRE = cadre;
+
   var TONS = { course: 'noir', dispo: 'vert', silence: 'gris', hors: 'gris', alerte: 'rouge', vers: 'jaune' };
   function vehicule(c, v) {
     return '<li class="veh' + (v.mis ? ' mis' : '') + '"><span class="veh-n">' + v.n + '</span><div class="veh-c"><b>' + c.t('bo.flotte.tricycle', { n: v.n }) + ' <span class="badge ' + TONS[v.etat] + '">' + c.t('bo.flotte.etat.' + v.etat) + '</span></b><span>' + v.qui + '</span>' +

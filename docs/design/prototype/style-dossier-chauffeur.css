@@ -1,0 +1,70 @@
+/* FIDJU — prototype : dossier du chauffeur au back-office (L1-DRV-03, proposition 76). Complète les classes .fsb de style.css, sans les modifier. */
+.dcb { container-type: inline-size; }
+.dcb-retour { gap: 6px; margin-bottom: 4px; }
+.dcb-autres { margin-bottom: 16px; }
+.dcb-journal { margin-bottom: 16px; }
+.dcb-journal p { margin: 0; }
+.dcb-journal p + p { margin-top: 2px; color: var(--gris-600); }
+.dcb > .fsb-msg { margin-bottom: 16px; }
+.dcb-tete { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.dcb .fsb-bloc h2 { margin: 0; }
+.dcb-table td .fsb-sub { max-width: 190px; }
+.dcb-table th, .dcb .fsb-table td { padding: 8px; }
+.dcb-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.dcb-actions .fsb-lienact { min-width: 48px; margin: 0; }
+.dcb-remp { margin-top: 8px; }
+.dcb .fsb-badge, .fsb-recap .fsb-badge { display: inline-flex; align-items: center; gap: 5px; }
+.dcb-b-expire { background: var(--noir); color: #FFFFFF; }
+.dcb-b-bientot { color: #6E5200; }
+.dcb-b-absente { background: #FFFFFF; color: var(--gris-800); border: 1.5px dashed #6F7268; }
+.dcb-msg-expire { background: #FFFFFF; box-shadow: inset 0 0 0 2px var(--noir); color: var(--noir); }
+.dcb-msg-tele { background: var(--vert-clair); color: var(--noir); }
+.dcb-msg-tele b, .dcb-msg-tele .ic { color: var(--vert); }
+.dcb-vide { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 16px; text-align: center; }
+.dcb-vide h3 { font-size: 20px; font-weight: 800; }
+.dcb-vide p { max-width: 440px; color: #4A4A4A; }
+.dcb-types { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
+.dcb-types legend, .dcb-label { margin-bottom: 6px; font-weight: 600; }
+.dcb-type { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 12px; background: #FFFFFF; color: var(--noir); box-shadow: inset 0 0 0 1.5px #8A8A84; font-size: 15px; font-weight: 600; text-align: left; }
+.dcb-type i { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--noir); background: #FFFFFF; }
+.dcb-type.on { box-shadow: inset 0 0 0 2.5px var(--noir); background: var(--jaune-pale); }
+.dcb-type.on i { border-width: 6px; }
+.dcb-types:disabled .dcb-type { cursor: not-allowed; }
+.dcb-fichier { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1.5px dashed #6F7268; }
+.dcb-fichier.fsb-inv { border-color: var(--rouge); border-style: solid; box-shadow: inset 0 0 0 1.5px var(--rouge); }
+.dcb-fichier div { min-width: 0; }
+.dcb-fichier b { display: block; overflow-wrap: anywhere; }
+.dcb-fichier span { display: block; font-size: 13.5px; color: var(--gris-600); }
+.dcb-fichier .fsb-b { flex: none; padding: 0 12px; }
+.fsb .fsb-champ input::placeholder { color: var(--gris-600); }
+.fsb .fsb-champ input:disabled { color: var(--gris-600); }
+.dcb-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.dcb-envoi { display: flex; flex-direction: column; gap: 8px; }
+.dcb-barre { height: 8px; border-radius: 4px; background: var(--gris-200); overflow: hidden; }
+.dcb-barre i { display: block; width: 60%; height: 100%; background: var(--noir); }
+.dcb-pile { display: flex; flex-direction: column; gap: 10px; }
+.fsb-b.dcb-b-noir { background: var(--noir); color: #FFFFFF; }
+.fsb-b.dcb-b-noir:disabled { background: var(--gris-200); color: var(--gris-600); }
+.fsb-volet.dcb-large { width: 620px; }
+.dcb-cadre { padding: 16px; border-radius: 14px; background: var(--gris-50); }
+.dcb-apercu { display: block; width: 100%; height: auto; font-family: var(--police); }
+.fsb .fsb-volet .fsb-recap dd { overflow-wrap: anywhere; }
+
+/* Fenêtre étroite (zoom 200 %) : les lignes des tableaux deviennent des cartes, les dates passent l'une sous l'autre */
+@container (max-width: 660px) {
+  .dcb-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dcb-table, .dcb-table tbody, .dcb-table tr, .dcb-table th, .dcb-table td { display: block; }
+  .dcb-table tr { padding: 8px 0; border-bottom: 2px solid var(--gris-300); }
+  .dcb-table th, .dcb .fsb-table td { border: 0; padding: 3px 0; white-space: normal; }
+  .dcb-table td { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; }
+  .dcb-table td::before { content: attr(data-th); color: var(--gris-600); font-size: 12.8px; font-weight: 600; }
+  .dcb-table td > .fsb-sub { grid-column: 2; }
+  .dcb-table td > .fsb-badge { justify-self: start; }
+  .dcb-tete { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .fsb-volet .dcb-dates { grid-template-columns: minmax(0, 1fr); }
+  .fsb-volet.dcb-large { width: 100%; }
+  .fsb-volet .dcb-fichier { flex-wrap: wrap; }
+}
+.fsb .fsb-lienact:disabled { color: var(--gris-600); text-decoration: none; cursor: not-allowed; }

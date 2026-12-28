@@ -41,8 +41,11 @@ export interface Course {
   driver?: { id: string; firstName?: string; lastName?: string | null; averageRating?: number | null } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
-  /** Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). */
-  passenger?: { id?: string | null } | null;
+  /**
+   * Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). Nom et numéro : ceux
+   * saisis par l'opérateur ; le numéro n'est rendu au chauffeur que pendant une partie de la course (ADR 0019).
+   */
+  passenger?: { id?: string | null; displayName?: string | null; phoneNumber?: string | null } | null;
   /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
   dropoff?: Lieu | null;
   finalPriceXof?: number | null;
