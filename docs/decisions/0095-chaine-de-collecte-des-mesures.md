@@ -1,8 +1,9 @@
 # 0095 — Chaîne de collecte des mesures
 
-- Statut : proposée.
+- Statut : acceptée.
 - Date de proposition : 28 décembre 2026
-- Décideur : Moustapha, product owner titulaire. Réponse attendue par écrit dans l'issue #832, sous la forme « 0095 1A 2A 3A » (voir « Questions ouvertes pour le titulaire »).
+- Date de décision : 28 décembre 2026
+- Décideur : Moustapha, product owner titulaire. Réponse écrite du 28 décembre 2026, dans la session de l'exécution, à la liste des choix ouverts de toutes les PR en attente : « Tout recommandé. Course gratuite : non. Expire bientôt : 30 jours. Partage : 15 min après la course, lien valable 2 h. » Pour cette ADR, « tout recommandé » vaut **1A, 2A, 3A**. Réponse reprise dans la PR #836 (commentaire « Décision du product owner titulaire »).
 - Proposée par : l'architecte de l'équipe FIDJU
 - Applique : dossier de conception, section 10 (« métriques Prometheus et tableaux Grafana, journaux centralisés (Loki) »). Complète la PR #834 (envoi OTLP des mesures `fidju.*` du cœur, désactivé par défaut), sans revenir sur elle. Ne remplace aucune ADR.
 - Numérotation : 0095 était libre sur `main` et sur les branches distantes le 28 décembre 2026 (dernière ADR : 0094).
@@ -22,25 +23,25 @@
 
 ### Question 1 : récepteur des mesures OTLP
 
-- **1A (recommandée) : récepteur OTLP intégré à Prometheus 3.** Prometheus est lancé avec `--web.enable-otlp-receiver` ; le cœur envoie à `http://prometheus:9090/api/v1/otlp/v1/metrics`. Un seul conteneur, déjà prévu par le dossier. Prometheus stocke les mesures, évalue les règles d'alerte de la partie B et rend visibles leur état (partie C). Aucune collecte par interrogation (`scrape_configs` vide) : Prometheus n'ouvre aucune connexion sortante. Limites : le port 9090 sert aussi l'interface et l'API de lecture, joignables par le cœur sur le réseau commun (elles n'exposent que des mesures `fidju.*`) ; la temporalité doit rester cumulative (réglage par défaut de Micrometer).
-- **1B : collecteur OpenTelemetry dédié, puis Prometheus.** Le cœur envoie au collecteur (`collecte:4318`), qui expose ses mesures à Prometheus (exportateur Prometheus, à vérifier dans la distribution retenue) ou les lui pousse. Avantages : filtrage, renommage et traitement des attributs avant le magasin ; point d'entrée unique si d'autres sources arrivent (journaux, traces). Coût : un conteneur de plus dans le même budget de 1 Go, une image et une configuration de plus à épingler et à relire, et Prometheus quand même.
+- **1A (recommandée, retenue) : récepteur OTLP intégré à Prometheus 3.** Prometheus est lancé avec `--web.enable-otlp-receiver` ; le cœur envoie à `http://prometheus:9090/api/v1/otlp/v1/metrics`. Un seul conteneur, déjà prévu par le dossier. Prometheus stocke les mesures, évalue les règles d'alerte de la partie B et rend visibles leur état (partie C). Aucune collecte par interrogation (`scrape_configs` vide) : Prometheus n'ouvre aucune connexion sortante. Limites : le port 9090 sert aussi l'interface et l'API de lecture, joignables par le cœur sur le réseau commun (elles n'exposent que des mesures `fidju.*`) ; la temporalité doit rester cumulative (réglage par défaut de Micrometer).
+- **1B, écartée : collecteur OpenTelemetry dédié, puis Prometheus.** Le cœur envoie au collecteur (`collecte:4318`), qui expose ses mesures à Prometheus (exportateur Prometheus, à vérifier dans la distribution retenue) ou les lui pousse. Avantages : filtrage, renommage et traitement des attributs avant le magasin ; point d'entrée unique si d'autres sources arrivent (journaux, traces). Coût : un conteneur de plus dans le même budget de 1 Go, une image et une configuration de plus à épingler et à relire, et Prometheus quand même.
 - **1C, écartée : collecteur seul avec l'exportateur `debug`** (configuration décrite aujourd'hui dans `infra/recette/README.md`). Les mesures ne sont lisibles que dans le journal du collecteur : aucune règle d'alerte n'est possible, la partie B n'est pas couverte. Acceptable comme essai, pas comme chaîne de collecte.
 
 ### Question 2 : mesures autorisées
 
-- **2A (recommandée) : `fidju.*` seul**, comme aujourd'hui. Toute famille ajoutée ou réactivée passe par une ADR qui complète celle-ci et par une revue `conformite`.
-- **2B : `fidju.*`, plus `jvm.*` et `hikaricp.*` dès maintenant.** Apporte un signal de saturation de la mémoire du cœur et du pool de connexions à PostgreSQL. Coût : quelques dizaines de séries de plus, une revue `conformite` des étiquettes (nom du pool, zones mémoire), et un travail qui ne sert aucune story du lot en cours.
+- **2A (recommandée, retenue) : `fidju.*` seul**, comme aujourd'hui. Toute famille ajoutée ou réactivée passe par une ADR qui complète celle-ci et par une revue `conformite`.
+- **2B, écartée : `fidju.*`, plus `jvm.*` et `hikaricp.*` dès maintenant.** Apporte un signal de saturation de la mémoire du cœur et du pool de connexions à PostgreSQL. Coût : quelques dizaines de séries de plus, une revue `conformite` des étiquettes (nom du pool, zones mémoire), et un travail qui ne sert aucune story du lot en cours.
 
 `http.server.requests` reste exclue dans les deux options : son étiquette `uri` demande une revue propre (avis `conformite`, suite 7).
 
 ### Question 3 : consultation de la supervision en recette
 
-- **3A (recommandée) : aucun port, consultation depuis le serveur.** Prometheus n'est que sur le réseau `collecte` (`internal: true`) et ne publie aucun port. Le porteur de la clé SSH lit l'état des mesures et des alertes par `docker compose exec` (API de Prometheus). C'est suffisant pour la preuve de la partie C. Grafana et son accès viendront avec leur propre décision.
-- **3B : port publié sur l'interface locale du serveur** (`127.0.0.1`), lu par un tunnel SSH. Interface de Prometheus dans un navigateur. Coût : Prometheus rejoint un second réseau, non interne, pour que Docker publie le port ; une adresse d'écoute de plus à surveiller.
+- **3A (recommandée, retenue) : aucun port, consultation depuis le serveur.** Prometheus n'est que sur le réseau `collecte` (`internal: true`) et ne publie aucun port. Le porteur de la clé SSH lit l'état des mesures et des alertes par `docker compose exec` (API de Prometheus). C'est suffisant pour la preuve de la partie C. Grafana et son accès viendront avec leur propre décision.
+- **3B, écartée : port publié sur l'interface locale du serveur** (`127.0.0.1`), lu par un tunnel SSH. Interface de Prometheus dans un navigateur. Coût : Prometheus rejoint un second réseau, non interne, pour que Docker publie le port ; une adresse d'écoute de plus à surveiller.
 
-## Décision (proposée)
+## Décision
 
-Sous réserve des réponses du titulaire, avec les options recommandées :
+Options 1A, 2A et 3A, retenues par le product owner titulaire le 28 décembre 2026 :
 
 1. **Chaîne** : cœur, envoi OTLP en HTTP, Prometheus 3 avec son récepteur OTLP intégré (1A). Pas de collecteur OpenTelemetry. Prometheus est le seul magasin des mesures ; il n'interroge aucune cible et n'envoie rien (ni `remote_write`, ni Alertmanager tant qu'aucun canal de notification n'est décidé).
 2. **Mesures autorisées** : préfixe `fidju.` seul (2A). Le filtre reste dans le cœur (`management.metrics.enable`) ; aucune famille n'est réactivée sans ADR et revue `conformite`. Étiquettes admises : `constraint` et `outcome`, avec leurs valeurs actuelles. Toute étiquette nouvelle passe en revue `conformite`.
@@ -72,14 +73,10 @@ Sous réserve des réponses du titulaire, avec les options recommandées :
 - `conformite` : revue de la PR (`validation-humaine` : supervision d'un traitement de données personnelles) ; fiche T9 du registre : mesures de préfixe `fidju.`, sans étiquette identifiante, envoi OTLP interne au serveur OVHcloud, aucun destinataire de plus.
 - `backend` : rien à changer ; le filtre `fidju.*` et la temporalité cumulative restent tels quels.
 - Contrat d'API, `websocket.md`, modèle de données, frontières des modules : inchangés.
-- Option 1B retenue à la place : une ADR acceptée suffit pour ajouter le collecteur OpenTelemetry à la stack ; la PR suit alors la configuration de `infra/recette/README.md`, avec un exportateur lu par Prometheus à la place de `debug`, et le budget de 1 Go se partage entre les deux conteneurs.
+- Aucun collecteur OpenTelemetry n'entre dans la stack (1B écartée) : en ajouter un demanderait une nouvelle ADR qui remplace le point 1.
 
-## Questions ouvertes pour le titulaire
+## Réponses du titulaire
 
-Réponse attendue en une ligne dans l'issue #832, par exemple « 0095 1A 2A 3A ».
+Réponse du 28 décembre 2026 (voir « Décideur ») : **1A** (récepteur OTLP intégré à Prometheus 3), **2A** (mesures `fidju.*` seules), **3A** (aucun port en recette, consultation depuis le serveur).
 
-1. **Récepteur des mesures.** 1A : récepteur OTLP intégré à Prometheus 3, un seul conteneur (recommandé). 1B : collecteur OpenTelemetry dédié devant Prometheus, un conteneur de plus.
-2. **Mesures envoyées.** 2A : mesures FIDJU seules (`fidju.*`) (recommandé). 2B : y ajouter dès maintenant la mémoire du cœur (`jvm.*`) et le pool de connexions à la base (`hikaricp.*`).
-3. **Consultation en recette.** 3A : aucun port, lecture depuis le serveur par le porteur de la clé SSH (recommandé). 3B : port sur l'interface locale du serveur, lu par un tunnel SSH dans un navigateur.
-
-Les seuils d'alerte de la partie B restent une question distincte de #832, posée par le product owner délégué.
+Les seuils d'alerte de la partie B restent une question distincte de #832 (voir « Hors de cette ADR »).
