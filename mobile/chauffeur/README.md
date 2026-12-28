@@ -76,7 +76,7 @@ Dossier `lib/features/service/` : accueil « Hors service », contrôle avant se
 
 ## Planning des services (L1-DRV-04, partie 4, première tranche)
 
-Dossier `lib/features/service/planning/` et `widgets/planning_section.dart` : le planning du chauffeur sur l'accueil « Hors service » (maquette `c_planning`).
+Dossier `lib/features/service/planning/` et `widgets/planning_section.dart` : le planning du chauffeur sur l'accueil « Hors service » (maquette `c_planning`), et sur « Votre service » quand le service n'a pas pu être lu au démarrage (sans « Ce n'est pas moi » : cet écran garde les boutons de la proposition 63).
 
 - `PlanningGateway` lit `listMyPlannedShifts` (`GET /api/v1/driver/planned-shifts`), sans paramètre : première page, limite par défaut du contrat, à partir de l'heure courante du cœur. Aucun horizon n'est inventé (question ouverte de l'issue #147). Seuls les créneaux `PLANNED` et `STARTED` sont montrés.
 - `PlanningController` garde en mémoire la dernière version reçue et son heure de réception ; une lecture en échec la montre avec « Dernière version reçue le JJ/MM à HH:MM. ». Sans version, l'écran dit que le planning n'a pas pu être lu : jamais « aucun créneau ». Rien n'est écrit sur le téléphone (la base locale chiffrée n'est pas encore là) ; l'état est vidé à la fin de session par `ServiceScopeListener`.

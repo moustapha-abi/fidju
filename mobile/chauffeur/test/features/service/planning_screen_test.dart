@@ -4,6 +4,7 @@ import 'package:chauffeur/features/service/planning/planning_controller.dart';
 import 'package:chauffeur/features/service/planning/planning_format.dart';
 import 'package:chauffeur/features/service/planning/planning_models.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/planning_section.dart';
@@ -12,6 +13,7 @@ import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'service_fakes.dart';
@@ -253,6 +255,20 @@ void main() {
       await tester.tap(inDialog(fr.serviceSignOut));
       await tester.pumpAndSettle();
       expect(signOut.calls, 1);
+    });
+
+    testWidgets('avec des actions pas encore envoyées, la confirmation annonce leur perte', (tester) async {
+      await pumpService(
+        tester,
+        FakeShiftGateway(),
+        extra: <Override>[pendingActionCountProvider.overrideWithValue(() async => 2)],
+      );
+
+      await tester.tap(button(fr.servicePlanningNotMe));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.servicePlanningNotMeTitle), findsOneWidget);
+      expect(find.text(fr.serviceSignOutPending(2)), findsOneWidget);
     });
   });
 
