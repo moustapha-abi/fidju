@@ -133,7 +133,7 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
     );
     final bool offline = issue == TrackingIssue.offline;
     // Retour du réseau : les paiements sont relus.
-    ref.listen(rideTrackingProvider.select((TrackingState s) => s.issue), (
+    ref.listen<TrackingIssue?>(rideTrackingProvider.select((TrackingState s) => s.issue), (
       TrackingIssue? previous,
       TrackingIssue? next,
     ) {
