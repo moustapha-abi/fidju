@@ -329,7 +329,10 @@
   E.p_recu = function (c, d) {
     var especes = d.modeFinal === 'especes';
     var ref = d.paiement === 'especes' || especes ? '—' : 'TEST-WAVE-000123';
-    var mode = especes ? c.t('p.pay.especes') : modeLib(c, d);
+    /* Déclaration par le QR fixe (channel MERCHANT_QR_DECLARATION) : déclarée, jamais confirmée, et sans référence (ADR 0082) */
+    var declare = d.modeFinal === 'waveqr';
+    if (declare) ref = '—';
+    var mode = especes ? c.t('p.pay.especes') : (declare ? c.t('p.wv.modeDeclare') : modeLib(c, d));
     var du = ui.du(d);
     var paye = especes && d.montantPaye != null ? d.montantPaye : du;
     var lignes = [
@@ -371,7 +374,7 @@
     else if (inc) raison = { ic: 'erreur', t: CAUSES_NOTE[inc] };
     else raison = n ? { ic: 'valide', t: 'p.note.prete' } : { ic: 'info', t: 'p.note.vide' };
     var comm = d.noComm || '';
-    var defile = '<div class="succes-ligne">' + ic('valide', 24) + '<div><h1 class="titre-volet">' + c.t('p.payee.titre') + '</h1><span>' + (d.recuAcces ? c.t(d.dejaPaye ? 'p.wv.dejaPaye' : (d.modeFinal === 'especes' ? 'p.wv.payeeEspeces' : 'p.wv.payeeWave'), { m: ui.fcfa(ui.du(d)) }) : c.t('p.payee.texte')) + '</span></div></div>' +
+    var defile = '<div class="succes-ligne">' + ic('valide', 24) + '<div><h1 class="titre-volet">' + c.t('p.payee.titre') + '</h1><span>' + (d.recuAcces ? c.t(d.dejaPaye ? 'p.wv.dejaPaye' : (d.modeFinal === 'especes' ? 'p.wv.payeeEspeces' : (d.modeFinal === 'waveqr' ? 'p.wv.payeeDeclaree' : 'p.wv.payeeWave')), { m: ui.fcfa(ui.du(d)) }) : c.t('p.payee.texte')) + '</span></div></div>' +
       (d.recuAcces ? '<button type="button" class="lien-ligne recu-acces" data-go="recu">' + ic('courses', 20) + '<span>' + c.t('p.wv.voirRecu') + '</span>' + ic('suivant', 20) + '</button>' : '') +
       '<h2 class="sous-titre" id="note-t">' + c.t(inc ? 'p.note.titreIncertain' : 'p.note.titre') + '</h2>' +
       ui.etoiles(c, n, 'note', { titre: 'note-t', verrou: verrou }) +

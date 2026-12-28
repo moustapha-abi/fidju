@@ -248,6 +248,8 @@ window.I18N = {
     'p.wv.accTexte': 'Vous pourrez commander à nouveau après le paiement.',
     'p.wv.accBouton': 'Payer cette course',
     'p.wv.payeeWave': '{m} reçus par Wave.',
+    'p.wv.payeeDeclaree': 'Paiement Wave déclaré par le chauffeur.',
+    'p.wv.modeDeclare': 'Wave, déclaré par le chauffeur',
     'p.wv.payeeEspeces': '{m} payés en espèces.',
     'p.wv.dejaPaye': 'Déjà payée. Ne payez plus rien.',
     'p.wv.voirRecu': 'Voir mon reçu',

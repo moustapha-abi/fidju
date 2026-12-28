@@ -25,7 +25,8 @@
       variantes: [v('Paiement refusé', 'wave-refuse'), v('Paiement abandonné ou session expirée', 'wave-abandon'), v('Délai d\'attente écoulé', 'wave-delai'),
         v('Délai écoulé, paiement jamais lancé', 'wave-delai-sans-demande'), { label: 'Sans réseau', go: 'wave-attente-hl', net: false, erreur: true }, v('Lecture de l\'état en échec', 'wave-lecture-erreur'),
         { label: 'Le chauffeur encaisse en espèces', go: 'payee', set: { modeFinal: 'especes', recuAcces: true, dejaPaye: false }, aide: 'La demande Wave en attente est annulée par le cœur.' },
-        { label: 'Voir le téléphone du chauffeur', go: 'paiement' }] });
+        { label: 'Voir le téléphone du chauffeur', go: 'paiement' },
+        { label: 'Le chauffeur déclare un paiement par le QR du tricycle', go: 'payee', set: { modeFinal: 'waveqr', recuAcces: true, dejaPaye: false }, aide: 'Réglage inactif par défaut (ADR 0089). La demande en ligne est annulée (ADR 0082, décision 2).' }] });
   p.etapes['wave-attente-hl'] = etat('attenteHl', 'Attente sans réseau',
     'L\'app ne peut pas savoir si le paiement est arrivé. Le téléphone du chauffeur, s\'il a du réseau, le dit. Au retour du réseau, les paiements sont relus.',
     { set: { wv: 'attenteHl' }, variantes: [{ label: 'Le réseau revient', go: 'wave-attente', net: true }] });

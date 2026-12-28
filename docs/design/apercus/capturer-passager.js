@@ -41,7 +41,7 @@ const ENVOI_N = [ETOILES, { fill: ['#note-comm', COMM] }, '[data-note-ok]'];
 const N = { deja: 0, nonfini: 1, r401: 2, r403: 3, r404: 4, r400: 5, perdu: 6, occupe: 7, cours: 8 };
 // Réponses jouées depuis « Ouverture de Wave » et « Paiement en attente » (ordre des variantes des étapes wave-ouverture et wave-attente)
 const O = { pasOuvert: 0, incertain: 1, fournisseur: 2, ferme: 3, enCours: 4, deja: 5, nonPayable: 6, retour: 7 };
-const A = { refuse: 0, abandon: 1, delai: 2, delaiSans: 3, horsReseau: 4, lectureErr: 5, especes: 6 };
+const A = { refuse: 0, abandon: 1, delai: 2, delaiSans: 3, horsReseau: 4, lectureErr: 5, especes: 6, qr: 8 };
 const PAYER = '[data-go="wave-ouverture"]';
 const EVT = '[data-evt]';
 const W = (f, extra) => Object.assign({ lot: 'wave', f, hash: 'p1/arrivee' }, extra);
@@ -59,6 +59,7 @@ const WAVE = [
   W('09-especes-en-attente-du-chauffeur', { clics: [PAYER, EVT, '[data-go="wave-confirmer"]', '.dialogue [data-go="especes-attente"]'] }),
   W('10-paiement-recu-par-wave', { clics: [PAYER, EVT, EVT] }),
   ATT(A.especes, '11-encaisse-en-especes-par-le-chauffeur'),
+  ATT(A.qr, '27-paiement-wave-declare-par-le-chauffeur'),
   ATT(A.refuse, '12-paiement-refuse'),
   ATT(A.abandon, '13-paiement-abandonne'),
   ATT(A.delai, '14-delai-ecoule-demande-en-attente'),

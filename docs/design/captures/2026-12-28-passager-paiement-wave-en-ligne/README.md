@@ -9,6 +9,7 @@ Captures du prototype (`docs/design/prototype/index.html`, parcours 1, à partir
 | `06`, `07` | Paiement en attente ; attente sans réseau |
 | `08`, `09` | Confirmation avant de payer en espèces ; attente de l'encaissement par le chauffeur |
 | `10`, `11` | Course payée par Wave ; encaissée en espèces par le chauffeur ; accès au reçu |
+| `27` | Course payée sur la déclaration du chauffeur (QR fixe, réglage inactif par défaut) : jamais « reçus par Wave » |
 | `12`, `13` | Paiement refusé ; abandonné ou session expirée |
 | `14`, `15` | Délai écoulé avec une demande en attente ; sans demande lancée |
 | `16` | Lecture de l'état en échec (erreur serveur) |
