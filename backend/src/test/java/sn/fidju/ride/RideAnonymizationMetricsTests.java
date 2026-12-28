@@ -164,6 +164,19 @@ class RideAnonymizationMetricsTests {
     }
 
     @Test
+    void aQuotedNumberIsNeverTakenForAConstraintName() {
+        assertThat(RideAnonymization.constraintOf(
+                        new RuntimeException("ERROR: violates check constraint \"221770000000\"")))
+                .isEqualTo("inconnue");
+        assertThat(RideAnonymization.constraintOf(
+                        new RuntimeException("ERROR: violates check constraint \"" + "a".repeat(64) + "\"")))
+                .isEqualTo("inconnue");
+        assertThat(RideAnonymization.constraintOf(
+                        new RuntimeException("ERROR: violates check constraint \"rides_anonymized_ck\"")))
+                .isEqualTo("rides_anonymized_ck");
+    }
+
+    @Test
     void noTagCarriesAnythingButTheConstraintName() {
         updateRefused();
         assertThatThrownBy(task::anonymize).isInstanceOf(IllegalStateException.class);

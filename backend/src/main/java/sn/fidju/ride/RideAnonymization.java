@@ -96,8 +96,9 @@ class RideAnonymization {
 
     private static final Pattern IDEMPOTENT_RETENTION =
             Pattern.compile("^fidju\\.([a-z0-9-]+)\\.idempotent-responses\\.retention$");
+    /** Le nom capturé a la forme d'un identifiant PostgreSQL non cité (63 caractères au plus) : un nombre est rejeté. */
     private static final Pattern CONSTRAINT = Pattern.compile(
-            "(?:constraint|contrainte)[^\"\u00ab\u00bb\\n]{0,40}[\"\u00ab\u00bb]\\s*([A-Za-z0-9_]+)\\s*[\"\u00ab\u00bb]");
+            "(?:constraint|contrainte)[^\"\u00ab\u00bb\\n]{0,40}[\"\u00ab\u00bb]\\s*([A-Za-z_][A-Za-z0-9_]{0,62})\\s*[\"\u00ab\u00bb]");
 
     /** Plus long séjour d'une course impayée dans la liste : 364 jours (contrat 3.8.0, ADR 0061, décision 9). */
     private static final Duration UNPAID_LISTING_MAX = Duration.ofDays(364);
