@@ -212,6 +212,12 @@ jobs:
         if: matrix.package != 'shared'
         run: flutter build apk --debug
 
+      # Issue #804 : mode kiosque, aucun lien ni navigateur. Lit le manifeste fusionné de l'APK
+      # chauffeur qui vient d'être compilé : l'écart se voit dès la pull request.
+      - name: Contrôler le manifeste fusionné de l'APK chauffeur
+        if: matrix.package == 'chauffeur'
+        run: python3 ../../infra/scripts/controler-manifeste-apk-chauffeur.py build/app/outputs/flutter-apk/app-debug.apk
+
       - name: Publier l'APK de débogage (artefact de CI)
         if: matrix.package != 'shared'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -356,6 +362,12 @@ jobs:
             --dart-define=FIDJU_API_BASE_URL="$FIDJU_API_BASE_URL" \
             --dart-define=FIDJU_KEYCLOAK_ISSUER="$FIDJU_KEYCLOAK_ISSUER" \
             "${reglages[@]}"
+
+      # Issue #804 : même contrôle sur l'APK qui sera publié. En échec, l'artefact n'est pas
+      # déposé et apk-recette.yml ne publie rien.
+      - name: Contrôler le manifeste fusionné de l'APK chauffeur
+        if: matrix.package == 'chauffeur'
+        run: python3 ../../infra/scripts/controler-manifeste-apk-chauffeur.py build/app/outputs/flutter-apk/app-debug.apk
 
       - name: Nommer l'APK
         env:
