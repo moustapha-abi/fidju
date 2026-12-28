@@ -21,7 +21,11 @@ const SORTIE = path.resolve(process.argv[2] || path.join(RACINE, 'docs', 'design
 /* Valeurs non décidées : aucune ne doit apparaître dans un écran */
 const INTERDITS = /\b\d+\s?Mo\b(?! ·)|30 jours|15 jours|60 jours|12 mois|3 mois|service est bloqué|ne peut pas prendre son service/i;
 
-/* [fichier, étape, { var (libellé d'une variante à toucher), envoyer, avec, sans, zoom, voir (sélecteur à amener à l'écran), hl }] */
+/* Gestes au clic : sélecteur à toucher, ou [champ, valeur à saisir] */
+const SUPPRIMER = (type) => [`.appareil [data-v="dc-supprimer:${type}"]`, '.appareil [data-go="dc-suppr-envoi"]', '[data-evt]'];
+const AJOUTER = (bouton) => ['.appareil ' + bouton, '.appareil [data-act="dcChoisir"]', '.appareil [data-act="dcEnvoyer"]', '[data-evt]'];
+
+/* [fichier, étape, { gestes, var (libellé d'une variante à toucher), envoyer, avec, sans, zoom, voir (sélecteur à amener à l'écran), hl }] */
 const ETATS = [
   ['01-chauffeurs-ouvrir-dossier', 'dc-chauffeurs', { avec: ['Ouvrir le dossier'] }],
   ['02-chauffeurs-operateur-sans-dossier', 'dc-chauffeurs-operateur', { avec: ['Opérateur d’exploitation'], sans: ['Ouvrir le dossier'] }],
@@ -68,6 +72,11 @@ const ETATS = [
   ['43-zoom-200-ajout', 'dc-ajout', { zoom: true, avec: ['[taille maximale à fixer]'] }],
   ['44-zoom-200-suppression', 'dc-supprimer', { zoom: true, avec: ['Supprimer définitivement'] }],
   ['45-dossier-permis-expire-enregistre', 'dc-ajout', { var: 'Permis déjà expiré', envoyer: true, avec: ['enregistré comme expiré', 'a expiré le 14/12/2026', 'depuis 14 jours'], sans: ['En vigueur jusqu', '08/01/2032'] }],
+  ['46-suppression-permis-confirme', 'dc-liste', { gestes: [...SUPPRIMER('DRIVING_LICENSE')], avec: ['Le permis de conduire et son fichier sont effacés', 'Aucune pièce', 'Consulter'], sans: ['Expire bientôt', 'La photo du chauffeur et son fichier'] }],
+  ['47-suppression-piece-remplacee', 'dc-ajoutee', { gestes: ['.appareil .dcb-remp', '.appareil [data-v^="dc-supprimer:DRIVING_LICENSE:"]', '.appareil [data-go="dc-suppr-envoi"]', '[data-evt]'], avec: ['L’ancien permis et son fichier sont effacés', 'En vigueur'], sans: ['Aucune pièce', 'Afficher les pièces remplacées'] }],
+  ['48-dossier-vide-piece-identite-ajoutee', 'dc-vide', { gestes: AJOUTER('.dcb-vide [data-act="dcOuvrirAjout"]'), avec: ['La pièce d’identité est ajoutée au dossier', 'Aucune pièce'], sans: ['permis est gardé', 'pièces remplacées', 'Expire bientôt'] }],
+  ['49-dossier-vide-permis-ajoute-ensuite', 'dc-vide', { gestes: [...AJOUTER('.dcb-vide [data-act="dcOuvrirAjout"]'), ...AJOUTER('[data-act="dcOuvrirAjout"][data-v="DRIVING_LICENSE"][aria-label]')], avec: ['Permis de conduire en vigueur jusqu’au 08/01/2032', 'Aucune pièce'], sans: ['pièces remplacées'] }],
+  ['50-permis-expiration-modifiee', 'dc-liste', { gestes: ['.appareil [data-v="dc-modifier:DRIVING_LICENSE"]', ['#dc-mexp', '08/01/2032'], '.appareil [data-dcm-ok]'], avec: ['Pièce modifiée', '08/01/2032', 'En vigueur'], sans: ['Expire bientôt', '09/01/2027'] }],
 ];
 
 function controles() {
@@ -121,6 +130,9 @@ function controles() {
       let v = page.locator('.panneau .var', { hasText: o.var });
       if (!(await v.count()) && o.varAlt) v = page.locator('.panneau .var', { hasText: o.varAlt });
       await v.first().click();
+    }
+    for (const g of o.gestes || []) {
+      if (Array.isArray(g)) await page.fill(g[0], g[1]); else await page.click(g);
     }
     if (o.envoyer) {
       await page.click('.appareil [data-act="dcEnvoyer"]');

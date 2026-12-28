@@ -13,43 +13,27 @@
   var AUJOURDHUI = '2026-12-28';
   var NOM = 'Pape DÉMO', MATRICULE = 'DEMO-CH-03';
   var AUTEUR = 'Gestionnaire démo';
-  var ANCIEN = { exp: '09/01/2027', jours: 12 };
-  var EXPIRE = { exp: '14/12/2026' };
-  var NOUVEAU = { exp: '08/01/2032' };
+  /* Seule échéance que la maquette montre comme « Expire bientôt » (permis de départ) : une date qui n'est pas plus lointaine
+     l'est aussi. Ce n'est pas un délai d'anticipation, qui reste à fixer. */
+  var BIENTOT = '2027-01-09';
 
-  /* Pièces en vigueur selon l'état du parcours. d.permis : 'bientot' | 'expire' | 'valide' ; d.ajoute : nouveau permis envoyé ;
-     d.envoye : numéro et dates saisis à l'envoi (absent : valeurs d'exemple). */
-  function piece(type, d) {
-    if (d.vide) return null;
-    if (type === 'ID_CARD') return { type: type, num: 'DEMO-CNI-0003', emis: '03/05/2023', exp: '02/05/2033', fmt: 'JPEG', taille: '640 Ko', ajout: '15/12/2026', heure: '10:12' };
-    if (type === 'PHOTO') return d.photo === false ? null : { type: type, num: null, emis: null, exp: null, fmt: 'PNG', taille: '380 Ko', ajout: '15/12/2026', heure: '10:15' };
-    var p = { type: type, num: d.numero || 'DEMO-PERMIS-0042', emis: '10/01/2022', exp: ANCIEN.exp, fmt: 'PDF', taille: '412 Ko', ajout: '15/12/2026', heure: '10:14' };
-    if (d.ajoute) {
-      p.emis = '21/12/2026'; p.exp = NOUVEAU.exp; p.ajout = '28/12/2026'; p.heure = '11:02';
-      p.num = d.numero || 'DEMO-PERMIS-0107';
-      var s = saisi(d);
-      if (s) { p.emis = s.emis; p.exp = s.exp; p.num = d.numero || s.num; }
-    }
-    else if (d.permis === 'expire') p.exp = EXPIRE.exp;
-    else if (d.permis === 'valide') p.exp = NOUVEAU.exp;
-    return p;
+  function etatPermis(p) {
+    var v = iso(p.exp);
+    if (!v) return 'valide';
+    return v < AUJOURDHUI ? 'expire' : (v <= BIENTOT ? 'bientot' : 'valide');
   }
-  /* Saisie envoyée, reprise seulement si sa date d'expiration est valide */
-  function saisi(d) { var s = d.ajoute && d.envoye; return s && dateValide(s.exp) ? s : null; }
-  function etatPermis(d) {
-    if (d.ajoute) return saisi(d) && iso(saisi(d).exp) < AUJOURDHUI ? 'expire' : 'valide';
-    return d.permis === 'valide' ? 'valide' : (d.permis === 'expire' ? 'expire' : 'bientot');
-  }
+  function jours(exp) { return Math.round((Date.parse(iso(exp)) - Date.parse(AUJOURDHUI)) / 86400000); }
+  function dans(exp) { var n = jours(exp); return n === 0 ? t('bo.dc.aujourdhui') : n === 1 ? t('bo.dc.dansUnJour') : t('bo.dc.dansJours', { n: n }); }
   function depuis(exp) {
-    var n = Math.round((Date.parse(AUJOURDHUI) - Date.parse(iso(exp))) / 86400000);
+    var n = -jours(exp);
     return n === 1 ? t('bo.dc.depuisUnJour') : t('bo.dc.depuisJours', { n: n });
   }
 
-  function badge(p, d) {
+  function badge(p) {
     if (!p) return '<span class="fsb-badge dcb-b-absente">' + t('bo.dc.etat.absente') + '</span>';
     if (p.remplacee) return '<span class="fsb-badge fsb-b-ferme">' + t('bo.dc.etat.remplacee') + '</span>';
     if (p.type === 'DRIVING_LICENSE') {
-      var e = etatPermis(d);
+      var e = etatPermis(p);
       if (e === 'expire') return '<span class="fsb-badge dcb-b-expire">' + ic('alerte', 14) + t('bo.dc.etat.expire') + '</span>';
       if (e === 'bientot') return '<span class="fsb-badge fsb-b-valider dcb-b-bientot">' + ic('horloge', 14) + t('bo.dc.etat.bientot') + '</span>';
     }
@@ -102,30 +86,31 @@
       (acces === false ? '' : '<div class="fsb-msg fsb-msg-in dcb-journal"><span class="fsb-ico">' + ic('cadenas', 22) + '</span><div><p><strong>' + t('bo.dc.acces') + '</strong> ' + t('bo.dc.journal') + '</p><p>' + t('bo.dc.conservation', { duree: T('bo.dc.dureeAFixer') }) + '</p></div></div>');
   }
 
-  function cellExpiration(p, d) {
+  function cellExpiration(p) {
     if (!p) return '<span class="fsb-mute">—</span>';
     if (p.type === 'PHOTO') return '<span class="fsb-mute">—</span>';
     if (!p.exp) return '<span class="fsb-mute">' + t('bo.dc.sansDate') + '</span>';
     var sous = '';
     if (p.type === 'DRIVING_LICENSE' && !p.remplacee) {
-      if (etatPermis(d) === 'bientot') sous = t('bo.dc.dansJours', { n: ANCIEN.jours });
-      if (etatPermis(d) === 'expire') sous = depuis(p.exp);
+      if (etatPermis(p) === 'bientot') sous = dans(p.exp);
+      if (etatPermis(p) === 'expire') sous = depuis(p.exp);
     }
     return '<span class="fsb-fort">' + p.exp + '</span>' + (sous ? '<span class="fsb-sub">' + sous + '</span>' : '');
   }
 
-  function lienPiece(cle, type, go, remplacee) {
-    return '<button type="button" class="fsb-lienact" data-act="dcPiece" data-v="' + go + ':' + type + (remplacee ? ':r' : '') + '" aria-label="' + t('bo.dc.actionAria', { action: T(cle), piece: T('bo.dc.type.' + type) }) + '">' + t(cle) + '</button>';
+  /* id : pièce remplacée visée ; sans id, la pièce en vigueur du type */
+  function lienPiece(cle, type, go, id) {
+    return '<button type="button" class="fsb-lienact" data-act="dcPiece" data-v="' + go + ':' + type + (id ? ':' + id : '') + '" aria-label="' + t('bo.dc.actionAria', { action: T(cle), piece: T('bo.dc.type.' + type) }) + '">' + t(cle) + '</button>';
   }
 
-  function ligne(type, p, d, o) {
+  function ligne(type, p, o) {
     var acts;
     if (!p) acts = '<button type="button" class="fsb-lienact" data-act="dcOuvrirAjout" data-v="' + type + '"' + (o.hl ? ' disabled' : '') + ' aria-label="' + t('bo.dc.actionAria', { action: T('bo.dc.ajouterType'), piece: T('bo.dc.type.' + type) }) + '">' + t('bo.dc.ajouterType') + '</button>';
-    else if (p.remplacee) acts = lienPiece('bo.dc.consulter', type, 'dc-voir', true) + lienPiece('bo.dc.supprimer', type, 'dc-supprimer', true);
+    else if (p.remplacee) acts = lienPiece('bo.dc.consulter', type, 'dc-voir', p.id) + lienPiece('bo.dc.supprimer', type, 'dc-supprimer', p.id);
     else acts = lienPiece('bo.dc.consulter', type, 'dc-voir') + lienPiece('bo.dc.modifier', type, 'dc-modifier') + lienPiece('bo.dc.supprimer', type, 'dc-supprimer');
     return '<tr><th scope="row" class="fsb-fort">' + t('bo.dc.type.' + type) + '</th>' +
-      '<td data-th="' + t('bo.dc.colEtat') + '">' + badge(p, d) + '</td>' +
-      '<td data-th="' + t('bo.dc.colExpiration') + '">' + cellExpiration(p, d) + '</td>' +
+      '<td data-th="' + t('bo.dc.colEtat') + '">' + badge(p) + '</td>' +
+      '<td data-th="' + t('bo.dc.colExpiration') + '">' + cellExpiration(p) + '</td>' +
       '<td data-th="' + t('bo.dc.colAjout') + '">' + (p ? p.ajout + '<span class="fsb-sub">' + t('bo.dc.par', { nom: AUTEUR }) + '</span>' : '<span class="fsb-mute">—</span>') + '</td>' +
       '<td data-th="' + t('bo.dc.colActions') + '"><span class="dcb-actions">' + acts + '</span></td></tr>';
   }
@@ -136,32 +121,51 @@
 
   var TYPES = ['ID_CARD', 'DRIVING_LICENSE', 'PHOTO'];
 
+  function dossierVide(d) { return !d.anciennes.length && TYPES.every(function (ty) { return !d.pieces[ty]; }); }
+
+  /* Bandeau de confirmation : il nomme la pièce concernée */
+  function bandeauOk(ok, d) {
+    var texte = '';
+    if (ok === 'ajoutee') {
+      var a = d.ajout, p = a && d.pieces[a.type];
+      if (!p) return '';
+      texte = a.type === 'DRIVING_LICENSE' && etatPermis(p) === 'expire' ? t('bo.dc.ajoutExpireTexte', { date: p.exp }) : t('bo.dc.ajoutTexte.' + a.type, { date: p.exp });
+      if (a.remplace) texte += ' ' + t('bo.dc.gardeTexte.' + a.type);
+    }
+    if (ok === 'modifiee') texte = t('bo.dc.modifieeTexte.' + d.modification);
+    if (ok === 'supprimee') {
+      if (!d.suppression) return '';
+      texte = t((d.suppression.remplacee ? 'bo.dc.supprimeeRemplaceeTexte.' : 'bo.dc.supprimeeTexte.') + d.suppression.type);
+    }
+    return '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>' + t('bo.dc.' + ok + 'Ok') + '</b> ' + texte + '</div></div>';
+  }
+
   function pageDossier(c, d, o) {
     o = o || {};
     var hl = !c.online;
     var bandeau = '';
-    var p = piece('DRIVING_LICENSE', d);
-    if (o.ok) {
-      var texte = o.ok === 'ajoutee' && p && etatPermis(d) === 'expire' ? 'bo.dc.ajouteeExpireTexte' : 'bo.dc.' + o.ok + 'Texte';
-      bandeau += '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>' + t('bo.dc.' + o.ok + 'Ok') + '</b> ' + t(texte, { date: p ? p.exp : NOUVEAU.exp }) + '</div></div>';
-    }
+    var p = d.pieces.DRIVING_LICENSE;
+    if (o.ok) bandeau += bandeauOk(o.ok, d);
     if (hl) bandeau += msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.horsReseauAffiche'), 'status');
-    if (p && etatPermis(d) === 'bientot') bandeau += msg('fsb-msg-av', 'horloge', t('bo.dc.bientotTitre', { date: p.exp, n: ANCIEN.jours }), t('bo.dc.bientotTexte', { delai: T('bo.dc.delaiAFixer') }));
-    if (p && etatPermis(d) === 'expire') bandeau += msg('dcb-msg-expire', 'alerte', t('bo.dc.expireTitre', { date: p.exp }), t('bo.dc.expireTexte'));
+    if (p && etatPermis(p) === 'bientot') {
+      var n = jours(p.exp);
+      bandeau += msg('fsb-msg-av', 'horloge', t('bo.dc.bientotTitre' + (n === 0 ? 'Jour' : n === 1 ? 'UnJour' : ''), { date: p.exp, n: n }), t('bo.dc.bientotTexte', { delai: T('bo.dc.delaiAFixer') }));
+    }
+    if (p && etatPermis(p) === 'expire') bandeau += msg('dcb-msg-expire', 'alerte', t('bo.dc.expireTitre', { date: p.exp }), t('bo.dc.expireTexte'));
 
-    var corps;
-    if (d.vide) {
+    var vide = dossierVide(d), corps;
+    if (vide) {
       corps = '<div class="dcb-vide">' + ic('note', 40) + '<h3>' + t('bo.dc.videTitre') + '</h3><p>' + t('bo.dc.videTexte') + '</p>' + bp(t('bo.dc.ajouter'), { act: 'dcOuvrirAjout', v: 'ID_CARD', dis: hl }) + '</div>';
     } else {
-      corps = tableau(TYPES.map(function (ty) { return ligne(ty, piece(ty, d), d, { hl: hl }); }).join(''), t('bo.dc.caption'));
-      var anciennes = d.ajoute ? [{ type: 'DRIVING_LICENSE', remplacee: true, exp: ANCIEN.exp, ajout: '15/12/2026' }] : [];
+      corps = tableau(TYPES.map(function (ty) { return ligne(ty, d.pieces[ty], { hl: hl }); }).join(''), t('bo.dc.caption'));
+      var anciennes = d.anciennes;
       if (anciennes.length) {
         corps += '<button type="button" class="fsb-lienact dcb-remp" data-act="dcRemplacees" aria-expanded="' + !!d.remplacees + '">' + (d.remplacees ? t('bo.dc.masquerRemplacees') : t('bo.dc.voirRemplacees', { n: anciennes.length })) + '</button>';
-        if (d.remplacees) corps += tableau(anciennes.map(function (a) { return ligne(a.type, a, d, {}); }).join(''), t('bo.dc.remplaceesCaption'));
+        if (d.remplacees) corps += tableau(anciennes.map(function (a) { return ligne(a.type, a, {}); }).join(''), t('bo.dc.remplaceesCaption'));
       }
     }
     return '<div class="dcb">' + entete() + bandeau +
-      '<section class="fsb-bloc" aria-labelledby="dc-pi"><div class="dcb-tete"><h2 id="dc-pi">' + t('bo.dc.pieces') + '</h2>' + (d.vide ? '' : bp(t('bo.dc.ajouter'), { act: 'dcOuvrirAjout', v: 'DRIVING_LICENSE', dis: hl })) + '</div>' + corps + '</section></div>';
+      '<section class="fsb-bloc" aria-labelledby="dc-pi"><div class="dcb-tete"><h2 id="dc-pi">' + t('bo.dc.pieces') + '</h2>' + (vide ? '' : bp(t('bo.dc.ajouter'), { act: 'dcOuvrirAjout', v: 'DRIVING_LICENSE', dis: hl })) + '</div>' + corps + '</section></div>';
   }
 
   function page(o) { return ecran(function (c, d) { return coque(o.role || 'gestionnaire', pageDossier(c, d, o)); }); }
@@ -211,7 +215,7 @@
     /* Envoi en cours ouvert directement (sans passer par la saisie) : un fichier d'exemple est montré */
     var f = d.form || {}, err = f.err, hl = !c.online;
     if (busy && !f.fichier) f = { type: 'DRIVING_LICENSE', fichier: { nom: 'permis-pape-demo.pdf', taille: '418 Ko' }, num: 'DEMO-PERMIS-0107', emis: '21/12/2026', exp: '08/01/2032' };
-    var actuelle = piece(f.type || 'DRIVING_LICENSE', d);
+    var actuelle = d.pieces[f.type || 'DRIVING_LICENSE'];
     var type = f.type || 'DRIVING_LICENSE';
     var fichier = fichierChoisi(d);
     var errFichier = err === 'fichier' ? t('bo.dc.f.errFichier') : err === 'format' ? t('bo.dc.f.errFormat') : err === 'taille' ? t('bo.dc.f.errTaille', { taille: T('bo.dc.tailleAFixer') }) : err === 'serveur-fichier' ? t('bo.dc.f.errServeurFichier') : '';
@@ -260,14 +264,9 @@
   E.dc_envoi_403 = echec('bo.dc.refusTitre', 'bo.dc.f.refusTexte', function () { return [bs(t('bo.dc.accueil'), { toast: t('bo.fs.toastAccueil') })]; }, 'fsb-msg-av', 'cadenas');
 
   /* ---------- Consultation ---------- */
-  function cible(d) { return piece(d.piece || 'DRIVING_LICENSE', d) || piece('DRIVING_LICENSE', { ajoute: d.ajoute, envoye: d.envoye }); }
-  function laPiece(d) {
-    var p = cible(d);
-    if (d.ancienne) p = { type: 'DRIVING_LICENSE', remplacee: true, num: 'DEMO-PERMIS-0042', emis: '10/01/2022', exp: ANCIEN.exp, fmt: 'PDF', taille: '412 Ko', ajout: '15/12/2026', heure: '10:14' };
-    return p;
-  }
-  function fiche(p, d) {
-    var l = [[t('bo.dc.v.etat'), badge(p, d)]];
+  function laPiece(d) { return window.DC_CIBLE(d); }
+  function fiche(p) {
+    var l = [[t('bo.dc.v.etat'), badge(p)]];
     if (p.num) l.push([t('bo.dc.v.numero'), esc(p.num)]);
     if (p.emis) l.push([t('bo.dc.v.delivrance'), p.emis]);
     if (p.exp) l.push([t('bo.dc.v.expiration'), p.exp]);
@@ -280,7 +279,7 @@
     var p = laPiece(d), hl = !c.online;
     return avecVolet(c, d, {
       titre: t('bo.dc.type.' + p.type),
-      corps: fiche(p, d) + (d.telecharge ? telecharge() : '') + (hl ? msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.v.horsReseau'), 'status') : '') +
+      corps: fiche(p) + (d.telecharge ? telecharge() : '') + (hl ? msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.v.horsReseau'), 'status') : '') +
         '<div class="dcb-pile">' + bp(t('bo.dc.v.voir'), { go: 'dc-fichier', dis: hl }) + bs(t('bo.dc.v.telecharger'), { act: 'dcTelecharger', dis: hl }) + '</div>' +
         '<p class="fsb-aide">' + t('bo.dc.v.voirNote') + '</p>' +
         actions((p.remplacee ? [] : [bs(t('bo.dc.modifier'), { go: 'dc-modifier' })]).concat([bs(t('bo.dc.supprimer'), { go: 'dc-supprimer' })]))
@@ -312,7 +311,7 @@
 
   /* ---------- Modification ---------- */
   function modification(c, d, echoue) {
-    var p = cible(d), hl = !c.online;
+    var p = laPiece(d), hl = !c.online;
     var m = d.mod || { num: echoue ? 'DEMO-PERMIS-0170' : p.num || '', emis: p.emis || '', exp: p.exp || '' };
     var change = m.num !== (p.num || '') || m.emis !== (p.emis || '') || m.exp !== (p.exp || '');
     var errExp = d.modErr === 'exp' ? t('bo.dc.f.errExpiration') : d.modErr === 'date' ? t('bo.dc.f.errDate') : '';
@@ -340,7 +339,7 @@
       if (etat === 'nonconfirme') corps += msg('fsb-msg-av', 'alerte', t('bo.dc.s.echecTitre'), t('bo.dc.s.echecTexte'), 'alert');
       if (etat === 'serveur') corps += msg('fsb-msg-er', 'alerte', t('bo.dc.s.echecTitre'), t('bo.dc.s.serveurTexte'), 'alert');
       if (hl) corps += msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.s.horsReseau'), 'status');
-      corps += '<p class="fsb-confirm">' + t('bo.dc.type.' + p.type) + '</p>' + fiche(p, d) +
+      corps += '<p class="fsb-confirm">' + t('bo.dc.type.' + p.type) + '</p>' + fiche(p) +
         '<p class="fsb-texte"><b>' + t('bo.dc.s.definitif') + '</b> ' + t('bo.dc.s.journal') + '</p>' +
         (busy ? '<p class="fsb-attente" role="status"><span class="fsb-spin" aria-hidden="true"></span>' + t('bo.dc.s.enCours') + '</p>' : '') +
         actions([etat === 'nonconfirme' || etat === 'serveur' ? bs(t('bo.dc.f.actualiser'), { go: 'dc-liste' }) : bs(t('bo.dc.s.annuler'), { go: 'dc-liste', dis: busy }),
