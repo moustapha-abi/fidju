@@ -307,15 +307,21 @@ window.I18N = {
     'd.cnx.reessayer': 'Réessayer',
     'd.cnx.toujours': 'Toujours pas de réseau.',
 
+    'd.hs.connecte': 'Connecté\u00a0: {nom}',
+    'd.hs.connecteMatricule': 'Connecté\u00a0: matricule {nom}',
+    'd.pm.titre': 'La session ouverte n’est pas la vôtre\u00a0?',
+    'd.pm.texte': 'Vous allez être déconnecté. Vous pourrez ensuite vous connecter avec votre identifiant.',
+    'd.pm.attente': '1 action n’a pas encore été envoyée à FIDJU\u00a0: elle sera perdue si vous vous déconnectez.',
+    'd.pm.deco': 'Me déconnecter',
+
     'd.pl.titre': 'Votre planning',
-    'd.pl.auj': 'Aujourd\'hui',
+    'd.pl.auj': 'Aujourd’hui',
     'd.pl.dem': 'Demain',
     'd.pl.sam': 'Samedi 25',
     'd.pl.ceTricycle': 'Tricycle {n}',
     'd.pl.repos': 'Repos',
     'd.pl.hl': 'Dernière version reçue le 23/10 à 06:12.',
-    'd.pl.commencer': 'Prendre mon service',
-    'd.pl.pasMoi': 'Ce n\'est pas moi',
+    'd.pl.pasMoi': 'Ce n’est pas moi',
     'd.pl.position': 'Position du tricycle 02',
 
     'd.ctl.titre': 'Contrôle avant service',
@@ -1073,7 +1079,7 @@ window.I18N = {
     'bo.fs.caisse.creee': 'créée à la fermeture du service',
     'bo.fs.caisse.validee': 'Validée',
     'bo.fs.retourServices': 'Retour à «\u00a0Chauffeurs et services\u00a0»',
-    // Suppression du compte passager (L1-ACC-03, proposition 72)
+    // Suppression du compte passager (L1-ACC-03, proposition 78)
     'p.sup.compte.titre': 'Compte',
     'p.sup.compte.numero': 'Votre numéro',
     'p.sup.compte.supprimer': 'Supprimer mon compte',

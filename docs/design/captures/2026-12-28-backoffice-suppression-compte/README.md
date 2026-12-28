@@ -1,6 +1,6 @@
 # Demandes de suppression reçues hors de l’app, back-office (L1-ACC-03, #808)
 
-Maquettes (prototype, parcours 11, proposition 72), 1280 × 800, densité 2, données fictives. Script : `docs/design/apercus/capturer-suppression-compte.js`. Ce ne sont pas des captures du back-office Angular. Le menu latéral est celui du prototype ; le menu réel dépend du rôle.
+Maquettes (prototype, parcours 11, proposition 78), 1280 × 800, densité 2, données fictives. Script : `docs/design/apercus/capturer-suppression-compte.js`. Ce ne sont pas des captures du back-office Angular. Le menu latéral est celui du prototype ; le menu réel dépend du rôle.
 
 ## Libellés (`fr.json`)
 

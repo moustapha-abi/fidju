@@ -1,4 +1,4 @@
-/* FIDJU — prototype : parcours 10 et 11, suppression du compte passager (L1-ACC-03, issue #808, proposition 72).
+/* FIDJU — prototype : parcours 10 et 11, suppression du compte passager (L1-ACC-03, issue #808, proposition 78).
    Hors des sept parcours clés. Règles tranchées le 28 décembre 2026 : 110 C, 111 A, 113 A, 114 A, 116 A. */
 (function () {
   window.ACTS_EXT = window.ACTS_EXT || {};

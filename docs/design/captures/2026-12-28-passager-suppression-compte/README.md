@@ -1,6 +1,6 @@
 # Suppression du compte passager, app passager (L1-ACC-03, #808)
 
-Maquettes (prototype, parcours 10, proposition 72 du README de design), 360 × 800 dp, densité 2, police Outfit, données fictives. Script : `docs/design/apercus/capturer-suppression-compte.js`. Ce ne sont pas des captures de l’app livrée.
+Maquettes (prototype, parcours 10, proposition 78 du README de design), 360 × 800 dp, densité 2, police Outfit, données fictives. Script : `docs/design/apercus/capturer-suppression-compte.js`. Ce ne sont pas des captures de l’app livrée.
 
 | Fichier | État |
 | --- | --- |

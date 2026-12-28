@@ -1,4 +1,4 @@
-/* FIDJU — prototype : suppression du compte passager (L1-ACC-03, issue #808, proposition 72).
+/* FIDJU — prototype : suppression du compte passager (L1-ACC-03, issue #808, proposition 78).
    App passager : « Compte », confirmation, résultat. Back-office : demandes reçues hors de l'app. Textes dans i18n.js ; données fictives.
    Les durées, délais et la procédure de vérification ne sont pas décidés : ils s'affichent en emplacements repérables. */
 (function () {

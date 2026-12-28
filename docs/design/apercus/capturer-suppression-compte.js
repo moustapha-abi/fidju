@@ -1,4 +1,4 @@
-// Captures de la suppression du compte passager (L1-ACC-03, issue #808, proposition 72), depuis le prototype cliquable.
+// Captures de la suppression du compte passager (L1-ACC-03, issue #808, proposition 78), depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
 //   node docs/design/apercus/capturer-suppression-compte.js <dossier app passager> <dossier back-office>

@@ -98,6 +98,11 @@ export class FauxLAfricaMobile {
     return this.autres.get(numero) ?? [];
   }
 
+  /** Nombre de SMS autres que de code reçus, tous destinataires confondus : pour constater qu'aucun n'est parti. */
+  nombreAutresMessages(): number {
+    return [...this.autres.values()].reduce((total, textes) => total + textes.length, 0);
+  }
+
   /**
    * Attend au moins `nombre` SMS autres que de code pour ce numéro et rend leurs textes. L'envoi du cœur est
    * asynchrone. Le message d'échec ne cite pas le numéro complet.
