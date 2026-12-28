@@ -374,6 +374,39 @@
     "ok": true
   },
   {
+    "fichier": "35-deux-parts-une-remboursee-1280x800.png",
+    "etape": "p12/rb-course-mixte",
+    "contrasteMin": 4.71,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
+    "fichier": "36-deux-parts-les-deux-remboursees-1280x800.png",
+    "etape": "p12/rb-course-mixte",
+    "contrasteMin": 4.71,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
+    "fichier": "37-deux-parts-historique-1280x800.png",
+    "etape": "p12/rb-course-mixte",
+    "contrasteMin": 4.71,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
     "fichier": "40-recu-rembourse-360x800.png",
     "etape": "p12/rb-recu",
     "contrasteMin": 6.71,
@@ -442,6 +475,17 @@
   {
     "fichier": "46-recu-texte-130-360x800.png",
     "etape": "p12/rb-recu",
+    "contrasteMin": 6.71,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
+    "fichier": "47-recu-deux-parts-360x800.png",
+    "etape": "p12/rb-course-mixte",
     "contrasteMin": 6.71,
     "petites": [],
     "debordements": [],

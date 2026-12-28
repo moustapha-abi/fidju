@@ -7,16 +7,17 @@
   /* État de départ d'une étape : chaque étape repose ses valeurs, pour s'ouvrir seule par son adresse */
   function etat(plus) {
     return function (d) {
-      var base = { rbRole: 'support', rbCas: 'wave', rbCible: null, rbComment: null, rbApresEchec: false, rbSansMessage: false, rbMotif: MOTIF, rbDetail: DETAIL, rbHist: null, rbLecture: null, rbErr: null, rbPartiel: false, rbMontant: '', rbSansReponse: false, rbSms: false, rbDefile: null, rbRecu: null };
+      var base = { rbRole: 'support', rbCas: 'wave', rbCible: null, rbComment: null, rbOp: 0, rbRembs: [], rbSansMessage: false, rbMotif: MOTIF, rbDetail: DETAIL, rbHist: null, rbLecture: null, rbErr: null, rbPartiel: false, rbMontant: '', rbSansReponse: false, rbSms: false, rbDefile: null, rbRecu: null };
       var k;
       for (k in base) d[k] = base[k];
       for (k in plus) d[k] = plus[k];
+      if (d.rbHist) window.RB_POSER(d);
     };
   }
 
   window.ACTS_EXT = window.ACTS_EXT || {};
   var A = {
-    rbOuvrir: function (v, d) { d.rbApresEchec = d.rbHist === 'echec'; d.rbCible = v; d.rbErr = null; d.rbHist = null; d.rbComment = v === 'w' ? (d.rbComment || null) : 'manuel'; return 'rb-form'; },
+    rbOuvrir: function (v, d) { d.rbOp = (d.rbOp || 0) + 1; d.rbCible = v; d.rbDefile = null; d.rbErr = null; d.rbHist = null; d.rbComment = v === 'w' ? (d.rbComment || null) : 'manuel'; return 'rb-form'; },
     rbComment: function (v, d) { d.rbComment = v; d.rbErr = null; return false; },
     rbVerifier: function (v, d) {
       var e = {};
@@ -25,7 +26,7 @@
       if (wave && !d.rbComment) e.mode = true;
       if (!(d.rbMotif || '').trim()) e.motif = true;
       if (man && !(d.rbDetail || '').trim()) e.detail = true;
-      if (d.rbPartiel) { var n = /^\d+$/.test(d.rbMontant || '') ? +d.rbMontant : 0; if (n < 1 || n > 500) e.montant = true; }
+      if (d.rbPartiel) { var n = /^\d+$/.test(d.rbMontant || '') ? +d.rbMontant : 0; if (n < 1 || n > window.RB_RESTE(d)) e.montant = true; }
       d.rbErr = Object.keys(e).length ? e : null;
       return d.rbErr ? false : 'rb-confirme';
     },
@@ -74,7 +75,7 @@
   }
   /* Étapes qui suivent la saisie : elles gardent ce qui a été saisi (ouvertes seules, elles partent de init) */
   function garde(e) { delete e.set; return e; }
-  function suite(e, plus) { e.set = function (d) { var k; for (k in plus) d[k] = plus[k]; d.rbLecture = null; d.rbSansMessage = false; }; return e; }
+  function suite(e, plus) { e.set = function (d) { var k; for (k in plus) d[k] = plus[k]; d.rbLecture = null; d.rbSansMessage = false; if (d.rbHist) window.RB_POSER(d); }; return e; }
   var v = function (label, go, aide, erreur) { return { label: label, go: go, aide: aide, erreur: !!erreur }; };
 
   /* Réponse simulée selon le mode saisi (createRefund) : par l'API de Wave, le remboursement est en attente ;
@@ -101,6 +102,12 @@
     var e = garde(bo('Réponse non reçue', 'rb_r_incertain', {}, 'Même clé d\'idempotence au renvoi : le serveur rend le remboursement déjà créé.'));
     return selonMode(e, 'variantes', function () { return [v('Renvoyer : la demande avait abouti', accepte())]; });
   }
+  /* « Fermer », « Annuler », « Retour à la course » et « Relire la course » : les remboursements déjà faits restent */
+  function retour() {
+    var e = garde(bo('Retour à la course', 'rb_detail', {}, 'La course relue garde ses remboursements : un paiement déjà remboursé ne propose plus «\u00a0Rembourser\u00a0». Pour repartir de zéro, ouvrir l\'étape 1.'));
+    e.set = function (d) { d.rbLecture = null; d.rbErr = null; d.rbDefile = null; d.rbSansMessage = true; };
+    return e;
+  }
   /* Résultats : ils gardent le paiement, le motif et le détail saisis */
   function resultat(titre, ecran, set, note, plus) { return suite(bo(titre, ecran, {}, note, plus), set); }
 
@@ -115,6 +122,7 @@
         v('Paiement en espèces', 'rb-course-especes'), v('Payée en deux parts (Wave et espèces)', 'rb-course-mixte', 'Un bouton par paiement : le remboursement porte sur un paiement (contrat).'),
         v('Administrateur', 'rb-course-admin', 'L\'API ne lui ouvre pas encore la course : voir proposition 73.'), v('Opérateur ou gestionnaire : sans l\'action', 'rb-course-operateur'),
         v('Déjà remboursée', 'rb-course-rembourse'), v('Historique en lecture', 'rb-hist-chargement'), v('Historique non lu', 'rb-hist-erreur', null, true)] }),
+      'rb-retour': retour(),
       'rb-form': garde(bo('Saisie : montant, motif, mode', 'rb_form', {}, 'Montant total du paiement, non modifiable tant que le remboursement partiel n\'est pas décidé (contrat). Pour un paiement Wave en ligne, deux modes ; le motif est obligatoire.', { hl: 'Réseau coupé : «\u00a0Vérifier\u00a0» est inactif, rien ne part.', variantes: [
         v('Wave non choisi et motif vide', 'rb-form-erreurs', null, true), v('Remboursement noté à la main', 'rb-form-manuel'), v('Paiement en espèces', 'rb-form-especes'), v('Paiement déclaré par QR', 'rb-form-qr'),
         v('Variante B : montant partiel', 'rb-form-partiel', 'Question ouverte : à montrer seulement si le product owner ouvre le partiel.')] })),

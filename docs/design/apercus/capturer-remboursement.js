@@ -55,6 +55,9 @@ const ETATS = [
   ['32-reseau-coupe', 'rb-form', { horsLigne: true }],
   ['33-zoom-200-saisie', 'rb-form-erreurs', { zoom: true }],
   ['34-zoom-200-historique', 'rb-echec-muet', { zoom: true }],
+  ['35-deux-parts-une-remboursee', 'rb-course-mixte', { parts: ['q'], defile: 'rb-pay' }],
+  ['36-deux-parts-les-deux-remboursees', 'rb-course-mixte', { parts: ['q', 'e'], defile: 'rb-pay' }],
+  ['37-deux-parts-historique', 'rb-course-mixte', { parts: ['q', 'e'], defile: 'rb-hist' }],
   ['40-recu-rembourse', 'rb-recu', { tel: true }],
   ['41-recu-especes', 'rb-recu-especes', { tel: true }],
   ['42-recu-variante-b-partiels', 'rb-recu-partiel', { tel: true }],
@@ -62,7 +65,21 @@ const ETATS = [
   ['44-recu-chargement', 'rb-recu-chargement', { tel: true }],
   ['45-recu-erreur', 'rb-recu-erreur', { tel: true }],
   ['46-recu-texte-130', 'rb-recu', { tel: true, texte: 1.3 }],
+  ['47-recu-deux-parts', 'rb-course-mixte', { tel: true, parts: ['q', 'e'], recu: true }],
 ];
+
+/* Course payée en deux parts : rembourse au clic les parts demandées (« q » : QR, « e » : espèces), depuis le détail */
+async function rembourserParts(page, parts) {
+  for (const p of parts) {
+    await page.click(`.appareil [data-act="rbOuvrir"][data-v="${p}"]`);
+    await page.fill('#rb-motif', 'Réclamation du passager (exemple fictif), part ' + (p === 'q' ? 'QR' : 'espèces'));
+    await page.fill('#rb-detail', (p === 'q' ? '200' : '300') + ' FCFA remis en espèces au bureau (exemple fictif)');
+    await page.click('.appareil [data-act="rbVerifier"]');
+    await page.click('.appareil [data-act="rbEnvoyer"]');
+    await page.click('button[data-evt]');
+    await page.waitForFunction(() => location.hash === '#p12/rb-ok');
+  }
+}
 
 function controles() {
   const racine = document.querySelector('.appareil');
@@ -105,6 +122,8 @@ function controles() {
     const erreurs = [];
     const page = await ouvrir('p12/' + etape, o.zoom ? 4 : 2, erreurs);
     if (o.horsLigne) await page.click('[data-net]');
+    if (o.parts) await rembourserParts(page, o.parts);
+    if (o.recu) { await page.click('button[data-evt]'); await page.waitForFunction(() => location.hash === '#p12/rb-recu'); }
     await page.setViewportSize(taille);
     await page.evaluate((t) => {
       const a = document.querySelector('.appareil');
@@ -119,12 +138,13 @@ function controles() {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
     /* La taille de l'écran a changé : replacer le volet sur la section voulue */
-    await page.evaluate(() => {
-      const z = document.querySelector('[data-rb-defile]');
-      if (!z) return;
-      const c = document.getElementById(z.getAttribute('data-rb-defile'));
+    await page.evaluate((voulu) => {
+      const z = document.querySelector('.fsb-vcorps');
+      const id = voulu || (z && z.getAttribute('data-rb-defile'));
+      if (!z || !id) return;
+      const c = document.getElementById(id);
       z.scrollTop = c ? c.offsetTop - z.offsetTop - 12 : z.scrollHeight;
-    });
+    }, o.defile);
     const r = await page.evaluate(controles);
     const nom = `${f}-${taille.width}x${taille.height}.png`;
     await page.screenshot({ path: path.join(SORTIE, nom), animations: 'disabled' });
@@ -181,6 +201,32 @@ function controles() {
       if (depart === 'rb-form-especes' && !recu.includes('Espèces')) erreurs.push('reçu : le paiement en espèces est perdu');
       if (depart === 'rb-form-qr' && recu.includes('TEST-WAVE-000123')) erreurs.push('reçu : référence sur un paiement déclaré par QR');
     }
+    /* Payée en deux parts : chaque remboursement reste, aucune part remboursée ne se propose à nouveau, ni après « Fermer » */
+    const boutons = () => page.locator('.appareil [data-act="rbOuvrir"]').evaluateAll((l) => l.map((b) => b.dataset.v).join());
+    const cartes = () => page.locator('.appareil .rb-carte').filter({ hasText: 'Paiement remboursé' }).count();
+    const exige = async (quoi, attendu, lu) => { const x = await lu(); if (x !== attendu) erreurs.push(`deux parts, ${quoi} : attendu « ${attendu} », lu « ${x} »`); };
+    await page.evaluate(() => { location.hash = '#accueil'; }); await page.waitForSelector('.appareil', { state: 'detached' });
+    await page.evaluate(() => { location.hash = '#p12/rb-course-mixte'; }); await attend('p12/rb-course-mixte');
+    await exige('au départ', 'q,e', boutons);
+    await rembourserParts(page, ['q']);
+    await exige('après les 200 FCFA du QR', 'e', boutons);
+    await exige('historique après une part', 1, cartes);
+    await app('.fsb-vtete button'); await attend('p12/rb-retour');
+    await exige('après « Fermer »', 'e', boutons);
+    await app('[data-act="rbOuvrir"][data-v="e"]'); await attend('p12/rb-form');
+    await app('.fsb-actions [data-go="rb-retour"]'); await attend('p12/rb-retour');
+    await exige('après « Annuler »', 'e', boutons);
+    await exige('historique après « Annuler »', 1, cartes);
+    await rembourserParts(page, ['e']);
+    await exige('après les 300 FCFA en espèces', '', boutons);
+    await exige('historique après les deux parts', 2, cartes);
+    await exige('cartes « entièrement remboursé »', 2, () => page.locator('.appareil .rb-carte').filter({ hasText: 'entièrement remboursé' }).count());
+    await page.click('button[data-evt]'); await attend('p12/rb-recu');
+    const recuMixte = (await page.locator('.appareil .rb-recu').innerText()).replace(/\s+/g, ' ');
+    if (!/11:05 200 FCFA .*11:15 300 FCFA .*Total remboursé 500 FCFA/.test(recuMixte)) erreurs.push('reçu des deux parts : ' + recuMixte);
+    /* Rejouer un résultat ne crée pas de doublon */
+    await page.evaluate(() => { location.hash = '#p12/rb-ok'; }); await attend('p12/rb-ok');
+    await exige('résultat rouvert', 2, cartes);
     let n = 0;
     for (const [p, e] of await page.evaluate(() => window.PARCOURS.flatMap((q) => Object.keys(q.etapes).map((k) => [q.id, k])))) {
       await page.evaluate(() => { location.hash = '#accueil'; }); await page.waitForSelector('.appareil', { state: 'detached' });

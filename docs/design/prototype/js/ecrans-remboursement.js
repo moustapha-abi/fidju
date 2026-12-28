@@ -62,7 +62,7 @@
     o = o || {};
     return '<section class="fsb-volet" role="dialog" aria-modal="true" aria-labelledby="rb-vt"' + (o.busy ? ' aria-busy="true"' : '') + '>' +
       '<header class="fsb-vtete"><div><h2 id="rb-vt">' + titre + '</h2>' + (sous ? '<p>' + sous + '</p>' : '') + '</div>' +
-      '<button type="button" class="fsb-b fsb-b-s fsb-b-petit" data-go="' + (o.go || 'rb-course') + '"' + (o.busy ? ' disabled' : '') + '>' + t(o.libelle || 'bo.rb.fermer') + '</button></header>' +
+      '<button type="button" class="fsb-b fsb-b-s fsb-b-petit" data-go="' + (o.go || 'rb-retour') + '"' + (o.busy ? ' disabled' : '') + '>' + t(o.libelle || 'bo.rb.fermer') + '</button></header>' +
       '<div class="fsb-vcorps"' + (o.defile ? ' data-rb-defile="' + o.defile + '"' : '') + '>' + corps + '</div></section>';
   }
   /* Le titre du détail porte déjà la date : « avecDate » la rappelle dans les volets de saisie */
@@ -81,23 +81,48 @@
   }
 
   /* ---------- Historique ---------- */
-  /* Lignes de l'historique (listRefunds?rideId), la plus récente en tête */
-  function remboursements(d) {
-    var p = cible(d), m = montant(d) || p.montant, man = manuel(d);
-    var base = { p: p, montant: m, mode: man ? 'MANUAL' : 'PROVIDER', par: AGENT[d.rbRole] || AGENT.support, motif: d.rbMotif, detail: man ? d.rbDetail : null };
-    var un = function (plus) { var o = {}, k; for (k in base) o[k] = base[k]; for (k in plus) o[k] = plus[k]; return o; };
-    var echec = un({ st: 'FAILED', mode: 'PROVIDER', detail: null, demande: '23/10/2026 · 11:02', fin: '23/10/2026 · 11:03', cause: d.rbSansReponse ? 'Pas de réponse de Wave (exemple)' : 'Refusé par Wave : solde insuffisant (exemple)' });
-    switch (d.rbHist) {
-      case 'attente': return [un({ st: 'PENDING', demande: d.rbApresEchec ? '23/10/2026 · 11:12' : '23/10/2026 · 11:02' })].concat(d.rbApresEchec ? [echec] : []);
-      case 'ok': return [un({ st: 'SUCCEEDED', demande: d.rbApresEchec ? '23/10/2026 · 11:12' : (man ? '23/10/2026 · 11:05' : '23/10/2026 · 11:02'), fin: d.rbApresEchec ? '23/10/2026 · 11:13' : '23/10/2026 · 11:05', ref: man ? null : 'TEST-WAVE-R-000045' })].concat(d.rbApresEchec ? [echec] : []);
-      case 'echec': return [echec];
-      case 'echec-ok': return [un({ st: 'SUCCEEDED', mode: 'PROVIDER', detail: null, demande: '23/10/2026 · 11:12', fin: '23/10/2026 · 11:13', ref: 'TEST-WAVE-R-000046' }), echec];
-      default: return [];
+  /* Les remboursements de la course sont gardés un à un (d.rbRembs, le plus ancien en tête), chacun rattaché à son paiement.
+     L'historique, les cartes des paiements et le reçu en sont les agrégats : une part déjà remboursée ne se rembourse plus.
+     Une saisie a un numéro (d.rbOp) : rejouer son résultat met à jour la même entrée, sans doublon. */
+  function heure(min) { return '23/10/2026 · 11:' + (min < 10 ? '0' : '') + min; }
+  function enCours(d) { return (d.rbRembs || []).filter(function (r) { return r.op === (d.rbOp || 0); })[0]; }
+  /* Écrit la réponse simulée du serveur (d.rbHist) pour la saisie en cours */
+  function poser(d) {
+    d.rbRembs = (d.rbRembs || []).slice();
+    var apres = d.rbHist === 'echec-ok';
+    if (apres) {
+      /* Étape ouverte sans la saisie : l'échec d'abord, puis la nouvelle tentative */
+      if (!d.rbRembs.length) { d.rbHist = 'echec'; poser(d); d.rbHist = 'echec-ok'; }
+      if (enCours(d) && enCours(d).st === 'FAILED') d.rbOp = (d.rbOp || 0) + 1;
     }
+    var p = cible(d), r = enCours(d);
+    var man = !apres && d.rbHist !== 'echec' && manuel(d);
+    if (!r) {
+      var rang = d.rbRembs.length;
+      r = { op: d.rbOp || 0, pid: p.id, p: p, apresEchec: d.rbRembs.some(function (x) { return x.pid === p.id && x.st === 'FAILED'; }), min: (man ? 5 : 2) + 10 * rang };
+      d.rbRembs.push(r);
+    }
+    r.montant = montant(d) || p.montant;
+    r.mode = man ? 'MANUAL' : 'PROVIDER';
+    r.par = AGENT[d.rbRole] || AGENT.support;
+    r.motif = d.rbMotif;
+    r.detail = man ? d.rbDetail : null;
+    r.demande = heure(r.min);
+    r.st = d.rbHist === 'attente' ? 'PENDING' : (d.rbHist === 'echec' ? 'FAILED' : 'SUCCEEDED');
+    r.fin = r.st === 'PENDING' ? null : heure(r.min + (man ? 0 : (r.st === 'FAILED' || r.apresEchec ? 1 : 3)));
+    r.ref = r.st === 'SUCCEEDED' && !man ? (r.apresEchec ? 'TEST-WAVE-R-000046' : 'TEST-WAVE-R-000045') : null;
+    r.sansReponse = r.st === 'FAILED' && !!d.rbSansReponse;
+    r.cause = r.st !== 'FAILED' ? null : (r.sansReponse ? 'Pas de réponse de Wave (exemple)' : 'Refusé par Wave : solde insuffisant (exemple)');
   }
+  window.RB_POSER = poser;
+  /* Lignes de l'historique (listRefunds?rideId), la plus récente en tête */
+  function remboursements(d) { return (d.rbRembs || []).slice().reverse(); }
   function somme(d, p, st) {
-    return remboursements(d).filter(function (r) { return r.p.id === p.id && r.st === st; }).reduce(function (s, r) { return s + r.montant; }, 0);
+    return remboursements(d).filter(function (r) { return r.pid === p.id && r.st === st; }).reduce(function (s, r) { return s + r.montant; }, 0);
   }
+  /* Montant encore remboursable (contrat createRefund) : payé, moins réussis, moins en attente */
+  function reste(d, p) { return p.montant - somme(d, p, 'SUCCEEDED') - somme(d, p, 'PENDING'); }
+  window.RB_RESTE = function (d) { return reste(d, cible(d)); };
 
   function cartePaiement(d, p) {
     var rendu = somme(d, p, 'SUCCEEDED'), attente = somme(d, p, 'PENDING');
@@ -116,7 +141,7 @@
   }
 
   var BADGE = { PENDING: 'rb-b-attente', SUCCEEDED: 'rb-b-ok', FAILED: 'rb-b-echec' };
-  function carteRemboursement(d, r, premier) {
+  function carteRemboursement(d, r, dernier) {
     var l = [[t('bo.rb.h.paiement'), nomMode(r.p) + ' · ' + t('bo.rb.md.' + r.mode)], [t('bo.rb.h.demande'), r.demande]];
     if (r.fin) l.push([t(r.st === 'FAILED' ? 'bo.rb.h.echec' : 'bo.rb.h.effectue'), r.fin]);
     if (r.ref) l.push([t('bo.rb.reference'), r.ref]);
@@ -125,8 +150,8 @@
     l.push([t('bo.rb.h.motif'), esc(r.motif)]);
     if (r.detail) l.push([t('bo.rb.h.detail'), esc(r.detail)]);
     var pied = '';
-    /* Nouvelle tentative seulement sur le dernier échec */
-    if (r.st === 'FAILED' && premier) pied = (d.rbSansReponse ? msg('av', t('bo.rb.verifierWave')) : '') + btn('fsb-b-p', t('bo.rb.nouvelle'), { act: 'rbOuvrir', v: r.p.id });
+    /* Nouvelle tentative seulement si l'échec est la dernière demande sur ce paiement */
+    if (r.st === 'FAILED' && dernier) pied = (r.sansReponse ? msg('av', t('bo.rb.verifierWave')) : '') + btn('fsb-b-p', t('bo.rb.nouvelle'), { act: 'rbOuvrir', v: r.pid });
     if (r.st === 'PENDING') pied = btn('fsb-b-s', t('bo.rb.actualiser'), { act: 'rbActualiser' });
     return '<div class="rb-carte"><div class="rb-carte-tete"><span>' + f(r.montant) + '</span><span class="fsb-badge ' + BADGE[r.st] + '">' + t('bo.rb.st.' + r.st) + '</span></div>' + recap(l, 'rb-long') + pied + '</div>';
   }
@@ -138,13 +163,13 @@
     if (d.rbLecture === 'erreur') return h + msg('av', t('bo.rb.histErreur')) + '<div>' + btn('fsb-b-s', t('bo.rb.reessayer'), { act: 'rbActualiser' }) + '</div>';
     var l = remboursements(d);
     if (!l.length) return h + '<div class="rb-carte"><p>' + t('bo.rb.histVide') + '</p></div>';
-    return h + l.map(function (r, i) { return carteRemboursement(d, r, i === 0); }).join('');
+    return h + l.map(function (r, i) { return carteRemboursement(d, r, l.map(function (x) { return x.pid; }).indexOf(r.pid) === i); }).join('');
   }
 
   function detail(c, d) {
     var message = '';
     if (d.rbSansMessage) message = '';
-    else if (d.rbHist === 'ok' || d.rbHist === 'echec-ok') { var r = remboursements(d)[0]; message = msg('ok', t('bo.rb.okTitre'), t('bo.rb.okTexte', { montant: f(r.montant), mode: T('bo.rb.' + r.p.mode) })); }
+    else if (d.rbHist === 'ok' || d.rbHist === 'echec-ok') { var r = enCours(d) || remboursements(d)[0]; message = msg('ok', t('bo.rb.okTitre'), t('bo.rb.okTexte', { montant: f(r.montant), mode: T('bo.rb.' + r.p.mode) })); }
     else if (d.rbHist === 'attente') message = msg('av', t('bo.rb.attenteTitre'), t('bo.rb.attenteTexte'));
     else if (d.rbHist === 'echec') message = msg('av', t('bo.rb.echecTitre'), t('bo.rb.echecTexte'));
     var corps = message +
@@ -172,7 +197,7 @@
     var corps = recap([[t('bo.rb.f.paiement'), nomMode(p)], [t('bo.rb.f.paye'), f(p.montant)]]) +
       (d.rbPartiel
         ? '<div class="fsb-champ"><label for="rb-montant">' + t('bo.rb.f.montant') + '</label><div class="fsb-saisie' + (e.montant ? ' fsb-inv' : '') + '"><input id="rb-montant" data-rb="rb-montant" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.rbMontant || '') + '"><span class="fsb-unite">FCFA</span></div>' +
-          (e.montant ? '<p class="fsb-fe" role="alert">' + ic('info', 18) + '<span>' + t('bo.rb.f.errMontant', { max: f(p.montant) }) + '</span></p>' : '') + '<p class="fsb-aide">' + t('bo.rb.f.partielAide', { max: f(p.montant) }) + '</p></div>'
+          (e.montant ? '<p class="fsb-fe" role="alert">' + ic('info', 18) + '<span>' + t('bo.rb.f.errMontant', { max: f(reste(d, p)) }) + '</span></p>' : '') + '<p class="fsb-aide">' + t('bo.rb.f.partielAide', { max: f(reste(d, p)) }) + '</p></div>'
         : '<div class="fsb-champ"><span class="fsb-mute">' + t('bo.rb.f.montant') + '</span><span class="rb-montant">' + f(p.montant) + '</span><p class="fsb-aide">' + t('bo.rb.f.total') + '</p></div>') +
       (choixOuvert(p)
         ? '<fieldset class="rb-choix" role="radiogroup"><legend>' + t('bo.rb.f.comment') + '</legend>' + option(d, 'wave', 'bo.rb.f.parWave', 'bo.rb.f.parWaveAide') + option(d, 'manuel', 'bo.rb.f.manuel', 'bo.rb.f.manuelAide') +
@@ -181,7 +206,7 @@
       zone('rb-motif', 'bo.rb.f.motif', 'bo.rb.f.motifAide', d.rbMotif, e.motif ? t('bo.rb.f.errMotif') : '') +
       (manuel(d) ? zone('rb-detail', 'bo.rb.f.detail', 'bo.rb.f.detailAide', d.rbDetail, e.detail ? t('bo.rb.f.errDetail') : '') : '') +
       (hors ? msg('av', t('commun.sansReseau'), t('bo.rb.f.hl')) : '') +
-      actions([btn('fsb-b-s', t('bo.rb.f.annuler'), { go: 'rb-course' }), btn('fsb-b-p', t('bo.rb.f.verifier'), { act: 'rbVerifier', dis: hors })]);
+      actions([btn('fsb-b-s', t('bo.rb.f.annuler'), { go: 'rb-retour' }), btn('fsb-b-p', t('bo.rb.f.verifier'), { act: 'rbVerifier', dis: hors })]);
     return coque(c, d, volet(t('bo.rb.formTitre'), sousCourse(true), corps, { libelle: 'bo.rb.retour', defile: d.rbDefile }));
   });
 
@@ -212,9 +237,9 @@
       recap([[t('bo.rb.f.paiement'), nomMode(p)], [t('bo.rb.f.montant'), f(montant(d) || p.montant)], [t('bo.rb.h.motif'), esc(d.rbMotif)]], 'rb-long') + actions(boutons);
     return coque(c, d, volet(t('bo.rb.formTitre'), sousCourse(true), corps, { libelle: 'bo.rb.retour' }));
   }
-  function relire() { return btn('fsb-b-p', t('bo.rb.r.relire'), { go: 'rb-course' }); }
+  function relire() { return btn('fsb-b-p', t('bo.rb.r.relire'), { go: 'rb-retour' }); }
   function renvoyer() { return btn('fsb-b-p', t('bo.rb.r.renvoyer'), { go: 'rb-envoi' }); }
-  function revenir() { return btn('fsb-b-s', t('bo.rb.retour'), { go: 'rb-course' }); }
+  function revenir() { return btn('fsb-b-s', t('bo.rb.retour'), { go: 'rb-retour' }); }
   E.rb_r_pending = ecran(function (c, d) { return refus(c, d, 'bo.rb.r.pendingTitre', 'bo.rb.r.pendingTexte', 'bo.rb.r.pendingSuite', [relire()]); });
   E.rb_r_deja = ecran(function (c, d) { return refus(c, d, 'bo.rb.r.dejaTitre', 'bo.rb.r.dejaTexte', null, [relire()]); });
   E.rb_r_paiement = ecran(function (c, d) { return refus(c, d, 'bo.rb.r.paiementTitre', 'bo.rb.r.paiementTexte', null, [relire()]); });
@@ -232,10 +257,10 @@
   E.p_recu_rembourse = ecran(function (c, d) {
     var cas = d.rbCas || 'wave';
     var especes = cas === 'especes';
-    /* Après la saisie, le reçu reprend le paiement et le montant joués ; ouvert seul (variante B), il montre deux partiels */
-    var joue = d.rbHist === 'ok' || d.rbHist === 'echec-ok';
-    var le = d.rbApresEchec || d.rbHist === 'echec-ok' ? '23/10/2026 · 11:13' : '23/10/2026 · 11:05';
-    var rembs = d.rbPartiel && !joue ? [['23/10/2026 · 11:05', 100], ['24/10/2026 · 09:30', 200]] : [[le, montant(d) || cible(d).montant]];
+    /* Remboursements réussis de tous les paiements, par date croissante (Receipt.refunds) : une demande en attente ou en
+       échec n'y figure pas. Reçu ouvert sans saisie jouée : exemple d'un remboursement, ou de deux partiels (variante B). */
+    var rembs = (d.rbRembs || []).filter(function (r) { return r.st === 'SUCCEEDED'; }).map(function (r) { return [r.fin, r.montant]; });
+    if (!(d.rbRembs || []).length) rembs = d.rbPartiel ? [['23/10/2026 · 11:05', 100], ['24/10/2026 · 09:30', 200]] : [['23/10/2026 · 11:05', montant(d) || cible(d).montant]];
     var corps;
     if (d.rbRecu === 'chargement') corps = '<div class="rb-centre" role="status">' + ui.spinner(48) + '<p>' + t('p.rb.chargement') + '</p></div>';
     else if (d.rbRecu === 'erreur') corps = '<div class="rb-centre"><div class="icone-ronde jaune">' + ic('erreur', 30) + '</div><h2>' + t('p.rb.erreurTitre') + '</h2><p>' + t('p.rb.erreurTexte') + '</p><button type="button" class="btn btn-p" data-go="rb-recu">' + t('p.rb.reessayer') + '</button></div>';
@@ -253,7 +278,7 @@
       var bloc = rembs.map(function (r) { return [t('p.rb.ligne', { le: r[0] }), f(r[1])]; });
       if (rembs.length > 1) bloc.push([t('p.rb.total'), f(rembs.reduce(function (s, r) { return s + r[1]; }, 0))]);
       corps = '<div class="recu"><div class="recu-tete"><span>' + t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + f(500) + '</b></div>' + dl(lignes) +
-        '<section class="rb-recu"><h2>' + t('p.rb.section') + '</h2>' + dl(bloc) + '</section>' +
+        (bloc.length ? '<section class="rb-recu"><h2>' + t('p.rb.section') + '</h2>' + dl(bloc) + '</section>' : '') +
         '<button type="button" class="lien-ligne" data-toast="' + esc(c.online ? T('p.recu.smsToast') : T('p.recu.smsFile')) + '">' + ic('sms', 20) + '<span>' + t('p.recu.sms') + '</span>' + ic('suivant', 20) + '</button></div>';
     }
     return ui.barreTel(c) + '<div class="p-plein recu-page">' + teteRecu() +
