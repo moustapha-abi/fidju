@@ -15,7 +15,7 @@ import 'service_notice.dart';
 
 /// Planning du chauffeur sur l'accueil hors service (maquette `c_planning`) : titre,
 /// une ligne par créneau (jour, heures de Dakar, tricycle), créneau du jour mis en
-/// avant. Lecture échouée : dernière version reçue avec sa date, ou, faute de version,
+/// avant. Lecture échouée ou réseau perdu : dernière version reçue avec sa date, ou, faute de version,
 /// un message honnête (jamais un planning vide présenté comme « pas de créneau »).
 /// [showRefresh] à faux retire « Actualiser le planning » (les messages restent) : sur
 /// « Votre service », « Actualiser » relit déjà le service et recrée la section.
@@ -49,7 +49,7 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
     final DateTime now = ref.read(serviceClockProvider)();
     final List<PlannedShift>? shifts = state.shifts;
     final DateTime? receivedAt = state.receivedAt;
-    final bool stale = state.failed && state.hasVersion;
+    final bool stale = state.stale;
     final Widget refreshButton = ServiceButton(
       label: l10n.planningRefresh,
       kind: ServiceButtonKind.secondary,

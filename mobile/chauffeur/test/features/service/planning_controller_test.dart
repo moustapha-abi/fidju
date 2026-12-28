@@ -193,6 +193,113 @@ void main() {
     expect(planning.loadCount, 1);
   });
 
+  group('perte du réseau après une lecture réussie', () {
+    test('la version gardée est marquée ancienne, avec sa date, sans relecture', () async {
+      final _Network network = _Network();
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning());
+      final ProviderContainer c = containerFor(planning, network: network);
+      c.read(planningControllerProvider);
+      await pumpEventQueue();
+      expect(c.read(planningControllerProvider).stale, isFalse);
+
+      network.changes.add(false);
+      await pumpEventQueue();
+
+      final PlanningState state = c.read(planningControllerProvider);
+      expect(state.offline, isTrue);
+      expect(state.stale, isTrue);
+      expect(state.failed, isFalse);
+      expect(state.shifts, hasLength(2));
+      expect(state.receivedAt, demoNow);
+      expect(planning.loadCount, 1);
+    });
+
+    test('réseau revenu : relecture, la marque est levée si elle réussit', () async {
+      DateTime now = demoNow;
+      final _Network network = _Network();
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning());
+      final ProviderContainer c = containerFor(planning, clock: () => now, network: network);
+      c.read(planningControllerProvider);
+      await pumpEventQueue();
+      network.changes.add(false);
+      await pumpEventQueue();
+
+      now = demoNow.add(const Duration(hours: 1));
+      network.changes.add(true);
+      await pumpEventQueue();
+
+      final PlanningState state = c.read(planningControllerProvider);
+      expect(planning.loadCount, 2);
+      expect(state.stale, isFalse);
+      expect(state.offline, isFalse);
+      expect(state.receivedAt, now);
+    });
+
+    test('réseau revenu mais relecture en échec : la version reste ancienne avec sa date', () async {
+      final _Network network = _Network();
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning());
+      final ProviderContainer c = containerFor(planning, network: network);
+      c.read(planningControllerProvider);
+      await pumpEventQueue();
+      network.changes.add(false);
+      await pumpEventQueue();
+
+      planning.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      network.changes.add(true);
+      await pumpEventQueue();
+
+      final PlanningState state = c.read(planningControllerProvider);
+      expect(planning.loadCount, 2);
+      expect(state.stale, isTrue);
+      expect(state.failed, isTrue);
+      expect(state.receivedAt, demoNow);
+    });
+
+    test('réseau perdu pendant une lecture qui aboutit : la version reçue reste marquée', () async {
+      final _Network network = _Network();
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning())..gate = Completer<void>();
+      final ProviderContainer c = containerFor(planning, network: network);
+      c.read(planningControllerProvider);
+      await pumpEventQueue();
+
+      network.changes.add(false);
+      await pumpEventQueue();
+      planning.gate!.complete();
+      await pumpEventQueue();
+
+      expect(c.read(planningControllerProvider).stale, isTrue);
+    });
+
+    test('réseau revenu pendant une lecture qui échoue : une nouvelle lecture part', () async {
+      final _Network network = _Network();
+      final _ManualGateway planning = _ManualGateway();
+      final ProviderContainer c = ProviderContainer(
+        overrides: <Override>[
+          planningGatewayProvider.overrideWithValue(planning),
+          serviceClockProvider.overrideWithValue(() => demoNow),
+          networkStatusProvider.overrideWithValue(network),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(planningControllerProvider);
+      await pumpEventQueue();
+      network.changes.add(false);
+      network.changes.add(true);
+      await pumpEventQueue();
+      expect(planning.calls, hasLength(1));
+
+      planning.calls[0].completeError(const NetworkUnavailable(NetworkFailure.unreachable));
+      await pumpEventQueue();
+      expect(planning.calls, hasLength(2));
+
+      planning.calls[1].complete(demoPlanning());
+      await pumpEventQueue();
+      final PlanningState state = c.read(planningControllerProvider);
+      expect(state.stale, isFalse);
+      expect(state.shifts, hasLength(2));
+    });
+  });
+
   group('fin de session', () {
     final Provider<ServiceScopeListener> listenerProvider = Provider<ServiceScopeListener>(
       (Ref ref) => ServiceScopeListener(ref),

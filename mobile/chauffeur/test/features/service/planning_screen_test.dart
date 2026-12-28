@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import 'service_fakes.dart';
 
 void main() {
@@ -206,6 +207,33 @@ void main() {
       expect(find.text(fr.planningEmpty), findsNothing);
       expect(find.text(fr.planningRefresh), findsNothing);
       expect(button(fr.serviceRefresh), findsOneWidget);
+    });
+
+    testWidgets('réseau perdu sur l\'accueil : date et « Actualiser le planning », retirés après relecture', (
+      tester,
+    ) async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning());
+      await pumpService(tester, FakeShiftGateway(), planning: planning, network: network);
+      expect(find.textContaining('Dernière version'), findsNothing);
+
+      network
+        ..online = false
+        ..changes.add(false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dernière version reçue le 05/12 à 07:04.'), findsOneWidget);
+      expect(button(fr.planningRefresh), findsOneWidget);
+      expect(find.byType(PlanningTile), findsNWidgets(2));
+
+      network
+        ..online = true
+        ..changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(planning.loadCount, 2);
+      expect(find.textContaining('Dernière version'), findsNothing);
+      expect(find.text(fr.planningRefresh), findsNothing);
     });
 
     testWidgets('texte agrandi à 200 % : aucune erreur d\'affichage, le bouton principal reste atteignable', (
