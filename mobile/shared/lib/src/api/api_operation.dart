@@ -239,6 +239,14 @@ class ApiOperation {
     path: '/api/v1/safety/ratings',
   );
 
+  /// Reçu d'une course `PAYEE` (L1-PAY-04) : le passager ne voit que ceux de ses courses.
+  /// Lecture seule, chemin à paramètre ; course non payée : `409 RIDE_NOT_PAID`.
+  static const ApiOperation getRideReceipt = ApiOperation(
+    operationId: 'getRideReceipt',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}/receipt',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -271,6 +279,7 @@ class ApiOperation {
     listMyPlannedShifts,
     reportRideIssue,
     rateRide,
+    getRideReceipt,
   ];
 
   @override

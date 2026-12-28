@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:passager/app.dart';
 import 'package:passager/app_router.dart';
 import 'package:passager/features/auth/return_location.dart';
+import 'package:passager/features/receipt/receipt_controller.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import 'support/auth_fakes.dart';
@@ -116,6 +117,14 @@ void main() {
       expect(find.text(fr.homeTagline), findsOneWidget);
     },
   );
+
+  testWidgets('la racine de l\'app garde l\'effacement du reçu (L1-PAY-04)', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await pumpApp(tester);
+
+    expect(container.exists(receiptSessionGuardProvider), isTrue);
+  });
 
   test('français seul : aucune autre langue déclarée (ADR 0057)', () {
     expect(AppLocalizations.supportedLocales, const <Locale>[Locale('fr')]);
