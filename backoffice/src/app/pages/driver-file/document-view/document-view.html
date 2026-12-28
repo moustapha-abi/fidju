@@ -20,7 +20,11 @@
         </p>
       }
     </div>
-    @if (state.error.status !== 404) {
+    @if (state.error.status === 404) {
+      <button type="button" class="btn btn-primary" data-doc-refresh (click)="refresh.emit()">
+        {{ 'bo.dc.f.actualiser' | translate }}
+      </button>
+    } @else {
       <button type="button" class="btn btn-secondary" (click)="load()">
         {{ 'bo.dc.reessayer' | translate }}
       </button>

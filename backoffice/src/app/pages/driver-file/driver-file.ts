@@ -1,10 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   input,
   OnChanges,
   signal,
@@ -85,6 +88,8 @@ export class DriverFile implements OnChanges {
   private readonly driverApi = inject(DriverApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private request?: Subscription;
   private driverRequest?: Subscription;
 
@@ -167,6 +172,16 @@ export class DriverFile implements OnChanges {
 
   protected viewGone(): void {
     this.stale = true;
+  }
+
+  /** Ferme le volet et relit le dossier ; la ligne d'origine disparaît, le focus va au titre. */
+  protected refreshFile(): void {
+    this.stale = true;
+    this.closeView();
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('#documents-title')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   protected reconnect(): void {

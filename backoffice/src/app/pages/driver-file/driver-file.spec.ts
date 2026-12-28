@@ -117,6 +117,8 @@ describe('Dossier du chauffeur', () => {
     expect(text('[data-testid="license-expired"]')).toBe(
       'Le permis de conduire a expiré le 18/12/2026',
     );
+    const icon = all('[data-testid="license-expired"] svg')[0];
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('replie les pièces remplacées', async () => {
@@ -189,5 +191,24 @@ describe('Dossier du chauffeur', () => {
     expect(all('fj-drawer')).toHaveLength(0);
     expect(all('table')).toHaveLength(0);
     expect(text()).not.toContain('Awa');
+  });
+  it('« Actualiser le dossier » ferme la fiche disparue et relit le dossier', async () => {
+    await render();
+    await answer([driverDocument()]);
+    all<HTMLButtonElement>('tr[data-type="DRIVING_LICENSE"] button')[0].click();
+    await fixture.whenStable();
+    http
+      .expectOne('/api/v1/drivers/d-1/documents/doc-permis')
+      .flush(problem(404, 'RESOURCE_NOT_FOUND'), { status: 404, statusText: 'absente' });
+    await fixture.whenStable();
+
+    const refresh = all<HTMLButtonElement>('[data-doc-refresh]')[0];
+    expect(refresh.textContent?.trim()).toBe('Actualiser le dossier');
+    refresh.click();
+    http.expectOne(DOCUMENTS).flush({ items: [], nextCursor: null });
+    await fixture.whenStable();
+
+    expect(all('fj-drawer')).toHaveLength(0);
+    expect(text('[data-testid="file-empty"]')).toBe('Aucune pièce dans ce dossier');
   });
 });

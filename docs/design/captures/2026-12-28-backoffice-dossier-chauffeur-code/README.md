@@ -21,6 +21,7 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 | `13-fichier-echec-1280x800.png` | Fichier non lu |
 | `14-fiche-pdf-telechargee-1280x800.png` | PDF : téléchargement et avertissement |
 | `15-zoom-200-dossier-1280x800.png` | Zoom 200 % (fenêtre de 640 × 400, page défilée) |
+| `16-fiche-piece-introuvable-1280x800.png` | Pièce déjà supprimée : « Actualiser le dossier » |
 
 ## Limites de ces captures
 

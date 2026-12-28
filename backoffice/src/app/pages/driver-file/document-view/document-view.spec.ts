@@ -129,5 +129,9 @@ describe('Fiche d’une pièce', () => {
     await fixture.whenStable();
     expect(gone).toHaveBeenCalled();
     expect(text()).toContain('Pièce introuvable');
+    const refresh = vi.fn();
+    fixture.componentInstance.refresh.subscribe(refresh);
+    button('[data-doc-refresh]')?.click();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });

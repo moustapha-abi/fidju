@@ -43,6 +43,9 @@
     @if (license(); as expired) {
       <div class="alert expired-banner" data-testid="license-expired">
         <p class="alert-text">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path d="M12 3 2 21h20zM12 10v5M12 17.5v.5" />
+          </svg>
           <strong>{{
             'bo.dc.expireTitre' | translate: { date: (expired.document?.expiresOn | fjDay) }
           }}</strong>
@@ -52,7 +55,9 @@
 
     <section class="block" aria-labelledby="documents-title">
       <div class="block-head">
-        <h2 id="documents-title" class="block-title">{{ 'bo.dc.pieces' | translate }}</h2>
+        <h2 id="documents-title" class="block-title" tabindex="-1">
+          {{ 'bo.dc.pieces' | translate }}
+        </h2>
       </div>
 
       @if (current.kind === 'loading') {
@@ -212,6 +217,7 @@
       [documentId]="piece.id"
       (showingFile)="fileShown.set($event)"
       (gone)="viewGone()"
+      (refresh)="refreshFile()"
       (denied)="viewDenied($event)"
     />
   </fj-drawer>

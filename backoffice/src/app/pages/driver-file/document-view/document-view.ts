@@ -52,6 +52,8 @@ export class DocumentView implements OnInit {
   readonly denied = output<ApiError>();
   /** La pièce n'existe plus : la liste de la page est à relire. */
   readonly gone = output<void>();
+  /** « Actualiser le dossier » : la page ferme le volet et relit la liste. */
+  readonly refresh = output<void>();
   /** Le fichier est affiché : le volet s'élargit. */
   readonly showingFile = output<boolean>();
 

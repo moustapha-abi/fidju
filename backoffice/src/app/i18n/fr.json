@@ -2442,7 +2442,8 @@
       "refusTexte": "Le dossier d’un chauffeur est réservé au gestionnaire de flotte et à l’administrateur. Aucune pièce n’est affichée.",
       "f": {
         "sousTitre": "{{nom}} · matricule {{matricule}}",
-        "fermer": "Revenir au dossier"
+        "fermer": "Revenir au dossier",
+        "actualiser": "Actualiser le dossier"
       },
       "s": {
         "dejaTitre": "Pièce introuvable",
