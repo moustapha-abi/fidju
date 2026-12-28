@@ -1513,6 +1513,59 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .rb-sms p { margin-top: 4px; font-size: 16px; line-height: 1.45; }
 
 
+/* Codes promotionnels (L1-PRC-02, proposition 74) */
+.pr-afixer { background: var(--jaune-clair); color: var(--noir); border: 1.5px dashed var(--noir); border-radius: 6px; padding: 0 4px; font-weight: 700; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.pr-bloc { display: flex; flex-direction: column; gap: 8px; }
+.volet-defile > .pr-bloc, .volet-defile > .offre, .volet-defile > .modes { flex: none; }
+.pr-bloc .champ input { text-transform: uppercase; }
+.pr-bloc .msg { align-items: center; }
+/* Refus d'un code : avertissement jaune clair (le rouge reste à l'alerte) */
+.pr-avis { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--jaune-clair); box-shadow: inset 0 0 0 2px var(--jaune); color: var(--noir); font-size: 14.5px; font-weight: 500; line-height: 1.4; }
+.pr-avis .ic { flex: none; }
+.pr-avis > div { flex: 1; min-width: 0; }
+.pr-avis .pr-cnx { margin-top: 8px; height: auto; min-height: 48px; }
+.pr-du { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; font-size: 14.5px; }
+.pr-du span { color: var(--vert); font-weight: 700; }
+.pr-du b { font-size: 18px; font-weight: 800; }
+/* Back-office */
+.pr-entete { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.pr-entete h1 { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; overflow-wrap: anywhere; }
+.pr-note { font-size: 14px; font-weight: 600; color: var(--gris-600); }
+.pr-actions { display: flex; gap: 10px; flex: none; }
+.pr-retour + .fsb-msg { margin-bottom: 14px; }
+.pr-exemples { margin: 0 0 10px; font-size: 13px; }
+.pr-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+.pr-rech { width: 240px; }
+.pr-segments { display: flex; border-radius: 14px; box-shadow: inset 0 0 0 1.5px #8A8A84; padding: 3px; gap: 3px; }
+.pr-seg { flex: 1; min-width: 72px; min-height: 48px; padding: 0 16px; border-radius: 11px; font-size: 14.5px; font-weight: 600; }
+.pr-seg.on { background: var(--noir); color: var(--blanc); }
+.pr-type { border: 0; margin: 0; padding: 0; }
+.pr-type legend { padding: 0 0 6px; font-weight: 600; }
+.pr-code { font-weight: 800; }
+.pr-sub { max-width: none; white-space: nowrap; }
+.pr-apres { margin-top: 12px; }
+.pr-vide { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; text-align: center; }
+.pr-vide b { font-size: 18px; }
+.pr-vide p { max-width: 420px; color: var(--gris-600); margin: 0 0 8px; }
+.pr-retour { margin: -16px 0 8px; }
+.pr-retour .fsb-lienact { display: inline-flex; gap: 6px; }
+.pr-fiche { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 12px 20px; margin: 0; }
+.pr-fiche dt { font-size: 12.8px; font-weight: 600; color: var(--gris-600); }
+.pr-fiche dd { margin: 2px 0 0; font-weight: 700; }
+.pr-fiche small { display: block; font-weight: 400; font-size: 12.8px; color: var(--gris-600); }
+.pr-onglets { display: flex; gap: 8px; margin: -4px 0 14px; border-bottom: 1px solid var(--gris-200); }
+.pr-onglet { min-height: 48px; padding: 0 14px; font-size: 15px; font-weight: 700; color: var(--gris-600); border-bottom: 4px solid transparent; }
+.pr-onglet.on { color: var(--noir); border-bottom-color: var(--jaune); }
+.pr-intro { margin-top: 0; }
+.pr-journal td { white-space: normal; }
+.pr-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.pr-duo .fsb-saisie input { width: 100%; font-size: 15px; }
+.pr-serre { margin: -8px 0 0; }
+.pr-verrou { background: var(--gris-200); }
+.pr-case { display: flex; align-items: center; gap: 12px; min-height: 48px; text-align: left; font-weight: 600; }
+.pr-case .boite { width: 24px; height: 24px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--noir); display: flex; align-items: center; justify-content: center; }
+.fsb-vcorps > * { flex: none; }
+.pr-voir { min-width: 48px; justify-content: center; }
 /* Suppression du compte passager (L1-ACC-03, proposition 78) */
 .a-fixer { background: var(--jaune-clair); color: var(--noir); border: 1.5px dashed var(--noir); border-radius: 6px; padding: 0 4px; font-weight: 700; }
 .p-compte { padding-bottom: 100px; }
