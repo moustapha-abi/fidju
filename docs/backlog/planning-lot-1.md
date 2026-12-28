@@ -2,12 +2,12 @@
 
 - Mis à jour le 28 décembre 2026, sur la décision du 27 : lot 1 complet, ADR 0094 (issue #805). Cibles : code fusionné du 5 au 7 janvier 2027, recette des critères de sortie vers le 15 janvier 2027, avec réserves. **La section 00 prévaut sur toutes les suivantes**, ainsi que sur la date butoir et le titre d'origine (« jusqu'au 22 décembre 2026 »).
 - Établi le 8 novembre 2026, mis à jour le 12 novembre 2026, par l'agent `product-owner`, à la demande du product owner titulaire (message du 7 novembre 2026, 22 h 57, heure de Dakar : « Je veux une date engageante. Je me suis engagé à finir l'appli avant fin décembre et je suis en congés à partir du 23/12. »).
-- Statut : **planning de référence**, décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 et D10 tranchées le 13 novembre 2026 (ADR 0061). Les reports décidés (L1-PRC-02, L1-PAY-03) sont inscrits en tête de `docs/backlog/lot-1.md`.
+- Statut : **planning de référence**, périmètre et dates fixés par l'ADR 0094 (section 00). Historique : décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 et D10 tranchées le 13 novembre 2026 (ADR 0061). Les reports de L1-PRC-02 et de L1-PAY-03 sont levés par l'ADR 0094.
 - Tient lieu du chiffrage des durées prévu au début du lot 1 (ADR 0025, conséquences ; dossier de conception, section 11).
 - Sources : état du dépôt, des issues et des pull requests lu le 12 novembre 2026 (`main` au commit `5afb760`), ADR 0049 à 0053, messages du titulaire des 8 et 11 novembre 2026 ; `docs/backlog/lot-1.md`, `docs/conception/dossier-conception.md` (sections 7, 10, 11), ADR 0002, 0008, 0013, 0039, 0045 à 0048, `docs/backlog/actions/`, issues et pull requests du dépôt lues le 8 novembre 2026, historique de `main` depuis le 26 octobre 2026, contenu de `backend/`, `backoffice/` et `mobile/` au commit `5c73df2`.
 - Convention : **[M]** mesuré dans le dépôt ; **[E]** estimé par l'équipe, avec son hypothèse.
 
-Date butoir : **mardi 22 décembre 2026** (lot 1 livré ; pilote après le retour de congé, D7). Tout geste ou accord écrit du product owner titulaire doit être donné au plus tard ce jour-là.
+Cibles : **code fusionné du 5 au 7 janvier 2027, recette vers le 15 janvier 2027** (ADR 0094 ; pilote après le retour de congé, D7). La date butoir d'origine, le mardi 22 décembre 2026, est remplacée.
 
 ---
 
