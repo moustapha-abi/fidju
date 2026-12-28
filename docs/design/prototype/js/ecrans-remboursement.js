@@ -217,10 +217,10 @@
     if (man) l.push([t('bo.rb.h.detail'), esc(d.rbDetail)]);
     var effets = [t(man ? 'bo.rb.c.effetManuel' : 'bo.rb.c.effetWave'), t('bo.rb.c.effetCourse'), t('bo.rb.c.effetRecu')];
     if (p.mode === 'especes') effets.push(t('bo.rb.c.effetCaisse'));
+    effets.splice(effets.length - (p.mode === 'especes' ? 1 : 0), 0, t('bo.rb.c.effetSms'));
     effets.push(t('bo.rb.c.effetDefinitif'));
     var corps = '<p class="fsb-confirm">' + t(man ? 'bo.rb.c.titreManuel' : 'bo.rb.c.titreWave', { montant: f(m) }) + '</p>' +
       recap(l, 'rb-long') + '<ul class="fsb-effets">' + effets.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +
-      (d.rbSms ? msg('in', t('bo.rb.c.sms')) : '') +
       (busy ? '<p class="fsb-attente" role="status"><span class="fsb-spin" aria-hidden="true"></span>' + t('bo.rb.c.envoi') + '</p>' : '') +
       (!c.online && !busy ? msg('av', t('commun.sansReseau'), t('bo.rb.f.hl')) : '') +
       actions([btn('fsb-b-s', t('bo.rb.c.modifier'), { go: 'rb-form', dis: busy }),
@@ -249,6 +249,16 @@
   E.rb_r_serveur = ecran(function (c, d) { return refus(c, d, 'bo.rb.r.serveurTitre', 'bo.rb.r.serveurTexte', null, [revenir(), renvoyer()]); });
   E.rb_r_403 = ecran(function (c, d) { return refus(c, d, 'bo.rb.r.accesTitre', 'bo.rb.r.accesTexte', null, [revenir(), btn('fsb-b-p', t('bo.rb.r.accueil'), { act: 'rbAccueil' })]); });
 
+  /* ---------- SMS au passager quand le remboursement est effectué (R3 B) : date et montant seuls, texte sans accent
+     (ADR 0062), expéditeur « Fidju ». Écran de l'application SMS du téléphone, pas un écran FIDJU. ---------- */
+  E.p_sms_rembourse = ecran(function (c, d) {
+    var fait = (d.rbRembs || []).filter(function (r) { return r.st === 'SUCCEEDED'; }).slice(-1)[0];
+    var quand = (fait ? fait.fin : '23/10/2026 · 11:05').split(' · ');
+    var texte = T('p.rb.sms.texte', { montant: (fait ? fait.montant : montant(d) || cible(d).montant) + ' FCFA', date: quand[0] });
+    return ui.barreTel(c) + '<div class="p-plein recu-page"><div class="rb-entete"><button type="button" class="rb-retour" data-toast="' + t('proto.nonPrototype') + '" aria-label="' + t('commun.retour') + '">' + ic('retour', 24) + '</button><h1>' + t('p.rb.sms.expediteur') + '</h1></div>' +
+      '<div class="rb-sms"><small>' + t('p.rb.sms.recu', { heure: quand[1] }) + '</small><p>' + esc(texte) + '</p></div></div>';
+  });
+
   /* ---------- App passager : reçu d'une course remboursée (getRideReceipt, champ refunds : date et montant seuls) ---------- */
   function teteRecu() {
     return '<div class="rb-entete"><button type="button" class="rb-retour" data-toast="' + t('proto.nonPrototype') + '" aria-label="' + t('commun.retour') + '">' + ic('retour', 24) + '</button><h1>' + t('p.rb.titre') + '</h1>' +
@@ -265,14 +275,17 @@
     if (d.rbRecu === 'chargement') corps = '<div class="rb-centre" role="status">' + ui.spinner(48) + '<p>' + t('p.rb.chargement') + '</p></div>';
     else if (d.rbRecu === 'erreur') corps = '<div class="rb-centre"><div class="icone-ronde jaune">' + ic('erreur', 30) + '</div><h2>' + t('p.rb.erreurTitre') + '</h2><p>' + t('p.rb.erreurTexte') + '</p><button type="button" class="btn btn-p" data-go="rb-recu">' + t('p.rb.reessayer') + '</button></div>';
     else {
+      /* Paiement en deux parts (R6 B) : une ligne par part, sans ligne « Paiement » commune */
+      var modes = cas === 'mixte'
+        ? PAIEMENTS.mixte.map(function (p) { return [t('p.rb.part.' + p.mode), f(p.montant)]; })
+        : [[t('p.recu.mode'), especes ? t('p.pay.especes') : 'Wave']];
       var lignes = [
         [t('p.recu.date'), '23/10/2026 · 10:42'],
         [t('p.depart'), 'Boucotte'],
         [t('p.arrivee'), 'Marché Saint-Maur'],
         [t('p.recu.prix'), f(500)],
-        [t('p.recu.paye'), '<b class="recu-paye">' + f(500) + '</b>'],
-        [t('p.recu.mode'), especes ? t('p.pay.especes') : (cas === 'mixte' ? t('p.rb.mixte') : 'Wave')]
-      ];
+        [t('p.recu.paye'), '<b class="recu-paye">' + f(500) + '</b>']
+      ].concat(modes);
       if (cas === 'wave') lignes.push([t('p.recu.ref'), 'TEST-WAVE-000123']);
       var dl = function (l) { return '<dl>' + l.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('') + '</dl>'; };
       var bloc = rembs.map(function (r) { return [t('p.rb.ligne', { le: r[0] }), f(r[1])]; });

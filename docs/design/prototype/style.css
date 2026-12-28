@@ -1507,3 +1507,6 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .ag-vtete small { font-weight: 400; color: var(--gris-600); }
 .ag-recap dd { font-size: 14px; }
 .ag-comm { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px #8A8A84; font: inherit; resize: none; }
+.rb-sms { align-self: flex-start; max-width: 100%; padding: 12px 14px; border-radius: 16px 16px 16px 4px; background: var(--gris-100); }
+.rb-sms small { display: block; font-size: 13px; font-weight: 600; color: var(--gris-600); }
+.rb-sms p { margin-top: 4px; font-size: 16px; line-height: 1.45; }

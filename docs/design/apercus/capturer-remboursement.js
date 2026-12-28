@@ -30,7 +30,7 @@ const ETATS = [
   ['07-variante-b-montant-partiel', 'rb-form-partiel'],
   ['08-confirmation-wave', 'rb-confirme'],
   ['09-confirmation-especes', 'rb-confirme-especes'],
-  ['10-variante-b-confirmation-sms', 'rb-confirme-sms'],
+  ['10-sms-passager', 'rb-sms', { tel: true, sansLogo: true }],
   ['11-envoi', 'rb-envoi'],
   ['12-en-attente', 'rb-attente'],
   ['13-effectue', 'rb-ok'],
@@ -66,6 +66,8 @@ const ETATS = [
   ['45-recu-erreur', 'rb-recu-erreur', { tel: true }],
   ['46-recu-texte-130', 'rb-recu', { tel: true, texte: 1.3 }],
   ['47-recu-deux-parts', 'rb-course-mixte', { tel: true, parts: ['q', 'e'], recu: true }],
+  ['48-recu-deux-parts-texte-130', 'rb-recu-mixte', { tel: true, texte: 1.3 }],
+  ['49-sms-passager-texte-130', 'rb-sms', { tel: true, texte: 1.3, sansLogo: true }],
 ];
 
 /* Course payée en deux parts : rembourse au clic les parts demandées (« q » : QR, « e » : espèces), depuis le détail */
@@ -79,6 +81,12 @@ async function rembourserParts(page, parts) {
     await page.click('button[data-evt]');
     await page.waitForFunction(() => location.hash === '#p12/rb-ok');
   }
+}
+
+/* Du résultat au reçu : le passager reçoit le SMS, puis ouvre son reçu */
+async function versRecu(page) {
+  await page.click('button[data-evt]'); await page.waitForFunction(() => location.hash === '#p12/rb-sms');
+  await page.click('button[data-evt]'); await page.waitForFunction(() => location.hash === '#p12/rb-recu');
 }
 
 function controles() {
@@ -123,7 +131,7 @@ function controles() {
     const page = await ouvrir('p12/' + etape, o.zoom ? 4 : 2, erreurs);
     if (o.horsLigne) await page.click('[data-net]');
     if (o.parts) await rembourserParts(page, o.parts);
-    if (o.recu) { await page.click('button[data-evt]'); await page.waitForFunction(() => location.hash === '#p12/rb-recu'); }
+    if (o.recu) { await versRecu(page); }
     await page.setViewportSize(taille);
     await page.evaluate((t) => {
       const a = document.querySelector('.appareil');
@@ -149,8 +157,8 @@ function controles() {
     const nom = `${f}-${taille.width}x${taille.height}.png`;
     await page.screenshot({ path: path.join(SORTIE, nom), animations: 'disabled' });
     const ok = !erreurs.length && !r.petites.length && !r.debordements.length && r.contrasteMin >= 4.5 && r.police && r.logo;
-    /* Au zoom 200 %, le logo (dans le menu masqué) n'est pas exigé */
-    const juge = ok || (o.zoom && !erreurs.length && !r.petites.length && !r.debordements.length && r.contrasteMin >= 4.5);
+    /* Logo non exigé au zoom 200 % (menu masqué) ni sur le SMS (application SMS du téléphone) */
+    const juge = ok || ((o.zoom || o.sansLogo) && !erreurs.length && !r.petites.length && !r.debordements.length && r.contrasteMin >= 4.5);
     if (!juge) echecs++;
     bilan.push({ fichier: nom, etape: 'p12/' + etape, ...r, erreursConsole: erreurs, ok: juge });
     console.log(juge ? 'OK' : 'KO', f, JSON.stringify(r), erreurs.length ? erreurs : '');
@@ -174,7 +182,7 @@ function controles() {
     if (await page.locator('.appareil [data-act="rbOuvrir"]').count()) erreurs.push('« Rembourser » proposé pendant l’attente');
     await app('[data-act="rbActualiser"]'); await attend('p12/rb-ok');
     if (await page.locator('.appareil [data-act="rbOuvrir"]').count()) erreurs.push('« Rembourser » proposé après un remboursement effectué');
-    await page.click('button[data-evt]'); await attend('p12/rb-recu');
+    await versRecu(page);
     await page.click('[data-go="fin"]'); await attend('p12/fin');
     /* Échec puis nouvelle tentative : l'échec reste dans l'historique */
     await page.evaluate(() => { location.hash = '#p12/rb-echec'; }); await attend('p12/rb-echec');
@@ -196,7 +204,7 @@ function controles() {
       const texte = await page.locator('.appareil').innerText();
       for (const x of ['Motif du contrôle ' + depart, 'Détail du contrôle ' + depart, mention]) if (!texte.includes(x)) erreurs.push(depart + ' : absent du résultat : ' + x);
       if (texte.includes('TEST-WAVE-R-')) erreurs.push(depart + ' : référence Wave sur un remboursement noté à la main');
-      await page.click('button[data-evt]'); await attend('p12/rb-recu');
+      await versRecu(page);
       const recu = await page.locator('.appareil').innerText();
       if (depart === 'rb-form-especes' && !recu.includes('Espèces')) erreurs.push('reçu : le paiement en espèces est perdu');
       if (depart === 'rb-form-qr' && recu.includes('TEST-WAVE-000123')) erreurs.push('reçu : référence sur un paiement déclaré par QR');
@@ -221,9 +229,11 @@ function controles() {
     await exige('après les 300 FCFA en espèces', '', boutons);
     await exige('historique après les deux parts', 2, cartes);
     await exige('cartes « entièrement remboursé »', 2, () => page.locator('.appareil .rb-carte').filter({ hasText: 'entièrement remboursé' }).count());
-    await page.click('button[data-evt]'); await attend('p12/rb-recu');
+    await versRecu(page);
     const recuMixte = (await page.locator('.appareil .rb-recu').innerText()).replace(/\s+/g, ' ');
     if (!/11:05 200 FCFA .*11:15 300 FCFA .*Total remboursé 500 FCFA/.test(recuMixte)) erreurs.push('reçu des deux parts : ' + recuMixte);
+    const lignesParts = (await page.locator('.appareil .recu > dl').innerText()).replace(/\s+/g, ' ');
+    if (!/Wave, déclaré par le chauffeur 200 FCFA .*Espèces 300 FCFA/.test(lignesParts)) erreurs.push('reçu en deux parts, une ligne par part : ' + lignesParts);
     /* Rejouer un résultat ne crée pas de doublon */
     await page.evaluate(() => { location.hash = '#p12/rb-ok'; }); await attend('p12/rb-ok');
     await exige('résultat rouvert', 2, cartes);

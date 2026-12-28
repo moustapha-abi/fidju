@@ -99,13 +99,13 @@
     "ok": true
   },
   {
-    "fichier": "10-variante-b-confirmation-sms-1280x800.png",
-    "etape": "p12/rb-confirme-sms",
-    "contrasteMin": 6.12,
+    "fichier": "10-sms-passager-360x800.png",
+    "etape": "p12/rb-sms",
+    "contrasteMin": 5.83,
     "petites": [],
     "debordements": [],
     "police": true,
-    "logo": true,
+    "logo": false,
     "erreursConsole": [],
     "ok": true
   },
@@ -491,6 +491,28 @@
     "debordements": [],
     "police": true,
     "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
+    "fichier": "48-recu-deux-parts-texte-130-360x800.png",
+    "etape": "p12/rb-recu-mixte",
+    "contrasteMin": 6.71,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": true,
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
+    "fichier": "49-sms-passager-texte-130-360x800.png",
+    "etape": "p12/rb-sms",
+    "contrasteMin": 5.83,
+    "petites": [],
+    "debordements": [],
+    "police": true,
+    "logo": false,
     "erreursConsole": [],
     "ok": true
   }

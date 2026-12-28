@@ -7,7 +7,7 @@
   /* État de départ d'une étape : chaque étape repose ses valeurs, pour s'ouvrir seule par son adresse */
   function etat(plus) {
     return function (d) {
-      var base = { rbRole: 'support', rbCas: 'wave', rbCible: null, rbComment: null, rbOp: 0, rbRembs: [], rbSansMessage: false, rbMotif: MOTIF, rbDetail: DETAIL, rbHist: null, rbLecture: null, rbErr: null, rbPartiel: false, rbMontant: '', rbSansReponse: false, rbSms: false, rbDefile: null, rbRecu: null };
+      var base = { rbRole: 'support', rbCas: 'wave', rbCible: null, rbComment: null, rbOp: 0, rbRembs: [], rbSansMessage: false, rbMotif: MOTIF, rbDetail: DETAIL, rbHist: null, rbLecture: null, rbErr: null, rbPartiel: false, rbMontant: '', rbSansReponse: false, rbDefile: null, rbRecu: null };
       var k;
       for (k in base) d[k] = base[k];
       for (k in plus) d[k] = plus[k];
@@ -113,10 +113,10 @@
 
   window.PARCOURS.push({
     id: 'p12', num: 12, titre: 'Remboursement d\'une course', acteur: 'Support et administrateur', appareils: ['bo', 'tel'],
-    resume: 'Depuis le détail d\'une course payée, le support rembourse un paiement avec un motif : par Wave si l\'API le permet, sinon en notant un remboursement fait à la main. La course reste «\u00a0Payée\u00a0», l\'historique garde chaque tentative et le reçu du passager montre la date et le montant.',
+    resume: 'Depuis le détail d\'une course payée, le support rembourse un paiement avec un motif : par Wave si l\'API le permet, sinon en notant un remboursement fait à la main. La course reste «\u00a0Payée\u00a0», l\'historique garde chaque tentative et le passager reçoit un SMS et son reçu montre la date et le montant.',
     erreurs: ['Champs manquants', 'Refus de Wave ou pas de réponse', 'Remboursement déjà en attente ou déjà fait', 'Réponse non reçue', 'Erreur du serveur', 'Accès refusé', 'Rôle sans l\'action', 'Reçu hors ligne'],
     init: function () { var d = {}; etat({})(d); return d; },
-    chemin: ['rb-course', 'rb-form', 'rb-confirme', 'rb-envoi', 'rb-attente', 'rb-ok', 'rb-recu'],
+    chemin: ['rb-course', 'rb-form', 'rb-confirme', 'rb-envoi', 'rb-attente', 'rb-ok', 'rb-sms', 'rb-recu'],
     etapes: {
       'rb-course': bo('Détail de la course payée (support)', 'rb_detail', {}, 'Volet de détail existant : chaque paiement réussi porte «\u00a0Rembourser\u00a0», puis vient l\'historique des remboursements de la course (listRefunds).', { variantes: [
         v('Paiement en espèces', 'rb-course-especes'), v('Payée en deux parts (Wave et espèces)', 'rb-course-mixte', 'Un bouton par paiement : le remboursement porte sur un paiement (contrat).'),
@@ -125,15 +125,16 @@
       'rb-retour': retour(),
       'rb-form': garde(bo('Saisie : montant, motif, mode', 'rb_form', {}, 'Montant total du paiement, non modifiable tant que le remboursement partiel n\'est pas décidé (contrat). Pour un paiement Wave en ligne, deux modes ; le motif est obligatoire.', { hl: 'Réseau coupé : «\u00a0Vérifier\u00a0» est inactif, rien ne part.', variantes: [
         v('Wave non choisi et motif vide', 'rb-form-erreurs', null, true), v('Remboursement noté à la main', 'rb-form-manuel'), v('Paiement en espèces', 'rb-form-especes'), v('Paiement déclaré par QR', 'rb-form-qr'),
-        v('Variante B : montant partiel', 'rb-form-partiel', 'Question ouverte : à montrer seulement si le product owner ouvre le partiel.')] })),
+        v('Variante non retenue : montant partiel', 'rb-form-partiel', 'R1 A : remboursement total seulement.')] })),
       'rb-confirme': garde(bo('Confirmation', 'rb_confirme', {}, 'Récapitulatif et effets avant tout envoi. Le bouton dit ce qui se passe : «\u00a0Demander\u00a0» (Wave) ou «\u00a0Enregistrer\u00a0» (à la main).', { variantes: [
-        v('Confirmation d\'un remboursement en espèces', 'rb-confirme-especes'), v('Variante B : SMS au passager', 'rb-confirme-sms', 'Question ouverte : information du passager.')] })),
+        v('Confirmation d\'un remboursement en espèces', 'rb-confirme-especes')] })),
       'rb-envoi': envoi(),
       'rb-attente': suite(bo('En attente de Wave', 'rb_detail', {}, 'Le montant est réservé : plus de bouton «\u00a0Rembourser\u00a0» sur ce paiement. «\u00a0Actualiser\u00a0» relit la course.', { evt: { label: 'Wave confirme le remboursement', go: 'rb-ok' } }), { rbHist: 'attente', rbDefile: null }),
-      'rb-ok': resultat('Remboursement effectué', 'rb_detail', { rbHist: 'ok', rbDefile: null }, 'Date, auteur, motif. Par Wave : référence du remboursement. À la main : le détail saisi, sans référence. La course reste «\u00a0Payée\u00a0».', { evt: { label: 'Le passager ouvre son reçu', go: 'rb-recu' }, variantes: [
+      'rb-ok': resultat('Remboursement effectué', 'rb_detail', { rbHist: 'ok', rbDefile: null }, 'Date, auteur, motif. Par Wave : référence du remboursement. À la main : le détail saisi, sans référence. La course reste «\u00a0Payée\u00a0».', { evt: { label: 'Le passager reçoit le SMS', go: 'rb-sms' }, variantes: [
         v('Exemple : espèces notées à la main', 'rb-ok-manuel')] }),
+      'rb-sms': suite(tel('SMS au passager', {}, 'R3 B : envoyé quand le remboursement est effectué (après la confirmation de Wave, ou dès la saisie à la main). Date et montant seulement, sans accent (ADR 0062). Aucun SMS en attente ou en échec, ni sans numéro connu.', { ecran: 'p_sms_rembourse', evt: { label: 'Le passager ouvre son reçu', go: 'rb-recu' } }), {}),
       'rb-recu': suite(tel('Reçu du passager avec le remboursement', {}, 'Date et montant seulement : ni motif, ni mode, ni auteur (contrat, ReceiptRefund). Le montant principal reste le montant payé.', { hl: 'Reçu gardé sur le téléphone : un remboursement plus récent peut manquer.', variantes: [
-        v('Course payée en espèces', 'rb-recu-especes'), v('Variante B : deux remboursements partiels', 'rb-recu-partiel'), v('Chargement', 'rb-recu-chargement'), v('Erreur de lecture', 'rb-recu-erreur', null, true)] }), { rbRecu: null }),
+        v('Course payée en espèces', 'rb-recu-especes'), v('Non retenue : deux remboursements partiels', 'rb-recu-partiel'), v('Payée en deux parts', 'rb-recu-mixte', 'R6 B : une ligne par part.'), v('Chargement', 'rb-recu-chargement'), v('Erreur de lecture', 'rb-recu-erreur', null, true)] }), { rbRecu: null }),
 
       'rb-course-especes': bo('Détail : paiement en espèces', 'rb_detail', { rbCas: 'especes', rbComment: 'manuel' }, 'Même volet, sans référence Wave.'),
       'rb-course-mixte': bo('Détail : deux parts', 'rb_detail', { rbCas: 'mixte', rbComment: 'manuel', rbDefile: 'rb-pay' }, 'Deux paiements, deux boutons. L\'ordre de remboursement des parts reste une question ouverte (ADR 0081, question 9) : aucun ordre n\'est imposé.'),
@@ -146,9 +147,8 @@
       'rb-form-manuel': bo('Saisie : noté à la main', 'rb_form', { rbComment: 'manuel', rbDefile: 'bas' }, 'Un seul champ libre pour le moyen, la personne et la référence : le contrat n\'a que manualDetails.'),
       'rb-form-especes': bo('Saisie : espèces', 'rb_form', { rbCas: 'especes', rbComment: 'manuel', rbCible: 'e', rbDetail: '' }, 'Pas de choix de mode pour des espèces.'),
       'rb-form-qr': bo('Saisie : Wave déclaré par QR', 'rb_form', { rbCas: 'qr', rbComment: 'manuel', rbCible: 'q', rbDetail: '' }, 'Sans référence de transaction : à la main seulement (contrat).'),
-      'rb-form-partiel': bo('Variante B : montant partiel', 'rb_form', { rbPartiel: true, rbMontant: '100' }, 'Variante non retenue par le contrat actuel (422 REFUND_PARTIAL_NOT_ALLOWED).'),
+      'rb-form-partiel': bo('Non retenue : montant partiel', 'rb_form', { rbPartiel: true, rbMontant: '100' }, 'Non retenue (R1 A) ; le contrat la refuse (422 REFUND_PARTIAL_NOT_ALLOWED).'),
       'rb-confirme-especes': bo('Confirmation : espèces', 'rb_confirme', { rbCas: 'especes', rbComment: 'manuel', rbCible: 'e' }, 'La remise de caisse n\'est pas modifiée (contrat) ; la story laisse la question ouverte.'),
-      'rb-confirme-sms': bo('Variante B : SMS au passager', 'rb_confirme', { rbSms: true }, 'Question ouverte : aucun SMS n\'est décidé.'),
       'rb-ok-manuel': bo('Enregistré à la main', 'rb_detail', { rbCas: 'especes', rbComment: 'manuel', rbHist: 'ok' }, 'Pas de référence : le détail saisi la porte.'),
       'rb-echec': resultat('Échec : refus de Wave', 'rb_detail', { rbHist: 'echec', rbSansReponse: false, rbDefile: 'bas' }, 'Cause rendue par le serveur (failureReason, exemple fictif). La réservation est levée.', { variantes: [v('La nouvelle tentative aboutit', 'rb-echec-ok')] }),
       'rb-echec-muet': resultat('Échec : pas de réponse de Wave', 'rb_detail', { rbHist: 'echec', rbSansReponse: true, rbDefile: 'bas' }, 'Proposition : faire vérifier dans Wave avant de réessayer. Risque de double remboursement signalé à l\'architecte (proposition 73).'),
@@ -162,7 +162,8 @@
       'rb-r-serveur': garde(bo('Erreur du serveur', 'rb_r_serveur', {}, '500 : traité comme une réponse non reçue.')),
       'rb-r-403': garde(bo('Accès refusé', 'rb_r_403', {}, '403 : rôle retiré depuis l\'ouverture de la page. Une session expirée garde le message commun et «\u00a0Se reconnecter\u00a0».')),
       'rb-recu-especes': tel('Reçu : espèces', { rbCas: 'especes' }, 'Sans référence de transaction.'),
-      'rb-recu-partiel': tel('Reçu : variante B partielle', { rbPartiel: true }, 'Une ligne par remboursement et le total ; sert si le partiel est ouvert.'),
+      'rb-recu-partiel': tel('Reçu : deux remboursements (exemple)', { rbPartiel: true }, 'Une ligne par remboursement et le total. Les montants partiels illustrent la variante non retenue (R1 A).'),
+      'rb-recu-mixte': tel('Reçu : payée en deux parts', { rbCas: 'mixte', rbComment: 'manuel', rbCible: 'e' }, 'R6 B : une ligne par part, avec son montant. Exemple : la part en espèces est remboursée.'),
       'rb-recu-chargement': tel('Reçu : chargement', { rbRecu: 'chargement' }, 'Lecture du reçu.'),
       'rb-recu-erreur': tel('Reçu : erreur', { rbRecu: 'erreur' }, 'Sans reçu gardé sur le téléphone.')
     }
