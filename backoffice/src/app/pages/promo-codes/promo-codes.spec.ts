@@ -211,7 +211,9 @@ describe('Codes promotionnels', () => {
     expect(activation.request.body).toEqual({ active: true });
     activation.flush(ACTIVE);
     await fixture.whenStable();
-    expect(text(byId('promo-notice'))).toContain('Code DEMO-UN activé.');
+    expect(text(byId('promo-notice'))).toContain(
+      'Code DEMO-UN activé. Il est accepté pendant sa période de validité, dans la limite de ses usages.',
+    );
     expect(byId('promo-deactivate')).not.toBeNull();
   });
 

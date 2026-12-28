@@ -2508,7 +2508,7 @@
       "created": "Code {{code}} créé. La création est inscrite au journal.",
       "updated": "Code {{code}} modifié. La modification est inscrite au journal.",
       "deactivated": "Code {{code}} désactivé. Les courses déjà créées gardent leur réduction.",
-      "activated": "Code {{code}} activé. Il est de nouveau accepté pendant sa période."
+      "activated": "Code {{code}} activé. Il est accepté pendant sa période de validité, dans la limite de ses usages."
     }
   },
   "comingSoon": {

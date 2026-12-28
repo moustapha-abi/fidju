@@ -42,7 +42,10 @@
   font-weight: 700;
 }
 
-.field-input[readonly] {
+/* Réduction verrouillée : fond gris d'un champ non modifiable, focus compris (contour gardé). */
+.field-input[readonly],
+.field-input[readonly]:focus {
+  background: var(--fj-disabled-bg);
   color: var(--fj-text-secondary);
 }
 
