@@ -52,6 +52,7 @@ let nextId = 0;
       #dialog
       class="drawer"
       [class.drawer-fill]="fill()"
+      [class.drawer-wide]="wide()"
       [attr.aria-labelledby]="titleId"
       [attr.aria-describedby]="subtitle() ? subtitleId : null"
       (cancel)="onCancel($event)"
@@ -101,6 +102,8 @@ export class Drawer implements OnDestroy {
   readonly savingKey = input('common.saving');
   /** Volet dont le contenu occupe toute la hauteur (actions en pied de volet). */
   readonly fill = input(false);
+  /** Volet élargi, pour l'aperçu d'un fichier. */
+  readonly wide = input(false);
   readonly closed = output<void>();
 
   protected readonly titleId = `fj-drawer-title-${++nextId}`;

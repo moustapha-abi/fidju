@@ -1,0 +1,141 @@
+@if (sheet(); as state) {
+  @if (state.kind === 'loading') {
+    <div class="loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'bo.dc.v.chargement' | translate }}</p>
+    </div>
+  } @else if (state.kind === 'error') {
+    <div class="alert alert-error" role="alert" data-testid="sheet-error">
+      @if (state.error.status === 404) {
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.s.dejaTitre' | translate }}</strong>
+          {{ 'bo.dc.s.dejaTexte' | translate }}
+        </p>
+      } @else {
+        <p class="alert-text">
+          {{
+            (state.error.status === 0 ? 'bo.dc.v.ficheHorsReseau' : 'bo.dc.v.ficheErreur')
+              | translate
+          }}
+        </p>
+      }
+    </div>
+    @if (state.error.status !== 404) {
+      <button type="button" class="btn btn-secondary" (click)="load()">
+        {{ 'bo.dc.reessayer' | translate }}
+      </button>
+    }
+  } @else {
+    @let piece = state.document;
+    @if (image(); as source) {
+      <div class="frame">
+        <img
+          [src]="source"
+          [alt]="'bo.dc.v.apercuAlt' | translate: { piece: 'bo.dc.type.' + piece.type | translate }"
+          (error)="imageFailed()"
+        />
+      </div>
+    } @else {
+      <dl class="recap">
+        <div>
+          <dt>{{ 'bo.dc.v.etat' | translate }}</dt>
+          <dd><fj-document-badge [document]="piece" /></dd>
+        </div>
+        @if (piece.documentNumber) {
+          <div>
+            <dt>{{ 'bo.dc.v.numero' | translate }}</dt>
+            <dd data-testid="document-number">{{ piece.documentNumber }}</dd>
+          </div>
+        }
+        @if (piece.issuedOn) {
+          <div>
+            <dt>{{ 'bo.dc.v.delivrance' | translate }}</dt>
+            <dd>{{ piece.issuedOn | fjDay }}</dd>
+          </div>
+        }
+        @if (piece.expiresOn) {
+          <div>
+            <dt>{{ 'bo.dc.v.expiration' | translate }}</dt>
+            <dd>{{ piece.expiresOn | fjDay }}</dd>
+          </div>
+        }
+        <div>
+          <dt>{{ 'bo.dc.v.fichier' | translate }}</dt>
+          <dd>
+            @let weight = size(piece.sizeBytes);
+            {{ formats[piece.contentType]?.label }} ·
+            {{ weight.key | translate: { valeur: weight.value } }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'bo.dc.v.ajout' | translate }}</dt>
+          <dd>{{ piece.uploadedAt | fjDateTime }}</dd>
+        </div>
+        @if (piece.uploadedBy.displayName) {
+          <div>
+            <dt>{{ 'bo.dc.v.auteur' | translate }}</dt>
+            <dd>{{ piece.uploadedBy.displayName }}</dd>
+          </div>
+        }
+      </dl>
+    }
+
+    @if (fileError(); as failure) {
+      <div class="alert alert-error" role="alert" data-testid="file-error">
+        @if (failure.error.status === 0) {
+          <p class="alert-text">
+            <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+            {{ 'bo.dc.v.horsReseau' | translate }}
+          </p>
+        } @else {
+          <p class="alert-text">
+            <strong>{{ 'bo.dc.v.echecTitre' | translate }}</strong>
+            {{ 'bo.dc.v.echecTexte' | translate }}
+          </p>
+        }
+      </div>
+    }
+    @if (downloaded()) {
+      <div class="alert alert-info" role="status" data-testid="downloaded">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.v.telecharge' | translate }}</strong>
+          {{ 'bo.dc.v.copie' | translate }}
+        </p>
+      </div>
+    }
+    @if (reading()) {
+      <p class="visually-hidden" role="status">{{ 'bo.dc.v.lecture' | translate }}</p>
+    }
+
+    @if (piece.contentType === 'application/pdf') {
+      <p class="note">{{ 'bo.dc.v.pdf' | translate }}</p>
+    }
+    <div class="actions">
+      @if (image()) {
+        <button type="button" class="btn btn-secondary" data-doc-back (click)="backToSheet()">
+          {{ 'bo.dc.v.retourFiche' | translate }}
+        </button>
+      } @else if (piece.contentType !== 'application/pdf') {
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-doc-show
+          [fjBusy]="reading() !== null"
+          (click)="read(piece, 'show')"
+        >
+          {{ (reading() === 'show' ? 'bo.dc.v.lecture' : 'bo.dc.v.voir') | translate }}
+        </button>
+      }
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-doc-download
+        [fjBusy]="reading() !== null"
+        (click)="read(piece, 'download')"
+      >
+        {{ (reading() === 'download' ? 'bo.dc.v.lecture' : 'bo.dc.v.telecharger') | translate }}
+      </button>
+    </div>
+    <p class="note">{{ 'bo.dc.v.voirNote' | translate }}</p>
+  }
+}

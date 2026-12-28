@@ -1,0 +1,218 @@
+<a class="btn btn-link back" [routerLink]="['/', 'chauffeurs-services']">
+  {{ 'bo.dc.retourChauffeurs' | translate }}
+</a>
+
+<header class="page-header">
+  @if (driver(); as who) {
+    <h1 class="page-title">
+      {{ 'bo.dc.titre' | translate: { nom: who.firstName + ' ' + who.lastName } }}
+    </h1>
+    <p class="page-intro">{{ 'bo.dc.sousTitre' | translate: { matricule: who.employeeNumber } }}</p>
+  } @else {
+    <h1 class="page-title">{{ 'bo.dc.titreSansNom' | translate }}</h1>
+  }
+</header>
+
+@if (state(); as current) {
+  @if (current.kind === 'error') {
+    <section class="block">
+      <div class="state state-error" role="alert" data-testid="file-error-state">
+        <p>
+          <strong>{{ errorTitleKey(current.error) | translate }}</strong>
+        </p>
+        <p>{{ errorTextKey(current.error) | translate }}</p>
+        @if (current.error.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (current.error.status === 403) {
+          <fj-back-home />
+        } @else if (current.error.status !== 404) {
+          <button type="button" class="btn btn-secondary" (click)="retry()">
+            {{ 'bo.dc.reessayer' | translate }}
+          </button>
+        }
+      </div>
+    </section>
+  } @else {
+    <p class="alert journal">
+      <strong>{{ 'bo.dc.acces' | translate }}</strong>
+      {{ 'bo.dc.journal' | translate }}
+    </p>
+
+    @if (license(); as expired) {
+      <div class="alert expired-banner" data-testid="license-expired">
+        <p class="alert-text">
+          <strong>{{
+            'bo.dc.expireTitre' | translate: { date: (expired.document?.expiresOn | fjDay) }
+          }}</strong>
+        </p>
+      </div>
+    }
+
+    <section class="block" aria-labelledby="documents-title">
+      <div class="block-head">
+        <h2 id="documents-title" class="block-title">{{ 'bo.dc.pieces' | translate }}</h2>
+      </div>
+
+      @if (current.kind === 'loading') {
+        <div class="state state-loading" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'bo.dc.chargement' | translate }}</p>
+        </div>
+      } @else if (current.items.length === 0) {
+        <div class="state empty" data-testid="file-empty">
+          <p>
+            <strong>{{ 'bo.dc.videTitre' | translate }}</strong>
+          </p>
+        </div>
+      } @else {
+        <div
+          class="table-scroll"
+          tabindex="0"
+          role="region"
+          [attr.aria-label]="'bo.dc.caption' | translate"
+        >
+          <table class="table">
+            <caption class="visually-hidden">
+              {{
+                'bo.dc.caption' | translate
+              }}
+            </caption>
+            <ng-container
+              *ngTemplateOutlet="documents; context: { $implicit: rows(), replaced: false }"
+            />
+          </table>
+        </div>
+
+        @if (replacedRows().length > 0) {
+          <button
+            type="button"
+            class="btn btn-link toggle"
+            data-testid="toggle-replaced"
+            [attr.aria-expanded]="showReplaced()"
+            (click)="showReplaced.set(!showReplaced())"
+          >
+            {{
+              (showReplaced() ? 'bo.dc.masquerRemplacees' : 'bo.dc.voirRemplacees')
+                | translate: { n: replacedRows().length }
+            }}
+          </button>
+          @if (showReplaced()) {
+            <div
+              class="table-scroll"
+              tabindex="0"
+              role="region"
+              [attr.aria-label]="'bo.dc.remplaceesCaption' | translate"
+            >
+              <table class="table" data-testid="replaced-table">
+                <caption class="visually-hidden">
+                  {{
+                    'bo.dc.remplaceesCaption' | translate
+                  }}
+                </caption>
+                <ng-container
+                  *ngTemplateOutlet="
+                    documents;
+                    context: { $implicit: replacedRows(), replaced: true }
+                  "
+                />
+              </table>
+            </div>
+          }
+        }
+      }
+    </section>
+  }
+}
+
+<ng-template #documents let-list let-replaced="replaced">
+  <thead>
+    <tr>
+      <th scope="col">{{ 'bo.dc.colPiece' | translate }}</th>
+      <th scope="col">{{ 'bo.dc.colEtat' | translate }}</th>
+      <th scope="col">{{ 'bo.dc.colExpiration' | translate }}</th>
+      <th scope="col">{{ 'bo.dc.colAjout' | translate }}</th>
+      <th scope="col">{{ 'bo.dc.colActions' | translate }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (line of list; track line.document?.id ?? line.type) {
+      <tr [attr.data-type]="line.type">
+        <th scope="row" class="strong">{{ 'bo.dc.type.' + line.type | translate }}</th>
+        <td><fj-document-badge [document]="line.document" /></td>
+        <td>
+          @if (!line.document || line.type === 'PHOTO') {
+            <span class="muted">—</span>
+          } @else if (line.document.expiresOn) {
+            <span class="strong">{{ line.document.expiresOn | fjDay }}</span>
+            @if (line.expiredSince !== null) {
+              <span class="sub">{{
+                (line.expiredSince === 1 ? 'bo.dc.depuisUnJour' : 'bo.dc.depuisJours')
+                  | translate: { n: line.expiredSince }
+              }}</span>
+            }
+          } @else {
+            <span class="muted">{{ 'bo.dc.sansDate' | translate }}</span>
+          }
+        </td>
+        <td>
+          @if (line.document; as piece) {
+            {{ line.addedOn }}
+            @if (piece.uploadedBy.displayName) {
+              <span class="sub">{{
+                'bo.dc.par' | translate: { nom: piece.uploadedBy.displayName }
+              }}</span>
+            }
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+        <td>
+          @if (line.document; as piece) {
+            <button
+              type="button"
+              class="btn btn-link"
+              [attr.aria-label]="
+                (replaced ? 'bo.dc.consulterRemplaceeAria' : 'bo.dc.actionAria')
+                  | translate
+                    : {
+                        action: ('bo.dc.consulter' | translate),
+                        piece: ('bo.dc.type.' + line.type | translate),
+                        date: line.addedOn,
+                      }
+              "
+              (click)="open(piece)"
+            >
+              {{ 'bo.dc.consulter' | translate }}
+            </button>
+          }
+        </td>
+      </tr>
+    }
+  </tbody>
+</ng-template>
+
+@if (opened(); as piece) {
+  @let who = driver();
+  <fj-drawer
+    [title]="'bo.dc.type.' + piece.type | translate"
+    [subtitle]="
+      who
+        ? ('bo.dc.f.sousTitre'
+          | translate: { nom: who.firstName + ' ' + who.lastName, matricule: who.employeeNumber })
+        : ''
+    "
+    closeLabelKey="bo.dc.f.fermer"
+    [wide]="fileShown()"
+    (closed)="closeView()"
+  >
+    <fj-document-view
+      [driverId]="driverId()"
+      [documentId]="piece.id"
+      (showingFile)="fileShown.set($event)"
+      (gone)="viewGone()"
+      (denied)="viewDenied($event)"
+    />
+  </fj-drawer>
+}
