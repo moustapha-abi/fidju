@@ -1,6 +1,6 @@
 # Partage du trajet par lien (L1-RID-04, issue #822, proposition 75)
 
-Maquettes à valider par le product owner. Parcours 14 du prototype : `docs/design/prototype/index.html#p14/pt-suivi-acceptee`. Données toutes fictives. « [à fixer] » marque ce qui n'est pas décidé ; les questions ouvertes sont à la proposition 75 de `docs/design/README.md`.
+Maquettes à valider par le product owner. Parcours 14 du prototype : `docs/design/prototype/index.html#p14/pt-suivi-acceptee`. Données toutes fictives. Tranché le 28 décembre 2026 : « Course terminée » ou « annulée » affichée 15 minutes après la course, lien valable 2 heures (dessiné : 2 heures au plus après la création, à confirmer). « [à fixer] » marque ce qui n'est pas décidé ; les questions sont à la proposition 75 de `docs/design/README.md`.
 
 Régénérer : `node docs/design/apercus/capturer-partage-trajet.js`.
 
@@ -23,7 +23,7 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 
 ## Libellés (français seul, ADR 0057)
 
-À reporter dans les fichiers de traduction. `{fixer}` et `{url}` sont des emplacements. Le texte `sms.partage` est envoyé par le cœur, sans accents (ADR 0062), et reste à valider.
+À reporter dans les fichiers de traduction. `{fixer}` et `{url}` sont des emplacements. Les durées (2 heures, 15 minutes) viennent de la configuration du cœur : ne pas les écrire en dur dans l'app. Le texte `sms.partage` est envoyé par le cœur, sans accents (ADR 0062), et reste à valider.
 
 | Clé du prototype | Texte |
 | --- | --- |
@@ -35,7 +35,7 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 | `p.partage.vuPosition` | la position du tricycle sur une carte ; pendant la course, c’est la vôtre |
 | `p.partage.sansNumero` | Aucun numéro de téléphone n’est montré. |
 | `p.partage.ouvert` | Toute personne qui reçoit le lien peut ouvrir la page. |
-| `p.partage.duree` | Durée du lien : {fixer} |
+| `p.partage.duree` | Le lien est valable 2&nbsp;heures au plus, et s’arrête 15&nbsp;minutes après la fin de la course. |
 | `p.partage.parSms` | Envoyer par SMS |
 | `p.partage.autre` | Partager avec une application |
 | `p.partage.preparation` | Préparation du lien… |

@@ -14,7 +14,7 @@ window.I18N = {
     'p.partage.vuPosition': 'la position du tricycle sur une carte ; pendant la course, c’est la vôtre',
     'p.partage.sansNumero': 'Aucun numéro de téléphone n’est montré.',
     'p.partage.ouvert': 'Toute personne qui reçoit le lien peut ouvrir la page.',
-    'p.partage.duree': 'Durée du lien : {fixer}',
+    'p.partage.duree': 'Le lien est valable 2\u00a0heures au plus, et s’arrête 15\u00a0minutes après la fin de la course.',
     'p.partage.parSms': 'Envoyer par SMS',
     'p.partage.autre': 'Partager avec une application',
     'p.partage.preparation': 'Préparation du lien…',

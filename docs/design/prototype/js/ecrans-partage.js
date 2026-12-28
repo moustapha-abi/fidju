@@ -46,7 +46,7 @@
       '<div class="pt-vu"><h2>' + c.t('p.partage.vuTitre') + '</h2><ul>' + vu.map(function (v) { return '<li>' + ic(v[0], 22) + '<span>' + c.t(v[1]) + '</span></li>'; }).join('') + '</ul>' +
       '<p class="pt-sansnum">' + ic('bouclier', 22) + '<span>' + c.t('p.partage.sansNumero') + '</span></p>' +
       '<p class="pt-ouvert">' + ic('partager', 22) + '<span>' + c.t('p.partage.ouvert') + '</span></p></div>' +
-      '<p class="pt-note">' + c.t('p.partage.duree', { fixer: fixer(c) }) + '</p>';
+      '<p class="pt-note">' + c.t('p.partage.duree') + '</p>';
     var pied = (envoi ? attente(c, 'p.partage.preparation') : etat(c, d, 'autre')) +
       btn('btn-p', ic('sms', 24) + '<span>' + c.t('p.partage.parSms') + '</span>', 'data-act="partagerSms"', bloque) +
       btn('btn-s', ic('partager', 24) + '<span>' + c.t('p.partage.autre') + '</span>', 'data-act="partagerAutre"', bloque);
@@ -96,7 +96,7 @@
   E.pt_envoye = function (c, d) {
     return resultat(c, 'valide', 'vert', 'p.partage.envoyeTitre',
       '<p class="texte">' + c.t('p.partage.envoyeTexte', { num: '<b class="pt-num">+221\u00a0' + ui.esc((d.ptNum || NUMERO).replace(/ /g, '\u00a0')) + '</b>' }) + '</p>' +
-      '<p class="texte">' + c.t('p.partage.envoyeVerifier') + '</p><p class="pt-note">' + c.t('p.partage.duree', { fixer: fixer(c) }) + '</p>',
+      '<p class="texte">' + c.t('p.partage.envoyeVerifier') + '</p><p class="pt-note">' + c.t('p.partage.duree') + '</p>',
       retourSuivi(c, d, 'btn-p'));
   };
   /* Lien créé mais SMS non parti (RideShareLink.smsSent = false) */
