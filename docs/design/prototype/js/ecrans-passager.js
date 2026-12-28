@@ -229,14 +229,15 @@
     }).join('');
     var tri, trajets, vue;
     var C = window.carte.centre;
-    if (etape === 'acceptee') { tri = [{ x: 620, y: 466, halo: true, fantome: !c.online }]; trajets = [{ p: [[620, 466], [560, 470], [470, 487]], tirets: true }]; vue = C(545, 476, 1.45, 390, 844, 195, 310); }
-    else if (etape === 'surplace') { tri = [{ x: 490, y: 484, fantome: !c.online }]; trajets = []; vue = C(475, 486, 1.6, 390, 844, 195, 310); }
+    var W2 = c.w || 390, H = c.h || 844;
+    if (etape === 'acceptee') { tri = [{ x: 620, y: 466, halo: true, fantome: !c.online }]; trajets = [{ p: [[620, 466], [560, 470], [470, 487]], tirets: true }]; vue = C(545, 476, 1.45, W2, H, W2 / 2, 310); }
+    else if (etape === 'surplace') { tri = [{ x: 490, y: 484, fantome: !c.online }]; trajets = []; vue = C(475, 486, 1.6, W2, H, W2 / 2, 310); }
     else {
       var trc = window.carte.trajets[dest(d).tr]; tri = [{ x: trc[1][0], y: trc[1][1], fantome: !c.online }]; trajets = [{ p: trc.slice(1) }];
-      var bb = cadre(trc, 390, 330, 50); vue = C(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2, 390 / bb[2], 390, 844, 195, 312);
+      var bb = cadre(trc, W2, 330, 50); vue = C(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2, W2 / bb[2], W2, H, W2 / 2, 312);
     }
     var moi = etape === 'encourse' ? null : {};
-    return carte({ w: 390, h: 844, vue: vue, moi: moi, tricycles: tri, trajets: trajets, arrivee: etape === 'encourse' ? { p: dest(d).p } : null }) +
+    return carte({ w: W2, h: H, vue: vue, moi: moi, tricycles: tri, trajets: trajets, arrivee: etape === 'encourse' ? { p: dest(d).p } : null }) +
       ui.barreTel(c, true) +
       '<div class="bandeau-noir"><div class="bn-l">' + ic(etape === 'encourse' ? 'navigation' : 'horloge', 26) + '<b>' + titre + '</b></div></div>' +
       ui.horsLigne(c, 'p.hl.suiviPos') +
@@ -252,7 +253,7 @@
       '</div><span class="ch-tricycle">' + c.t('p.suivi.tricycle', { n: '02' }) + ' · DEMO-ZG-02</span></div></div>' +
       '<div class="actions3">' +
       '<button type="button" class="act" data-toast="' + ui.esc(c.t('p.suivi.appelToast')) + '">' + ic('telephone', 24) + '<span>' + c.t('p.suivi.appeler') + '</span></button>' +
-      '<button type="button" class="act" data-toast="' + ui.esc(c.online ? c.t('p.suivi.partageToast') : c.t('p.suivi.partageFile')) + '">' + ic('partager', 24) + '<span>' + c.t('p.suivi.partager') + '</span></button>' +
+      '<button type="button" class="act" data-act="partagerDepuis" data-v="' + etape + '" data-go="pt-choix">' + ic('partager', 24) + '<span>' + c.t('p.suivi.partager') + '</span></button>' +
       '<button type="button" class="act rouge" data-act="alerteDepuis" data-v="' + ETAPE_SUIVI[etape] + '" data-go="alerte-confirm">' + ic('alerte', 24) + '<span>' + c.t('p.suivi.alerte') + '</span></button>' +
       '</div>' +
       '<div class="pied-suivi"><span>' + ic(d.paiement === 'especes' ? 'especes' : 'mobile', 20) + '<span><b>' + ui.fcfa(ui.du(d)) + '</b> · ' + modeLib(c, d) + ' · ' + c.t('p.suivi.apres') + '</span></span>' +
