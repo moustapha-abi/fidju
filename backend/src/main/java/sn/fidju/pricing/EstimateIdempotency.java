@@ -39,6 +39,9 @@ import sn.fidju.shared.IdGenerator;
  * <p>Les refus {@code IDEMPOTENCY_REQUEST_IN_PROGRESS} et {@code IDEMPOTENCY_KEY_REUSED} ne sont pas mémorisés. Les
  * réponses du module ne contiennent aucun secret. Conservation : 24 heures après la création, puis suppression
  * (ADR 0035, point 3, maintenu par l'ADR 0048, point 6), par {@link PricingIdempotentResponsePurge}.
+ *
+ * <p>Sert aussi à {@code createPromoCode} et {@code updatePromoCode}, où la clé est facultative : sans clé, rien n'est
+ * mémorisé.
  */
 @Component
 class EstimateIdempotency {

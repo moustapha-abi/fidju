@@ -313,7 +313,7 @@ Critère visé : « […] quand […] la date est atteinte, alors une alerte « 
 
 ## Module Tarification (`sn.fidju.pricing`)
 
-Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007) et estimation du prix avant commande (L1-RID-02, partie 1, issue #117). API publique : `FareService.currentFare()`, qui renvoie `CurrentFare` (identifiant de la version et prix en XOF, `long`), pour les modules `ride` et `dispatch` qui figent le prix d'une course à sa création ; `PriceEstimates.check(estimateId, accountId, customerPhone)`, qui renvoie `EstimateCheck` (voir « Estimation du prix »), pour le module `ride`. Entités, dépôts, services internes (`FareAdministration`, `EstimateService`, `EstimateIdempotency`), contrôleurs et corps de requête et de réponse sont en visibilité package. Le module dépend de `shared` et de l'API publique de `tracking` (`ServiceZones`). Pas encore : codes promotionnels (L1-PRC-02), distance, durée et tracé OSRM dans l'estimation.
+Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007) et estimation du prix avant commande (L1-RID-02, partie 1, issue #117). API publique : `FareService.currentFare()`, qui renvoie `CurrentFare` (identifiant de la version et prix en XOF, `long`), pour les modules `ride` et `dispatch` qui figent le prix d'une course à sa création ; `PriceEstimates.check(estimateId, accountId, customerPhone)`, qui renvoie `EstimateCheck` (voir « Estimation du prix »), pour le module `ride`. Entités, dépôts, services internes (`FareAdministration`, `EstimateService`, `EstimateIdempotency`), contrôleurs et corps de requête et de réponse sont en visibilité package. Le module dépend de `shared` et de l'API publique de `tracking` (`ServiceZones`). Codes promotionnels : administration seulement (voir ci-dessous). Pas encore : leur usage à la commande (tout code saisi reste refusé), distance, durée et tracé OSRM dans l'estimation.
 
 - **Versions** : une ligne par version du tarif (table `fares`). La version en vigueur n'a pas de fin de validité. Une modification verrouille la ligne de la version en vigueur, la clôt (fin de validité = date d'effet de la nouvelle) et crée la nouvelle, dans une seule transaction ; une modification concurrente attend le verrou puis relit la version en vigueur. L'index unique `fares_current_uk` garantit qu'il ne reste qu'une version en vigueur. Les dates d'effet sont strictement croissantes (heure courante, ou une milliseconde après la version en vigueur si l'horloge ne l'a pas dépassée).
 - **Même prix** : un `PUT` avec le prix en vigueur ne crée pas de version et renvoie la version en vigueur (un renvoi ne crée pas de doublon).
@@ -334,6 +334,18 @@ Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007) et estimation du prix
 - **Pagination** : par clé, comme la flotte ; `cursor` opaque (Base64 URL de la date d'effet et de l'identifiant de la dernière version de la page).
 - **`Idempotency-Key`** : facultatif sur `updateFare`, contrôlé (UUID) mais pas mémorisé, même limite que la flotte (pas de réponse rejouée ni d'en-tête `Idempotent-Replayed`) ; un renvoi ne crée pas de version grâce à la règle du même prix.
 - **Filtre de sécurité** : `/api/v1/admin/pricing/**` est réservé au rôle `ADMIN` dès le filtre, avant toute lecture de la requête (même principe que C57) : les autres rôles reçoivent `403 FORBIDDEN`, même avec un corps illisible. De même, `/api/v1/pricing/estimates/**` est réservé à `PASSENGER`, `OPERATOR` et `DRIVER`.
+
+### Codes promotionnels, administration (L1-PRC-02, partie 1)
+
+`listPromoCodes`, `createPromoCode`, `getPromoCode` et `updatePromoCode` (`/api/v1/admin/promo-codes`), rôle `ADMIN` seul, dès le filtre de sécurité. Tables `promo_codes` et `promo_code_changes` (V60).
+
+- **Code** : lettres, chiffres et tirets (30 au plus), enregistré en majuscules ; unique sans égard à la casse, y compris après désactivation (`409 PROMO_CODE_ALREADY_EXISTS`). Ni le code ni la réduction ne changent de type ; un code ne se supprime pas, il se désactive.
+- **Réduction** : `discountAmountXof` (au moins 1) ou `discountPercent` (1 à 100), jamais les deux. Figée après le premier usage (`409 PROMO_CODE_NOT_EDITABLE`, colonne `first_used_at`).
+- **Période** : `validUntil`, exclue, strictement après `validFrom` ; dates à la milliseconde. Nombres d'usages absents : sans limite.
+- **Liste** : date de création décroissante ; `active` filtre l'indicateur (pas la période), `code` cherche le code exact.
+- **Journal** : chaque création et chaque modification effective écrit une ligne (`sub` de l'auteur, heure, état avant et après) dans la même transaction ; `fidju_app` ne peut ni la modifier ni la supprimer. Une demande sans changement n'écrit rien. Aucune route ne l'expose.
+- **`Idempotency-Key`** : facultatif ; envoyé, la réponse est mémorisée 24 heures et rejouée.
+- **Pas encore** : validation à la commande, table des usages, `listPromoCodeRedemptions`.
 
 ### Estimation du prix (L1-RID-02, partie 1)
 

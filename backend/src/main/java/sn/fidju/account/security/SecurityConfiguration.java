@@ -64,7 +64,7 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
+ *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
@@ -224,7 +224,9 @@ class SecurityConfiguration {
     static final String[] MAINTENANCE_RECORD_PATHS = {"/api/v1/maintenance-records", "/api/v1/maintenance-records/**"};
 
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
-    static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+    static final String[] PRICING_ADMIN_PATHS = {
+        "/api/v1/admin/pricing", "/api/v1/admin/pricing/**", "/api/v1/admin/promo-codes", "/api/v1/admin/promo-codes/**"
+    };
 
     /**
      * Comptes chauffeurs et back-office (tag {@code account}, L1-ACC-02) : {@code listUsers}, {@code createUser},

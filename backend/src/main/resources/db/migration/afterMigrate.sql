@@ -404,3 +404,17 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Codes promotionnels et leur journal (L1-PRC-02, V60). Le journal est écrit une fois : fidju_app garde SELECT et
+-- INSERT, perd UPDATE, DELETE et TRUNCATE. Un code se désactive et ne se supprime pas : fidju_app perd DELETE et
+-- TRUNCATE sur promo_codes.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".promo_code_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".promo_code_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".promo_codes') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".promo_codes FROM fidju_app;
+    END IF;
+END
+$$;
