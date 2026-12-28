@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -15,7 +16,7 @@ class DriverDocumentCipherTests {
     private static final byte[] CLEAR = "contenu-en-clair-de-la-piece".getBytes(StandardCharsets.UTF_8);
 
     private static DriverDocumentCipher cipher(String key) {
-        return new DriverDocumentCipher(new DriverDocumentProperties(key, DataSize.ofMegabytes(1)));
+        return new DriverDocumentCipher(new DriverDocumentProperties(key, DataSize.ofMegabytes(1), 1));
     }
 
     @Test
@@ -25,6 +26,17 @@ class DriverDocumentCipherTests {
         assertThat(new String(sealed, StandardCharsets.ISO_8859_1)).doesNotContain("contenu-en-clair");
         assertThat(cipher(KEY).decrypt(sealed, "piece-1")).isEqualTo(CLEAR);
         assertThat(cipher(KEY).encrypt(CLEAR, "piece-1")).isNotEqualTo(sealed);
+    }
+
+    @Test
+    void twoEncryptionsOfTheSameClearTextUseDifferentNonces() {
+        DriverDocumentCipher cipher = cipher(KEY);
+
+        byte[] first = cipher.encrypt(CLEAR, "piece-1");
+        byte[] second = cipher.encrypt(CLEAR, "piece-1");
+
+        // Forme écrite : un octet de version, puis le vecteur d'initialisation de 12 octets.
+        assertThat(Arrays.copyOfRange(first, 1, 13)).isNotEqualTo(Arrays.copyOfRange(second, 1, 13));
     }
 
     @Test
@@ -60,10 +72,12 @@ class DriverDocumentCipherTests {
 
     @Test
     void theKeyIsNeverInTheTextOfThePropertiesAndTheSizeIsBounded() {
-        assertThat(new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1)).toString()).doesNotContain(KEY);
-        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(11)))
+        assertThat(new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1), 1).toString()).doesNotContain(KEY);
+        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(11), 1))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofBytes(0)))
+        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofBytes(0), 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1), 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

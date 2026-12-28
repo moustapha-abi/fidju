@@ -58,20 +58,34 @@ class DriverDocumentService {
 
     /** Pièce reçue, champs de texte déjà lus ; {@code content} en clair, jamais écrit ni journalisé tel quel. */
     record Upload(
-            DriverDocumentType type, String documentNumber, LocalDate issuedOn, LocalDate expiresOn, byte[] content) {}
+            DriverDocumentType type, String documentNumber, LocalDate issuedOn, LocalDate expiresOn, byte[] content) {
+
+        /** Ni le numéro de la pièce ni le contenu dans un journal. */
+        @Override
+        public String toString() {
+            return "Upload[type=" + type + ", issuedOn=" + issuedOn + ", expiresOn=" + expiresOn + "]";
+        }
+    }
 
     /** Auteur d'un téléversement. */
     record Uploader(UUID userId, PlannedShiftAuthorRole role) {}
 
+    /*
+     * noRollbackFor : un refus métier doit laisser la transaction validable, pour que ShiftIdempotency le mémorise.
+     * Invariant à garder : aucune DriverException après la première écriture (replaceCurrent), sinon l'écriture
+     * partielle serait validée.
+     */
     @Transactional(noRollbackFor = DriverException.class)
     public DriverDocument upload(UUID driverId, Upload upload, Uploader uploader) {
         requireDriver(driverId);
         String contentType =
                 DriverDocumentRules.contentType(upload.content(), properties.maxFileSize().toBytes());
         DriverDocumentRules.requireLicenseExpiry(upload.type(), upload.expiresOn());
+        // Images ré-encodées sans métadonnées avant tout chiffrement ; les PDF sont gardés tels quels (à traiter).
+        byte[] content = DriverDocumentImages.sanitize(contentType, upload.content(), properties.maxImagePixels());
 
         UUID id = ids.newId();
-        byte[] file = cipher.encrypt(upload.content(), fileContext(driverId, id));
+        byte[] file = cipher.encrypt(content, fileContext(driverId, id));
         byte[] number = upload.documentNumber() == null
                 ? null
                 : cipher.encrypt(
@@ -86,7 +100,7 @@ class DriverDocumentService {
                 upload.issuedOn(),
                 upload.expiresOn(),
                 contentType,
-                upload.content().length,
+                content.length,
                 uploader.userId(),
                 uploader.role().name(),
                 now);

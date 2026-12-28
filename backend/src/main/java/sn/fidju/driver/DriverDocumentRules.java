@@ -44,7 +44,7 @@ final class DriverDocumentRules {
         return fileInvalid("Fichier trop volumineux.");
     }
 
-    private static DriverException fileInvalid(String detail) {
+    static DriverException fileInvalid(String detail) {
         return new DriverException(DriverErrorCode.DOCUMENT_FILE_INVALID, detail);
     }
 

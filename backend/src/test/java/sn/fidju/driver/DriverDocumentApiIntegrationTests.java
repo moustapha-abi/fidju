@@ -141,6 +141,57 @@ class DriverDocumentApiIntegrationTests {
         assertCounts(0, 0, 0);
     }
 
+    /**
+     * Refus au filtre, avant la lecture du corps : sur une vraie connexion HTTP, l'envoi annonce 12 Mo, au-delà de la
+     * limite du conteneur, et n'en transmet que le début. Une lecture du multipart répondrait 422.
+     */
+    @ParameterizedTest
+    @MethodSource("refusedRoles")
+    void anOversizedUploadOfARefusedRoleIsRefusedBeforeItsBodyIsRead(String role) throws Exception {
+        String answer = sendOversizedUpload(TestTokens.tokenFor(role).bearer());
+
+        assertThat(answer).startsWith("HTTP/1.1 403");
+        assertCounts(0, 0, 0);
+    }
+
+    /** Témoin du test précédent : pour un rôle admis, le même envoi est lu et refusé pour sa taille. */
+    @Test
+    void theSameOversizedUploadOfTheFleetManagerIsRefusedForItsSize() throws Exception {
+        String answer = sendOversizedUpload(
+                TestTokens.token("fidju-backoffice", "FLEET_MANAGER").subject(manager.toString()).bearer());
+
+        assertThat(answer).startsWith("HTTP/1.1 422").contains("DOCUMENT_FILE_INVALID");
+        assertCounts(0, 0, 0);
+    }
+
+    // ---------------------------------------------------------------- images sans métadonnées
+
+    @Test
+    void anImageIsStoredWithoutItsExifBlock() throws Exception {
+        byte[] photo = DriverDocumentTestImages.jpegWithExif(8, 8, 1);
+
+        String body = asManager(upload(driver, "PHOTO", photo))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        UUID id = UUID.fromString(JsonPath.read(body, "$.id"));
+        byte[] stored = cipher.decrypt(
+                jdbc.queryForObject(
+                        "SELECT content FROM fidju.driver_document_files WHERE document_id = ?", byte[].class, id),
+                DriverDocumentService.fileContext(driver, id));
+        assertThat(new String(stored, StandardCharsets.ISO_8859_1))
+                .doesNotContain("Exif", DriverDocumentTestImages.GPS_MARKER);
+        assertThat(JsonPath.<Integer>read(body, "$.sizeBytes")).isEqualTo(stored.length);
+    }
+
+    @Test
+    void anImageAnnouncingHugeDimensionsIsRefusedAndNothingIsWritten() throws Exception {
+        asManager(upload(driver, "PHOTO", DriverDocumentTestImages.pngAnnouncing(100_000, 100_000)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_FILE_INVALID"));
+        assertCounts(0, 0, 0);
+    }
+
     // ---------------------------------------------------------------- ajout, chiffrement, remplacement, lectures
 
     @Test
@@ -160,7 +211,7 @@ class DriverDocumentApiIntegrationTests {
         asManager(upload(driver, "DRIVING_LICENSE", PDF).param("expiresOn", "2028-01-31"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.expiresOn").value("2028-01-31"));
-        as(UUID.randomUUID(), "ADMIN", upload(driver, "PHOTO", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1}))
+        as(UUID.randomUUID(), "ADMIN", upload(driver, "PHOTO", DriverDocumentTestImages.jpeg(8, 8)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.contentType").value("image/jpeg"));
         assertCounts(3, 3, 3);
@@ -361,6 +412,29 @@ class DriverDocumentApiIntegrationTests {
 
     private static String documents(UUID driverId) {
         return "/api/v1/drivers/" + driverId + "/documents";
+    }
+
+    /** Envoi multipart annonçant 12 Mo dont seul le début est transmis ; rend la réponse HTTP reçue. */
+    private String sendOversizedUpload(String bearer) throws IOException {
+        String start = "--limite\r\nContent-Disposition: form-data; name=\"file\"; filename=\"piece.pdf\"\r\n"
+                + "Content-Type: application/pdf\r\n\r\n%PDF-1.7\n";
+        String head = "POST " + documents(driver) + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + bearer
+                + "\r\nContent-Type: multipart/form-data; boundary=limite\r\nContent-Length: 12582912\r\n"
+                + "Connection: close\r\n\r\n";
+        ByteArrayOutputStream answer = new ByteArrayOutputStream();
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(30_000);
+            OutputStream out = socket.getOutputStream();
+            out.write((head + start).getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            socket.shutdownOutput();
+            try (InputStream in = socket.getInputStream()) {
+                in.transferTo(answer);
+            } catch (IOException e) {
+                // Connexion fermée après la réponse sans que le corps annoncé ait été reçu.
+            }
+        }
+        return answer.toString(StandardCharsets.UTF_8);
     }
 
     private static MockMultipartHttpServletRequestBuilder upload(UUID driverId, String type, byte[] content) {
