@@ -205,7 +205,7 @@ Pour la supervision (« un échec répété apparaît »), le cœur tient quatre
 | `fidju.ride.anonymization.failures.consecutive` | jauge | passes en échec d'affilée ; 0 après une passe réussie |
 | `fidju.ride.anonymization.last.success` | jauge | fin de la dernière passe réussie, en secondes depuis l'époque ; `NaN` tant qu'aucune |
 
-Les jauges vivent en mémoire et repartent à zéro au redémarrage. Une `Error` Java (mémoire épuisée, par exemple) n'est pas comptée en échec : l'âge de `last.success` sert de filet. La collecte, l'exposition des points d'accès et le seuil d'alerte restent à `devops`.
+Les jauges vivent en mémoire et repartent à zéro au redémarrage. Une `Error` Java (mémoire épuisée, par exemple) n'est pas comptée en échec : l'âge de `last.success` sert de filet. Collecte (#832) : le cœur envoie ces mesures en OTLP à un collecteur du réseau interne, sans route Actuator de plus ; l'envoi reste désactivé tant que ce collecteur n'est pas posé (`infra/recette/README.md`, « Collecte des mesures »). Le collecteur en recette et le seuil d'alerte restent à `devops`.
 
 ### 5.6 Invariant avec les réponses mémorisées
 

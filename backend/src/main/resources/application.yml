@@ -86,6 +86,21 @@ management:
       probes:
         enabled: true
       show-details: never
+  # Mesures envoyées à la supervision (issue #832, infra/recette/README.md, « Collecte des mesures »). Envoi OTLP :
+  # le cœur pousse vers un collecteur du réseau interne, il n'ouvre ni port ni route Actuator.
+  metrics:
+    enable:
+      # Seules les mesures de FIDJU (préfixe « fidju. », agrégats sans donnée personnelle) sont tenues et envoyées.
+      # Ni jvm, ni http.server.requests, ni http.client.requests : en ajouter passe par une revue.
+      all: false
+      fidju: true
+  otlp:
+    metrics:
+      export:
+        # Désactivé tant qu'aucun collecteur n'est posé. Activation par MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED=true et
+        # MANAGEMENT_OTLP_METRICS_EXPORT_URL (adresse interne, jamais un service tiers).
+        enabled: false
+        step: 1m
 
 fidju:
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants

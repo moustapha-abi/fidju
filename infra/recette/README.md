@@ -504,6 +504,41 @@ Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « S
 
 - **R43** : borner la taille de l'archive après décompression, et non plus seulement avant (somme des tailles lue dans la liste de l'archive avant l'extraction, ou extraction sous `ulimit -f`). Aujourd'hui, 5 Mo compressés peuvent donner quelques gigaoctets sur le disque de PostgreSQL ; c'est sans objet tant que le porteur de la clé a la main sur le serveur.
 
+## Collecte des mesures (issue #832, partie A)
+
+**État : le cœur sait envoyer ses mesures, la recette ne les collecte pas encore.** L'envoi est désactivé par défaut et `compose.yaml` ne l'active pas : aucun collecteur n'est posé.
+
+**Choix : envoi OTLP, pas de port de gestion.** Le cœur pousse ses mesures toutes les minutes vers un collecteur du réseau Docker. Il n'ouvre ni port ni route de plus : `/actuator/health` ne bouge pas, et le `Caddyfile` ne change pas. L'autre voie (`management.server.port` et `prometheus`) déplacerait aussi la santé sur le nouveau port (frontal, contrôle du conteneur, `verifier.sh`) et demanderait d'ouvrir `prometheus` dans la sécurité du cœur, donc de modifier son code.
+
+**Ce qui part** : les seules mesures de préfixe `fidju.` (`management.metrics.enable` dans `application.yml`), dont les quatre de l'anonymisation (`docs/conception/anonymisation-courses.md` §5.5) et les agrégats des codes SMS (`fidju.account.otp.*`). Aucune ne porte de donnée d'une course ou d'une personne. `fidju.ride.anonymization.failures` n'existe qu'après un premier échec.
+
+**Reste à faire pour collecter en recette** (pull request suivante) :
+
+1. Ajouter à `compose.yaml` un service `collecte` (distribution `otel/opentelemetry-collector`, version et empreinte `@sha256` épinglées), sans `ports`, sur un réseau `collecte` marqué `internal: true` que seuls `coeur` et `collecte` rejoignent. Le frontal n'y est pas.
+2. Lui donner cette configuration (les mesures s'écrivent dans son journal, `docker compose logs collecte`, borné comme les autres) :
+
+   ```yaml
+   receivers:
+     otlp:
+       protocols:
+         http:
+           endpoint: 0.0.0.0:4318
+   exporters:
+     debug:
+       verbosity: detailed
+   service:
+     pipelines:
+       metrics:
+         receivers: [otlp]
+         exporters: [debug]
+   ```
+
+3. Ajouter au service `coeur` : `MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"` et `MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://collecte:4318/v1/metrics`.
+
+**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé. Ils attendent la validation du titulaire (#832). Les règles se poseront avec Prometheus : le collecteur remplacera ou doublera l'exportateur `debug` par un exportateur que Prometheus lit sur le réseau `collecte`, où les noms deviennent `fidju_ride_anonymization_*`. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur.
+
+**En développement** : le cœur lancé sur le poste n'envoie rien. Pour l'essayer contre un collecteur local, poser les deux variables de l'étape 3 avec son adresse.
+
 ## Vérifier
 
 ```sh
