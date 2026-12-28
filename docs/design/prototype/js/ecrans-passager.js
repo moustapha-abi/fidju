@@ -298,13 +298,14 @@
         '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div>';
     } else {
       corps = (c.online
-        ? '<button type="button" class="btn btn-p" data-go="wave-attente">' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button>'
-        : '<button type="button" class="btn btn-p" disabled>' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button><p class="msg msg-hl">' + c.t('p.hl.paiement') + '</p>') +
-        '<button type="button" class="btn btn-s" data-go="especes-attente">' + c.t('p.arr.payerEspeces') + '</button>';
+        ? '<button type="button" class="btn btn-p" data-go="wave-ouverture">' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button>'
+        : '<button type="button" class="btn btn-p" disabled>' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button><p class="msg msg-info">' + ic('info', 20) + '<span>' + c.t('p.wv.arrHl') + '</span></p>') +
+        '<button type="button" class="btn btn-s" data-go="especes-attente">' + c.t('p.arr.payerEspeces') + '</button>' +
+        '<button type="button" class="lien centre-bloc" data-go="accueil-a-payer">' + c.t('p.retourAccueil') + '</button>';
     }
     var pa = dest(d).p;
     return carte({ w: 390, h: 844, vue: window.carte.centre(pa[0], pa[1], 1.7, 390, 844, 195, 250), arrivee: { p: pa }, tricycles: [{ x: pa[0] - 16, y: pa[1] + 6 }] }) +
-      ui.barreTel(c, 'carte') + entete(c) + ui.horsLigne(c, 'p.hl.suivi') +
+      ui.barreTel(c, 'carte') + entete(c) + ui.horsLigne(c, 'p.wv.hlBandeau') +
       '<section class="volet volet-arrivee">' +
       '<div class="succes-ligne">' + ic('drapeau', 24) + '<div><h1 class="titre-volet">' + c.t('p.arr.titre') + '</h1><span>' + destNom(c, d) + ' · 10:41</span></div></div>' +
       '<div class="montant-du"><span>' + c.t('p.arr.du') + '</span><b>' + ui.fcfa(ui.du(d)) + '</b>' +
@@ -312,31 +313,14 @@
       corps + '</section>';
   };
 
-  E.p_wave_attente = function (c, d) {
-    return ui.barreTel(c) + '<div class="p-plein centre">' +
-      '<div class="attente-grand">' + ui.spinner(64) + '</div>' +
-      '<h1 class="titre-page">' + c.t('p.wave.titre') + '</h1>' +
-      '<p class="texte">' + c.t('p.wave.texte', { m: ui.fcfa(ui.du(d)) }) + '</p>' +
-      '<div class="msg msg-info">' + ic('horloge', 20) + '<span>' + c.t('p.wave.delai') + '</span></div>' +
-      '<button type="button" class="btn btn-s" data-go="especes-attente">' + c.t('p.wave.annuler') + '</button></div>';
-  };
-
-  E.p_wave_refuse = function (c, d) {
-    return ui.barreTel(c) + '<div class="p-plein centre">' +
-      '<div class="icone-ronde rouge">' + ic('fermer', 30) + '</div>' +
-      '<h1 class="titre-page">' + c.t('p.wref.titre') + '</h1>' +
-      '<p class="texte">' + c.t('p.wref.texte') + '</p>' +
-      '<div class="montant-du compact"><span>' + c.t('p.wref.payez') + '</span><b>' + ui.fcfa(ui.du(d)) + '</b><small>' + c.t('p.wref.especes') + '</small></div>' +
-      '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div>' +
-      '<button type="button" class="btn btn-s" data-go="wave-attente">' + c.t('p.wref.reessayer') + '</button></div>';
-  };
-
   E.p_especes_attente = function (c, d) {
-    return ui.barreTel(c) + '<div class="p-plein centre">' +
+    return ui.barreTel(c) + '<div class="p-plein centre p-wave">' +
+      ui.horsLigne(c, 'p.wv.hlBandeau') +
       '<div class="icone-ronde jaune">' + ic('especes', 30) + '</div>' +
       '<h1 class="titre-page">' + c.t('p.esp.titre', { m: ui.fcfa(ui.du(d)) }) + '</h1>' +
       '<p class="texte">' + c.t('p.esp.texte') + '</p>' +
-      '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div></div>';
+      '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div>' +
+      '<button type="button" class="lien centre-bloc" data-go="accueil-a-payer">' + c.t('p.retourAccueil') + '</button></div>';
   };
 
   /* PAYEE — reçu et notation (L1-PAY-04) : prix annoncé, réduction, montant payé, mode.
@@ -345,7 +329,10 @@
   E.p_recu = function (c, d) {
     var especes = d.modeFinal === 'especes';
     var ref = d.paiement === 'especes' || especes ? '—' : 'TEST-WAVE-000123';
-    var mode = especes ? c.t('p.pay.especes') : modeLib(c, d);
+    /* Déclaration par le QR fixe (channel MERCHANT_QR_DECLARATION) : déclarée, jamais confirmée, et sans référence (ADR 0082) */
+    var declare = d.modeFinal === 'waveqr';
+    if (declare) ref = '—';
+    var mode = especes ? c.t('p.pay.especes') : (declare ? c.t('p.wv.modeDeclare') : modeLib(c, d));
     var du = ui.du(d);
     var paye = especes && d.montantPaye != null ? d.montantPaye : du;
     var lignes = [
@@ -387,18 +374,19 @@
     else if (inc) raison = { ic: 'erreur', t: CAUSES_NOTE[inc] };
     else raison = n ? { ic: 'valide', t: 'p.note.prete' } : { ic: 'info', t: 'p.note.vide' };
     var comm = d.noComm || '';
-    var defile = '<div class="succes-ligne">' + ic('valide', 24) + '<div><h1 class="titre-volet">' + c.t('p.payee.titre') + '</h1><span>' + c.t('p.payee.texte') + '</span></div></div>' +
+    var defile = '<div class="succes-ligne">' + ic('valide', 24) + '<div><h1 class="titre-volet">' + c.t('p.payee.titre') + '</h1><span>' + (d.recuAcces ? c.t(d.dejaPaye ? 'p.wv.dejaPaye' : (d.modeFinal === 'especes' ? 'p.wv.payeeEspeces' : (d.modeFinal === 'waveqr' ? 'p.wv.payeeDeclaree' : 'p.wv.payeeWave')), { m: ui.fcfa(ui.du(d)) }) : c.t('p.payee.texte')) + '</span></div></div>' +
+      (d.recuAcces ? '<button type="button" class="lien-ligne recu-acces" data-go="recu">' + ic('courses', 20) + '<span>' + c.t('p.wv.voirRecu') + '</span>' + ic('suivant', 20) + '</button>' : '') +
       '<h2 class="sous-titre" id="note-t">' + c.t(inc ? 'p.note.titreIncertain' : 'p.note.titre') + '</h2>' +
       ui.etoiles(c, n, 'note', { titre: 'note-t', verrou: verrou }) +
       '<p class="note-valeur' + (n ? ' choisie' : '') + '" id="note-valeur" role="status">' + (n ? ui.noteLib(c, n) : c.t('p.note.aucune')) + '</p>' +
       '<div class="note-comm"><div class="note-lib"><label for="note-comm">' + c.t('p.note.comm') + '</label><span id="note-compte" aria-hidden="true">' + c.t('p.note.compte', { n: comm.length }) + '</span></div>' +
       '<p class="aide note-aide" id="note-aide">' + ic('info', 18) + '<span>' + c.t('p.note.aide') + '</span></p>' +
-      '<label class="champ zone' + (verrou ? ' verrou' : '') + '"><textarea id="note-comm" data-note-comm rows="3" maxlength="1000" aria-describedby="note-aide"' + (verrou ? ' readonly' : '') + '>' + ui.esc(comm) + '</textarea></label>' +
+      '<label class="champ zone' + (verrou ? ' verrou' : '') + '"><textarea id="note-comm" data-note-comm rows="' + (d.recuAcces ? 2 : 3) + '" maxlength="1000" aria-describedby="note-aide"' + (verrou ? ' readonly' : '') + '>' + ui.esc(comm) + '</textarea></label>' +
       '</div>';
     var etat = '<p class="msg msg-info grand' + (!envoi && c.online && !inc && n ? ' pret' : '') + '" id="note-raison" role="status">' + (raison.sp ? '<span class="disque-noir">' + ui.spinner(20, true) + '</span>' : ic(raison.ic, 22)) + '<span>' + c.t(raison.t) + '</span></p>';
     var btn = '<button type="button" class="btn btn-p" data-note-ok data-act="noterEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(inc ? 'p.ann.reessayer' : 'p.note.envoyer') + '</button>' +
       '<button type="button" class="btn btn-s" data-note-quitter data-go="accueil"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('p.retourAccueil') + '</button>';
-    return ui.barreTel(c) + '<div class="p-plein p-annuler p-noter">' +
+    return ui.barreTel(c) + '<div class="p-plein p-annuler p-noter' + (d.recuAcces ? ' avec-recu' : '') + '">' +
       ui.horsLigne(c, 'commun.sansReseau') +
       '<div class="ann-defwrap"><div class="ann-defile" data-defile>' + defile + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
       '<div class="ann-fixe">' + etat + btn + '</div></div>';

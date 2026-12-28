@@ -64,6 +64,20 @@ record PaymentReader(UUID userId, Set<String> authorities) {
         return authorities.contains(PASSENGER_AUTHORITY) && userId.equals(ride.passengerId());
     }
 
+    /**
+     * Vrai si l'appelant peut consulter le reçu d'une course ({@code getRideReceipt}, {@code x-roles:
+     * [PASSENGER, OPERATOR, SUPPORT]}) : l'opérateur et le support pour toute course ; le passager pour la sienne. Plus
+     * étroit que {@link #canSeePaymentsOf} : ni chauffeur, ni gestionnaire de flotte, ni administrateur.
+     *
+     * @param ridePassengerId compte du passager de la course, {@code null} sans compte
+     */
+    boolean canSeeReceiptOf(UUID ridePassengerId) {
+        if (authorities.contains("ROLE_OPERATOR") || authorities.contains(SUPPORT_AUTHORITY)) {
+            return true;
+        }
+        return authorities.contains(PASSENGER_AUTHORITY) && userId.equals(ridePassengerId);
+    }
+
     static final String PASSENGER_ROLE = "PASSENGER";
 
     private static final String ROLE_PREFIX = "ROLE_";

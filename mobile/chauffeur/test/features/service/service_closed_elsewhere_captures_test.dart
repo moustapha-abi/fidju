@@ -48,6 +48,7 @@ void main() {
     WidgetTester tester, {
     required FakeCloseGateway close,
     FakeQueueGateway? queue,
+    FakePlanningGateway? planning,
     double textScale = 1.0,
   }) async {
     // Le véhicule est lu dès le démarrage : « Prendre mon service » n'est pas grisé, quel que soit le chemin
@@ -63,6 +64,7 @@ void main() {
       gateway,
       close: close,
       queue: queue,
+      planning: planning,
       boundaryKey: boundary,
       textScale: textScale,
     );
@@ -87,7 +89,9 @@ void main() {
 
     testWidgets('capture votre service, lecture impossible ($scale)', (tester) async {
       final FakeCloseGateway close = FakeCloseGateway()..summaryError = offline;
-      await closedElsewhere(tester, close: close, textScale: scale);
+      // Écran « Hors réseau » : le planning ne se lit pas non plus.
+      final FakePlanningGateway planning = FakePlanningGateway()..loadError = offline;
+      await closedElsewhere(tester, close: close, planning: planning, textScale: scale);
       expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
       await shoot(tester, '02-votre-service-lecture-impossible$suffix');
     }, skip: !capture);

@@ -80,7 +80,16 @@
  * {@link sn.fidju.ride.RidePaymentUpdates#applyPendingPayment}. L'encaissement en espèces annule désormais ce paiement
  * en attente, comme la déclaration par le QR fixe. Fermé tant qu'aucun fournisseur n'est configuré.
  *
- * <p>Pas encore : notification serveur de Wave (confirmation, échec, confirmation tardive), remboursements, reçus.
+ * <p>Pas encore : notification serveur de Wave (confirmation, échec, confirmation tardive), remboursements, envoi du reçu
+ * par SMS.
+ *
+ * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
+ * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}
+ * (migration V61) : à la réception de {@link sn.fidju.ride.RideStatusChanged} vers {@code PAYEE}
+ * ({@code PaymentReceiptCreation}), ou à la première lecture si l'événement n'est pas encore traité. Le règlement et les
+ * montants y sont figés ; les heures et les libellés de la course sont lus par
+ * {@link sn.fidju.ride.RideQueries#findReceiptRide}, sans copie. Le passager lit le reçu de ses courses, l'opérateur et
+ * le support tous les reçus. L'API {@code ReceiptQueries} viendra avec l'envoi par SMS (partie 2).
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou

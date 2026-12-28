@@ -18,6 +18,7 @@ import {
   MOTIF_NUMERO,
   NUMEROS_CHAUFFEURS_FICTIFS,
   NUMEROS_CONNEXION_FICTIFS,
+  NUMERO_HORS_LISTE_FICTIF,
   NUMEROS_FICTIFS,
   numerosDeConnexion,
   PREFIXE_NUMEROS_CONNEXION,
@@ -83,6 +84,13 @@ test.describe('numéros de la connexion du passager', () => {
     expect(workflow).toContain('for chiffre in 1 2 3 4 5 6 7 8; do numeros="${numeros}+22100000000${chiffre},"');
     expect(NUMEROS_CHAUFFEURS_FICTIFS.map((numero) => numero.slice(0, -1))).toEqual(Array(3).fill('+22100000010'));
     expect(workflow).toContain('for chiffre in 1 2 3; do numeros="${numeros}+22100000010${chiffre},"');
+  });
+
+  test('le numéro hors liste fictif a le format du contrat et ne figure dans aucune liste donnée au cœur', () => {
+    expect(NUMERO_HORS_LISTE_FICTIF).toMatch(MOTIF_NUMERO);
+    expect([...NUMEROS_FICTIFS, ...NUMEROS_CHAUFFEURS_FICTIFS, ...NUMEROS_CONNEXION_FICTIFS]).not.toContain(
+      NUMERO_HORS_LISTE_FICTIF,
+    );
   });
 
   test('le workflow donne au cœur les identifiants factices que le bouchon exige et le port du bouchon', () => {
@@ -201,9 +209,19 @@ test.describe('bouchon de LAfricaMobile', () => {
       expect(resume).toContain('+221*******07');
       expect(resume).not.toContain(NUMERO);
       expect(resume).not.toContain('123456');
-      // Un SMS qui n'est pas un code est accepté sans être gardé.
+      // Un SMS qui n'est pas un code est accepté et gardé à part : il ne compte pas comme un code.
+      expect(faux.messagesRecus(NUMERO)).toEqual([]);
       expect((await poster(faux, corps('Votre course arrive'))).status).toBe(200);
       expect(faux.codesRecus(NUMERO)).toHaveLength(2);
+      expect(faux.messagesRecus(NUMERO)).toEqual(['Votre course arrive']);
+      expect(await faux.attendreMessages(NUMERO, 1, 500)).toEqual(['Votre course arrive']);
+      expect(faux.messagesRecus(`${PREFIXE_NUMEROS_CONNEXION}08`)).toEqual([]);
+      const manque = await faux.attendreMessages(NUMERO, 2, 300).then(
+        () => '',
+        (e: unknown) => (e as Error).message,
+      );
+      expect(manque).toContain('1 SMS reçu(s) au lieu de 2');
+      expect(manque).not.toContain(NUMERO);
     } finally {
       await faux.arreter();
     }

@@ -16,6 +16,8 @@ enum PaymentErrorCode {
     PAYMENT_IN_PROGRESS(409, "Paiement en attente"),
     /** 409 : statut de course qui n'autorise pas ce paiement. */
     PAYMENT_NOT_ALLOWED_IN_STATUS(409, "Paiement non autorisé dans ce statut"),
+    /** 409 : course pas encore payée, reçu indisponible ({@code getRideReceipt}, L1-PAY-04). */
+    RIDE_NOT_PAID(409, "Course non payée"),
     /** 409 : remise de caisse du service déjà validée (ADR 0012) : encaissement refusé, course laissée non payée. */
     CASH_HANDOVER_ALREADY_VALIDATED(409, "Remise déjà validée"),
     /**
