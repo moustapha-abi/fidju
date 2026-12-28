@@ -16,13 +16,13 @@
 
   A.boRechercher = function (v, d) {
     var s = (document.getElementById('sup-rech').value || '').replace(/[\s\u00a0]/g, '');
-    d.supLancee = false;
+    d.supAvis = false; /* le bandeau de résultat s'efface ; la demande lancée (supRef) reste au suivi */
     d.boRecherche = !/^7\d{8}$/.test(s) ? 'invalide' : (s === '770000012' ? 'trouve' : 'aucun');
   };
-  A.boOuvrir = function (v, d) { d.boVolet = true; d.boRef = ''; d.boCoche = false; d.boEtat = null; };
+  A.boOuvrir = function (v, d) { d.boVolet = true; d.boRef = ''; d.boCoche = false; d.boEtat = null; d.supEnvoyee = null; };
   A.boFermer = function (v, d) { d.boVolet = false; d.boEtat = null; };
-  A.boCocher = function (v, d) { d.boCoche = !d.boCoche; };
-  A.boLancer = function (v, d) { d.boEtat = 'envoi'; return 'sb-envoi'; };
+  A.boCocher = function (v, d) { if (d.boEtat !== 'envoi') d.boCoche = !d.boCoche; };
+  A.boLancer = function (v, d) { d.boEtat = 'envoi'; d.supEnvoyee = d.boRef; return 'sb-envoi'; };
   A.boRelire = function (v, d) { d.boListe = null; };
 
   /* Saisie de la référence : le bouton et la consigne suivent sans refaire le rendu (le champ garde le focus) */
@@ -30,6 +30,7 @@
     var el = ev.target;
     if (!el || !el.hasAttribute || !el.hasAttribute('data-sup-ref')) return;
     var d = window.FIDJU.etat.d;
+    if (d.boEtat === 'envoi') return; /* référence verrouillée pendant l'envoi */
     d.boRef = el.value.trim();
     var btn = document.querySelector('[data-sup-ok]');
     if (btn) { var pret = !!d.boRef && !!d.boCoche; btn.disabled = !pret; btn.setAttribute('aria-disabled', String(!pret)); }
@@ -71,7 +72,7 @@
     }
   });
 
-  var NEUF = { boRecherche: null, boVolet: false, boEtat: null, boRef: '', boCoche: false, boRole: null, boListe: null, supLancee: false, boRecue: false };
+  var NEUF = { boRecherche: null, boVolet: false, boEtat: null, boRef: '', boCoche: false, boRole: null, boListe: null, supAvis: false, boRecue: false };
   function avec(o) { var r = {}, k; for (k in NEUF) r[k] = NEUF[k]; for (k in o) r[k] = o[k]; return r; }
   var SAISIE = { boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true };
   /* Étapes qui suivent le volet : la référence saisie est gardée ; ouvertes directement, elles montrent celle de démonstration */
@@ -82,13 +83,21 @@
       d.boRef = ref;
     };
   }
+  /* Acceptation : la ligne de suivi garde la référence envoyée. supRef et supEnvoyee sont hors de NEUF : ni une recherche
+     ni un changement d'étape ne retirent une demande lancée ; « Recommencer » (init) les remet à zéro */
+  function accepter(d) {
+    var envoyee = d.supEnvoyee;
+    suite({ supAvis: true })(d);
+    d.supRef = envoyee || d.supRef || d.boRef;
+    d.supEnvoyee = null;
+  }
   function auVolet(boEtat) { return suite({ boRecherche: 'trouve', boVolet: true, boCoche: true, boEtat: boEtat }); }
 
   window.PARCOURS.push({
     id: 'p11', num: 11, titre: 'Demande de suppression reçue par courriel', acteur: 'Support client ou administrateur', appareils: ['bo'],
     resume: 'Le support cherche le compte par son numéro, lance la suppression avec le canal « courriel » et la référence, puis suit son état. Le courriel n’est jamais copié.',
     erreurs: ['Numéro incomplet ou sans compte', 'Course en cours', 'Course dans « Courses non payées »', 'Erreur et réponse non reçue', 'Autre rôle : refus'],
-    init: function () { return avec({}); },
+    init: function () { return avec({ supRef: null, supEnvoyee: null }); },
     chemin: ['sb-liste', 'sb-trouve', 'sb-volet', 'sb-envoi', 'sb-lancee'],
     etapes: {
       'sb-liste': e('bo', 'bo_sup', 'Demandes de suppression', 'Sous « Support ». Touchez « Rechercher » après avoir saisi 77 000 00 12.',
@@ -109,7 +118,7 @@
           { label: 'Réponse non reçue', go: 'sb-incertain', erreur: true }
         ] }),
       'sb-envoi': e('bo', 'bo_sup', 'Lancement en cours', '', { set: auVolet('envoi'), evt: { label: 'Le serveur accepte', go: 'sb-lancee' } }),
-      'sb-lancee': e('bo', 'bo_sup', 'Suppression lancée', 'La ligne passe à « Compte désactivé » et le numéro est masqué. Les effets sont ceux d’une suppression depuis l’app.', { set: suite({ supLancee: true }) }),
+      'sb-lancee': e('bo', 'bo_sup', 'Suppression lancée', 'La ligne passe à « Compte désactivé » et le numéro est masqué. Les effets sont ceux d’une suppression depuis l’app.', { set: accepter }),
       'sb-invalide': e('bo', 'bo_sup', 'Numéro incomplet', '', { set: avec({ boRecherche: 'invalide' }) }),
       'sb-aucun': e('bo', 'bo_sup', 'Aucun compte', 'La réponse au demandeur ne doit pas dépendre de l’existence du compte (question ouverte 6).', { set: avec({ boRecherche: 'aucun' }) }),
       'sb-recue': e('bo', 'bo_sup', 'Demande reçue', 'État « Reçue » : le numéro complet reste affiché tant que la demande n’est pas traitée.', { set: avec({ boRecue: true }) }),

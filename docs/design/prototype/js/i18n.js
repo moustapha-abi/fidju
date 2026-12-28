@@ -1125,6 +1125,7 @@ window.I18N = {
     'bo.sup.trouve': 'Compte passager trouvé',
     'bo.sup.creeLe': 'Créé le {date}',
     'bo.sup.ouvrir': 'Supprimer ce compte',
+    'bo.sup.dejaLancee': 'Suppression déjà lancée\u00a0: voir la liste.',
     'bo.sup.volet.titre': 'Supprimer ce compte passager',
     'bo.sup.volet.effet': 'Le compte est désactivé tout de suite, puis les données sont effacées sous {delai}. C’est définitif.',
     'bo.sup.canal': 'Canal',

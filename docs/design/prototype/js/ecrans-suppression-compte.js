@@ -94,7 +94,7 @@
       { le: '19/10/2026 · 11:05', canal: 'courriel', ref: 'DEMO-SUP-0002', num: masque('08'), etat: 'desactive', des: '19/10/2026 · 11:05', eff: null },
       { le: '02/10/2026 · 14:30', canal: 'courriel', ref: 'DEMO-SUP-0001', num: null, etat: 'efface', des: '02/10/2026 · 14:30', eff: '09/10/2026 · 02:00' }
     ];
-    if (d.supLancee) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: d.boRef || 'DEMO-SUP-0004', num: masque('12'), etat: 'desactive', des: '23/10/2026 · 10:24', eff: null, neuf: true });
+    if (d.supRef && !d.boRecue) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: d.supRef, num: masque('12'), etat: 'desactive', des: '23/10/2026 · 10:24', eff: null, neuf: true });
     else if (d.boRecue) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: 'DEMO-SUP-0004', num: NUMERO, etat: 'recue', des: null, eff: null, neuf: true });
     return l;
   }
@@ -122,7 +122,8 @@
     if (r === 'invalide') res = '<p class="msg msg-err" role="alert">' + ic('erreur', 20) + '<span>' + c.t('bo.sup.numeroInvalide') + '</span></p>';
     if (r === 'aucun') res = '<p class="msg msg-info" role="status">' + ic('info', 20) + '<span>' + c.t('bo.sup.aucun') + '</span></p>';
     if (r === 'trouve') res = '<div class="sup-trouve" role="status">' + ic('compte', 24) + '<div><b>' + c.t('bo.sup.trouve') + '</b><span>' + NUMERO + ' · ' + c.t('bo.sup.creeLe', { date: '03/10/2026' }) + '</span></div>' +
-      '<button type="button" class="btn btn-s bo-btn" data-act="boOuvrir">' + ic('corbeille', 20) + c.t('bo.sup.ouvrir') + '</button></div>';
+      (d.supRef ? '<span>' + c.t('bo.sup.dejaLancee') + '</span></div>'
+        : '<button type="button" class="btn btn-s bo-btn" data-act="boOuvrir">' + ic('corbeille', 20) + c.t('bo.sup.ouvrir') + '</button></div>');
     var valeur = r === 'invalide' ? '77 000' : (r === 'aucun' ? '77 000 00 99' : '77 000 00 12');
     return '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.sup.nouvelle') + '</h2></div>' +
       '<p class="sup-aide">' + c.t('bo.sup.consigne', { procedure: aFixer(c, 'bo.sup.aFixerProcedure'), delai: delai(c) }) + '</p>' +
@@ -144,9 +145,9 @@
     return '<div class="tiroir-tete"><div><h2>' + c.t('bo.sup.volet.titre') + '</h2><small>' + NUMERO + '</small></div></div>' +
       '<div class="tiroir-corps"><p class="msg msg-info">' + ic('alerte', 20) + '<span>' + c.t('bo.sup.volet.effet', { delai: delai(c) }) + '</span></p>' +
       '<dl class="bo-dl"><div><dt>' + c.t('bo.sup.canal') + '</dt><dd>' + c.t('bo.sup.canal.courriel') + '</dd></div></dl>' +
-      '<label class="lbl" for="sup-ref">' + c.t('bo.sup.reference') + '</label><label class="champ champ-bo"><input id="sup-ref" data-sup-ref maxlength="60" value="' + ui.esc(d.boRef || '') + '"></label>' +
+      '<label class="lbl" for="sup-ref">' + c.t('bo.sup.reference') + '</label><label class="champ champ-bo' + (envoi ? ' bloque' : '') + '"><input id="sup-ref" data-sup-ref maxlength="60" value="' + ui.esc(d.boRef || '') + '"' + (envoi ? ' readonly aria-readonly="true"' : '') + '></label>' +
       '<p class="sup-aide">' + c.t('bo.sup.referenceAide') + '</p>' +
-      '<button type="button" class="sup-case" role="checkbox" aria-checked="' + !!d.boCoche + '" data-act="boCocher"><span class="boite" aria-hidden="true">' + (d.boCoche ? ic('valide', 18) : '') + '</span><span>' + c.t('bo.sup.titulaire') + '</span></button>' +
+      '<button type="button" class="sup-case" role="checkbox" aria-checked="' + !!d.boCoche + '" data-act="boCocher"' + (envoi ? ' disabled aria-disabled="true"' : '') + '><span class="boite" aria-hidden="true">' + (d.boCoche ? ic('valide', 18) : '') + '</span><span>' + c.t('bo.sup.titulaire') + '</span></button>' +
       msg + '</div>' +
       '<div class="tiroir-pied sup-pied"><button type="button" class="btn btn-s bo-btn" data-act="boFermer"' + (envoi ? ' disabled' : '') + '>' + c.t('bo.sup.annuler') + '</button>' +
       '<button type="button" class="btn btn-n bo-btn" data-sup-ok data-act="boLancer"' + (pret ? '' : ' disabled aria-disabled="true"') + '>' + ic('corbeille', 20) + c.t('bo.sup.confirmer') + '</button></div>';
@@ -158,7 +159,7 @@
     if (refus) role = ['OD', 'Opérateur démo', 'Opérateur d\'exploitation'];
     var contenu = refus
       ? '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.fs.accesTitre') + '</h2></div><p class="msg msg-info">' + ic('cadenas', 20) + '<span>' + c.t('bo.sup.refus') + '</span></p></section>'
-      : (d.supLancee ? '<p class="bo-notice ok" role="status">' + c.t('bo.sup.lancee', { delai: delai(c) }) + '</p>' : '') + recherche(c, d) + tableau(c, d);
+      : (d.supAvis ? '<p class="bo-notice ok" role="status">' + c.t('bo.sup.lancee', { delai: delai(c) }) + '</p>' : '') + recherche(c, d) + tableau(c, d);
     return window.BO_CADRE(c, { titre: c.t('bo.sup.page'), sousTitre: c.t('bo.sup.sousTitre'), actif: 'support', enDirect: false, boutonCreer: false,
       role: role[2], nom: role[1], initiales: role[0], contenu: '<div class="sup-bo">' + contenu + '</div>', tiroir: d.boVolet && !refus ? volet(c, d) : null });
   };
