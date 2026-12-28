@@ -6,7 +6,7 @@ Maquettes (prototype, parcours 13, proposition 74 du README de design), 1280 × 
 | --- | --- |
 | `01` à `05` | Liste, liste vide, chargement, échec, recherche sans résultat |
 | `06` | Autre rôle : accès refusé |
-| `07` à `15` | Création : vide, remplie, saisies refusées, code existant, réduction couvrant le prix, envoi, erreur, réponse non reçue, code créé |
+| `07` à `15` | Création : vide, remplie, saisies refusées, code existant, réduction égale au prix refusée (`11`), code de moins de 6 caractères refusé (`09`), envoi, erreur, réponse non reçue, code créé |
 | `16` à `19` | Détail : usages, sans usage, usages en échec, journal des modifications |
 | `20` à `24` | Modification : code utilisé, code neuf, refus 409, erreur, réponse non reçue |
 | `25`, `26` | Désactivation et code désactivé |

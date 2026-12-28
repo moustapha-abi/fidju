@@ -49,12 +49,11 @@
     { label: 'Code : non vérifié (pas de réponse)', go: 'promo-erreur', erreur: true },
     { label: 'Code : sans réseau', go: 'promo-hl', net: false, erreur: true },
     { label: 'Code : refusé au moment de commander', go: 'promo-refus-commande', erreur: true },
-    { label: 'Code : motifs détaillés (choix B)', go: 'promo-inconnu', erreur: true },
-    { label: 'Code : course gratuite (non tranché)', go: 'promo-gratuit' }
+    { label: 'Code : motifs détaillés (choix B)', go: 'promo-inconnu', erreur: true }
   ]);
 
   var p1e = p1.etapes;
-  p1e['promo-visiteur'] = e('Visiteur sans compte : code refusé', 'Choix A (recommandé) : le champ est proposé avant la connexion. « Appliquer » n\'envoie rien au cœur (le contrat refuse un code sans compte) : l\'app invite à se connecter. La commande reste possible.', { visiteur: true, promoAvis: 'visiteur' },
+  p1e['promo-visiteur'] = e('Visiteur sans compte : code refusé', 'Choix 1 A retenu : le champ est proposé avant la connexion. « Appliquer » n\'envoie rien au cœur (le contrat refuse un code sans compte) : l\'app invite à se connecter. La commande reste possible.', { visiteur: true, promoAvis: 'visiteur' },
     { evt: { label: 'Le passager touche « Se connecter » et saisit son code SMS (L1-ACC-01)', go: 'promo-apres-connexion' },
       variantes: [{ label: 'Avant d\'appliquer', go: 'promo-visiteur-saisie' }, { label: 'Choix B : invitation sans champ', go: 'promo-visiteur-b' }, { label: 'Choix C : aucune ligne avant la connexion', go: 'promo-visiteur-c' }] });
   p1e['promo-visiteur-saisie'] = e('Visiteur sans compte : saisie', 'Même champ que pour un passager connecté.', { visiteur: true });
@@ -65,7 +64,7 @@
   p1e['promo-verif'] = e('Vérification du code', 'L\'app attend la réponse du cœur ; « Commander » est inactif pendant ce temps.', { promoVerif: true },
     { evt: { label: 'Le cœur accepte le code', go: 'promo-ok' } });
   p1e['promo-ok'] = e('Code valide', 'Réduction et montant dû affichés avant la commande (critère de la story). Le prix annoncé reste 500 FCFA.', { promo: 'BIENVENUE', promoSaisie: false });
-  p1e['promo-invalide'] = e('Code non valable (inconnu, expiré ou hors période)', 'Choix A (recommandé) : le contrat renvoie un seul code d\'erreur (PROMO_CODE_INVALID) pour ces trois cas.', { promoValeur: 'FIDJU2025', promoAvis: 'invalide' });
+  p1e['promo-invalide'] = e('Code non valable (inconnu, expiré ou hors période)', 'Choix 2 A retenu : le contrat renvoie un seul code d\'erreur (PROMO_CODE_INVALID) pour ces trois cas.', { promoValeur: 'FIDJU2025', promoAvis: 'invalide' });
   p1e['promo-inconnu'] = e('Choix B : code inconnu', 'Demande une évolution du contrat : trois motifs distincts au lieu d\'un.', { promoValeur: 'DEMO-ABSENT', promoAvis: 'inconnu' },
     { variantes: [{ label: 'Expiré', go: 'promo-expire', erreur: true }, { label: 'Pas encore valable', go: 'promo-pas-encore', erreur: true }, { label: 'Retour au choix A', go: 'promo-invalide' }] });
   p1e['promo-expire'] = e('Choix B : code expiré', 'Demande une évolution du contrat.', { promoValeur: 'DEMO-RENTREE', promoAvis: 'expire' });
@@ -76,8 +75,6 @@
   p1e['promo-hl'] = e('Code sans réseau', 'Code non vérifié, aucune réduction. La commande attend le réseau (L1-RID-01). Couper le réseau si l\'écran s\'ouvre par son adresse.', { promoErreur: 'p.prix.promoHl' },
     { hl: 'Sans réseau : le code ne peut pas être vérifié et la commande est impossible.' });
   p1e['promo-refus-commande'] = e('Code refusé au moment de commander', 'Dernier usage pris entre l\'affichage du prix et « Commander » : aucune course n\'est créée ; le passager voit le nouveau montant et décide.', { promoSaisie: false, promoRefusCmd: true });
-  p1e['promo-gratuit'] = { app: 'tel', ecran: 'p_promo_gratuit', ref: 2, titre: 'Course gratuite (non tranché)', heure: '10:24', set: etat({ promo: null, promoSaisie: false }),
-    note: 'Choix ouvert : une réduction égale au prix est-elle permise ? Le contrat la permet (course payée sans paiement) ; la story ne l\'a pas tranché.' };
 
   /* ---------- Back-office : parcours 13 ---------- */
 
@@ -124,7 +121,7 @@
       'prl-liste': b('bo_promo_liste', 'Liste des codes', 'Actif ou non, période, usages consommés sur le total. Un usage libéré par une annulation ne compte pas.', vueListe,
         { variantes: [{ label: 'Liste vide', go: 'prl-vide' }, { label: 'Chargement', go: 'prl-chargement' }, { label: 'Erreur du serveur', go: 'prl-erreur', erreur: true }, { label: 'Recherche sans résultat', go: 'prl-aucun' }, { label: 'Rôle opérateur : refus', go: 'prl-refus', erreur: true }] }),
       'prl-creation': b('bo_promo_creation', 'Créer un code', 'Touchez « Créer le code » : les champs sont contrôlés. Aucune valeur n\'est proposée par défaut dans l\'application ; ici la saisie d\'exemple est prête.', function (d) { if (!d.prf) { d.prf = copie(SAISIE); d.prErr = null; d.prRefus = null; d.prEnvoi = false; } },
-        { variantes: [{ label: 'Volet vide', go: 'prl-creation-vide' }, { label: 'Saisies refusées', go: 'prl-invalide', erreur: true }, { label: 'Code déjà utilisé', go: 'prl-existe', erreur: true }, { label: 'Pourcentage à 100', go: 'prl-pourcent' }] }),
+        { variantes: [{ label: 'Volet vide', go: 'prl-creation-vide' }, { label: 'Saisies refusées', go: 'prl-invalide', erreur: true }, { label: 'Code déjà utilisé', go: 'prl-existe', erreur: true }, { label: 'Réduction égale au prix : refusée', go: 'prl-pourcent', erreur: true }] }),
       'prl-envoi': b('bo_promo_creation', 'Envoi en cours', 'La demande porte une clé d\'idempotence : un renvoi ne crée pas un second code.', function (d) { if (!d.prf) d.prf = copie(SAISIE); d.prEnvoi = true; d.prRefus = null; },
         { evt: { label: 'Le serveur accepte', go: 'prl-cree' }, variantes: [{ label: 'Erreur du serveur', go: 'prl-serveur', erreur: true }, { label: 'Réponse non reçue', go: 'prl-incertain', erreur: true }, { label: 'Code déjà utilisé', go: 'prl-existe', erreur: true }] }),
       'prl-cree': b('bo_promo_detail', 'Code créé', 'La page du code s\'ouvre, sans usage.', function (d) { var code = d.prf ? d.prf.code.toUpperCase() : SAISIE.code; var p = d.prf || SAISIE; var maj = d.prMaj || {}; maj[code] = { lib: p.lib || null, type: p.type, val: +p.val, debut: p.debut, fin: p.fin || null, total: p.total ? +p.total : null, parp: p.parp ? +p.parp : null, actif: p.actif !== false }; d.prCode = code; d.prMaj = maj; d.prNotice = 'cree'; d.prOnglet = 'usages'; d.prEnvoi = false; d.prf = null; d.prErr = null; d.prRefus = null; }),
@@ -143,9 +140,9 @@
       'prl-aucun': b('bo_promo_liste', 'Recherche sans résultat', 'La recherche porte sur le code exact (contrat).', bo({ prRech: 'DEMO-ABSENT' })),
       'prl-refus': b('bo_promo_refus', 'Accès refusé', 'Tout autre rôle que l\'administrateur : l\'entrée n\'est pas au menu, et l\'adresse directe reçoit un refus (ADR 0063, décision 6).', bo({})),
       'prl-creation-vide': b('bo_promo_creation', 'Volet vide', '', bo({ prf: { code: '', lib: '', type: 'montant', val: '', debut: '', fin: '', total: '', parp: '', actif: true } })),
-      'prl-invalide': b('bo_promo_creation', 'Saisies refusées', 'Contrôles de forme tirés du contrat ; le serveur fait foi.', bo({ prf: { code: 'DEMO FÊTE', lib: '', type: 'pourcent', val: '120', debut: '01/11/2026 00:00', fin: '31/10/2026 00:00', total: '0', parp: '', actif: true }, prErr: { code: 'bo.pr.err.codeForme', val: 'bo.pr.err.pourcent', fin: 'bo.pr.err.ordre', total: 'bo.pr.err.entier' } })),
+      'prl-invalide': b('bo_promo_creation', 'Saisies refusées', 'Contrôles de forme tirés du contrat ; le serveur fait foi.', bo({ prf: { code: 'FÊTE', lib: '', type: 'pourcent', val: '120', debut: '01/11/2026 00:00', fin: '31/10/2026 00:00', total: '0', parp: '', actif: true }, prErr: { code: 'bo.pr.err.codeForme', val: 'bo.pr.err.pourcentPrix', fin: 'bo.pr.err.ordre', total: 'bo.pr.err.entier' } })),
       'prl-existe': b('bo_promo_creation', 'Code déjà utilisé', '409 PROMO_CODE_ALREADY_EXISTS : la saisie est gardée.', bo({ prf: { code: 'BIENVENUE', lib: '', type: 'montant', val: '100', debut: '01/11/2026 00:00', fin: '', total: '50', parp: '1', actif: true }, prRefus: 'existe' })),
-      'prl-pourcent': b('bo_promo_creation', 'Réduction qui couvre le prix', 'Course gratuite : non tranché.', bo({ prf: { code: 'DEMO-GRATUIT', lib: '', type: 'pourcent', val: '100', debut: '01/11/2026 00:00', fin: '', total: '10', parp: '1', actif: true } })),
+      'prl-pourcent': b('bo_promo_creation', 'Réduction égale au prix : refusée', 'La réduction doit rester sous le prix : une course n’est jamais gratuite.', bo({ prf: { code: 'DEMO-CENT', lib: '', type: 'pourcent', val: '100', debut: '01/11/2026 00:00', fin: '', total: '10', parp: '1', actif: true }, prErr: { val: 'bo.pr.err.pourcentPrix' } })),
       'prl-serveur': b('bo_promo_creation', 'Erreur du serveur', '', bo({ prf: SAISIE, prRefus: 'serveur' })),
       'prl-incertain': b('bo_promo_creation', 'Réponse non reçue', 'Renvoi avec la même clé d\'idempotence.', bo({ prf: SAISIE, prRefus: 'incertain' })),
       'prl-sans-usage': b('bo_promo_detail', 'Code sans usage', '', bo({ prCode: 'DEMO-MARCHE' })),
@@ -184,9 +181,12 @@
     var p = d.prf, err = {}, cle = window.PR_CLE;
     if (creation) {
       if (!p.code.trim()) err.code = 'bo.pr.err.codeVide';
-      else if (!/^[A-Za-z0-9-]{1,30}$/.test(p.code.trim())) err.code = 'bo.pr.err.codeForme';
+      else if (!/^[A-Za-z0-9-]{6,30}$/.test(p.code.trim())) err.code = 'bo.pr.err.codeForme';
     }
-    if (!/^\d+$/.test(p.val) || +p.val < 1 || (p.type === 'pourcent' && +p.val > 100)) err.val = p.type === 'pourcent' ? 'bo.pr.err.pourcent' : 'bo.pr.err.montant';
+    /* Course gratuite non autorisée (28 décembre 2026) : la réduction reste sous le prix de 500 FCFA (ADR 0007) */
+    if (!/^\d+$/.test(p.val) || +p.val < 1) err.val = p.type === 'pourcent' ? 'bo.pr.err.pourcent' : 'bo.pr.err.montant';
+    else if (p.type === 'pourcent' && +p.val >= 100) err.val = 'bo.pr.err.pourcentPrix';
+    else if (p.type !== 'pourcent' && +p.val >= 500) err.val = 'bo.pr.err.montantPrix';
     if (!cle(p.debut)) err.debut = 'bo.pr.err.date';
     if (p.fin && !cle(p.fin)) err.fin = 'bo.pr.err.date';
     else if (p.fin && cle(p.debut) && cle(p.fin) <= cle(p.debut)) err.fin = 'bo.pr.err.ordre';

@@ -33,14 +33,13 @@ const APP = [
   { f: '14-choix-c-visiteur-sans-ligne', hash: 'p1/promo-visiteur-c' },
   { f: '15-choix-b-motif-inconnu', hash: 'p1/promo-inconnu' },
   { f: '16-choix-b-motif-expire', hash: 'p1/promo-expire' },
-  { f: '17-choix-b-motif-pas-encore', hash: 'p1/promo-pas-encore' },
-  { f: '18-course-gratuite-non-tranche', hash: 'p1/promo-gratuit' }
+  { f: '17-choix-b-motif-pas-encore', hash: 'p1/promo-pas-encore' }
 ];
 const BO = [
   ['01-liste', 'prl-liste'], ['02-liste-vide', 'prl-vide'], ['03-chargement', 'prl-chargement'], ['04-liste-en-echec', 'prl-erreur'],
   ['05-recherche-sans-resultat', 'prl-aucun'], ['06-role-operateur-refus', 'prl-refus'], ['07-creation-vide', 'prl-creation-vide'],
   ['08-creation-remplie', 'prl-creation'], ['09-saisies-refusees', 'prl-invalide'], ['10-code-deja-existant', 'prl-existe'],
-  ['11-reduction-couvre-le-prix', 'prl-pourcent'], ['12-envoi-en-cours', 'prl-envoi'], ['13-erreur-serveur', 'prl-serveur'],
+  ['11-reduction-egale-au-prix-refusee', 'prl-pourcent'], ['12-envoi-en-cours', 'prl-envoi'], ['13-erreur-serveur', 'prl-serveur'],
   ['14-reponse-non-recue', 'prl-incertain'], ['15-code-cree', 'prl-cree'], ['16-detail-usages', 'prl-detail'],
   ['17-detail-sans-usage', 'prl-sans-usage'], ['18-usages-en-echec', 'prl-usages-erreur'], ['19-journal', 'prl-journal'],
   ['20-modification-code-utilise', 'prl-modif'], ['21-modification-code-neuf', 'prl-modif-neuf'], ['22-reduction-non-modifiable', 'prl-non-modifiable'],
@@ -196,6 +195,10 @@ function controle(selecteur) {
     await page.goto(PROTOTYPE + '#p13/prl-liste'); await page.reload();
     await pas('[data-act="prNouveau"]', 'p13/prl-creation');
     await page.fill('#pr-code', 'demo-noel'); await page.fill('#pr-val', '100'); await page.fill('#pr-debut', '01/11/2026 00:00');
+    // Code de moins de 6 caractères et réduction égale au prix : refusés, rien n'est envoyé
+    await page.fill('#pr-code', 'noel'); await page.fill('#pr-val', '500'); await pas('[data-act="prCreer"]');
+    await page.waitForSelector('#pr-code-err:has-text("de 6 à 30")'); await page.waitForSelector('#pr-val-err:has-text("499")');
+    await page.fill('#pr-code', 'demo-noel'); await page.fill('#pr-val', '100');
     await pas('[data-act="prCreer"]', 'p13/prl-envoi'); await pas('[data-evt]', 'p13/prl-cree');
     await pas('[data-act="prModifier"]', 'p13/prl-modif'); await page.fill('#pr-total', '20'); await pas('[data-act="prEnregistrer"]', 'p13/prl-modifie');
     await pas('[data-act="prBasculer"]', 'p13/prl-desactiver'); await pas('[data-act="prDesactiver"]', 'p13/prl-desactive');

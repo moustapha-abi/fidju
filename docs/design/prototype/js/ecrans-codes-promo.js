@@ -76,22 +76,6 @@
     return null;
   };
 
-  /* Choix ouvert : réduction égale au prix, si elle est autorisée. Rien à payer, aucun mode de paiement à choisir */
-  E.p_promo_gratuit = function (c, d) {
-    T = c.t;
-    var W = window.carte.W, tr = window.carte.trajets.moiMarche;
-    return carte({ w: 390, h: 844, vue: window.carte.centre(470, 440, 1.1, 390, 844, 195, 172), trajets: [{ p: tr }], moi: {}, arrivee: { p: W.marche } }) +
-      ui.barreTel(c, 'carte') +
-      '<div class="p-entete"><button type="button" class="pastille" data-go="accueil">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button></div>' +
-      '<section class="volet volet-prix"><div class="volet-defile">' +
-      '<div class="offre"><span class="offre-ic">' + ic('tricycle', 30) + '</span><div><b>' + c.t('p.prix.offre') + '</b><span>' + c.t('p.prix.places') + '</span><small>' + c.t('p.prix.fixe') + '</small></div>' +
-      '<div class="offre-prix"><s>' + ui.fcfa(500) + '</s><b>' + ui.fcfa(0) + '</b><small>' + c.t('p.prix.du') + '</small></div></div>' +
-      '<div class="promo-ok" role="status">' + ic('tarif', 20) + '<span>' + c.t('p.prix.promoOk', { code: 'DEMO-GRATUIT' }) + '</span><b>−' + ui.fcfa(500) + '</b></div>' +
-      '<p class="msg msg-info">' + ic('info', 20) + '<span>' + c.t('p.pr.rienAPayer') + '</span></p>' +
-      '<p>' + aFixer('p.pr.aTrancherGratuit') + '</p>' +
-      '</div><div class="volet-pied"><button type="button" class="btn btn-p" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('p.prix.commander') + '</button></div></section>';
-  };
-
   /* ---------- Back-office ---------- */
 
   var NAV = [['flotte', 'bo.fs.nav.flotte'], ['chauffeurs', 'bo.fs.nav.chauffeurs'], ['caisse', 'bo.fs.nav.caisse'], ['vehicules', 'bo.fs.nav.vehicules'], ['tarifs', 'bo.fs.nav.tarifs'], ['promos', 'bo.pr.nav'], ['attribution', 'bo.fs.nav.attribution'], ['paiement', 'bo.fs.nav.paiement'], ['escalade', 'bo.fs.nav.escalade'], ['suivi', 'bo.fs.nav.suivi'], ['comptes', 'bo.fs.nav.comptes']];
@@ -292,7 +276,7 @@
     if (d.prRefus === 'incertain') h += msg('av', t('bo.pr.incertainTitre'), t(mode === 'modif' ? 'bo.pr.incertainModif' : 'bo.pr.incertainCreation'));
 
     if (mode === 'creation') {
-      h += champ(d, 'code', t('bo.pr.champ.code'), { max: 30, aide: t('bo.pr.codeAide') + ' ' + aFixer('bo.pr.formatAFixer') });
+      h += champ(d, 'code', t('bo.pr.champ.code'), { max: 30, aide: t('bo.pr.codeAide') });
       if (d.prRefus === 'existe') h = h.replace('class="fsb-saisie"><input id="pr-code"', 'class="fsb-saisie fsb-inv"><input aria-invalid="true" id="pr-code"');
     }
     h += champ(d, 'lib', t('bo.pr.champ.libelle') + ' <span class="fsb-mute">' + t('bo.pr.facultatif') + '</span>', { max: 200 });
@@ -303,17 +287,15 @@
         return '<button type="button" role="radio" aria-checked="' + on + '" class="pr-seg' + (on ? ' on' : '') + '" data-act="prType" data-v="' + k + '">' + t('bo.pr.type.' + k) + '</button>';
       }).join('') + '</div></fieldset>';
     }
-    var couvre = /^\d+$/.test(p.val || '') && +p.val >= (pourcent ? 100 : 500);
     h += champ(d, 'val', t(pourcent ? 'bo.pr.champ.pourcent' : 'bo.pr.champ.montant'), {
       num: true, unite: pourcent ? '%' : 'FCFA', verrou: utilise,
       aide: utilise ? t('bo.pr.verrou') : (pourcent ? t('bo.pr.arrondiAide') + ' ' + aFixer('bo.pr.arrondiAFixer') : t('bo.pr.montantAide'))
     });
-    if (couvre && !utilise) h += '<p>' + aFixer('bo.pr.gratuitAFixer') + '</p>';
 
     h += '<div class="pr-duo">' + champ(d, 'debut', t('bo.pr.champ.debut'), { ph: t('bo.pr.formatDate') }) + champ(d, 'fin', t('bo.pr.champ.fin') + ' <span class="fsb-mute">' + t('bo.pr.facultatif') + '</span>', { ph: t('bo.pr.formatDate') }) + '</div>' +
       '<p class="fsb-aide pr-serre">' + t('bo.pr.dateAide') + '</p>' +
       '<div class="pr-duo">' + champ(d, 'total', t('bo.pr.champ.total'), { num: true }) + champ(d, 'parp', t('bo.pr.champ.parp'), { num: true }) + '</div>' +
-      '<p class="fsb-aide pr-serre">' + t('bo.pr.limiteAide') + ' ' + aFixer('bo.pr.limiteAFixer') + '</p>';
+      '<p class="fsb-aide pr-serre">' + t('bo.pr.limiteAide') + '</p>';
 
     if (mode === 'creation') {
       var actif = p.actif !== false;
