@@ -3,7 +3,6 @@
    telle quelle dans backoffice/src/app/i18n/fr.json. Les passages « [… à fixer] » attendent une décision (issue #823). */
 Object.assign(window.I18N.fr, {
   'bo.dc.tailleAFixer': '[taille maximale à fixer]',
-  'bo.dc.delaiAFixer': '[délai d’anticipation à fixer]',
   'bo.dc.dureeAFixer': '[durée de conservation à fixer]',
 
   'bo.dc.liste.titre': 'Chauffeurs et services',
@@ -67,7 +66,7 @@ Object.assign(window.I18N.fr, {
   'bo.dc.bientotTitre': 'Le permis de conduire expire le {date}, dans {n} jours',
   'bo.dc.bientotTitreUnJour': 'Le permis de conduire expire le {date}, dans 1 jour',
   'bo.dc.bientotTitreJour': 'Le permis de conduire expire aujourd’hui, le {date}',
-  'bo.dc.bientotTexte': 'Signalé à moins de {delai} de l’expiration. Pour un permis renouvelé, ajoutez la nouvelle pièce.',
+  'bo.dc.bientotTexte': 'Signalé à partir de {delai}\u00a0jours avant l’expiration. Pour un permis renouvelé, ajoutez la nouvelle pièce.',
   'bo.dc.expireTitre': 'Le permis de conduire a expiré le {date}',
   'bo.dc.expireTexte': 'Pour un permis renouvelé, ajoutez la nouvelle pièce.',
   'bo.dc.ajouteeOk': 'Pièce enregistrée.',

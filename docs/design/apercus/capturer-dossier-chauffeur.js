@@ -19,7 +19,7 @@ const POLICE = 'file://' + path.join(RACINE, 'site', 'fonts', 'outfit-latin-wght
 const SORTIE = path.resolve(process.argv[2] || path.join(RACINE, 'docs', 'design', 'captures', '2026-12-28-backoffice-dossier-chauffeur'));
 
 /* Valeurs non décidées : aucune ne doit apparaître dans un écran */
-const INTERDITS = /\b\d+\s?Mo\b(?! ·)|30 jours|15 jours|60 jours|12 mois|3 mois|service est bloqué|ne peut pas prendre son service/i;
+const INTERDITS = /\b\d+\s?Mo\b(?! ·)|15 jours|60 jours|12 mois|3 mois|service est bloqué|ne peut pas prendre son service/i;
 
 /* Gestes au clic : sélecteur à toucher, ou [champ, valeur à saisir] */
 const SUPPRIMER = (type) => [`.appareil [data-v="dc-supprimer:${type}"]`, '.appareil [data-go="dc-suppr-envoi"]', '[data-evt]'];
@@ -29,7 +29,7 @@ const AJOUTER = (bouton) => ['.appareil ' + bouton, '.appareil [data-act="dcChoi
 const ETATS = [
   ['01-chauffeurs-ouvrir-dossier', 'dc-chauffeurs', { avec: ['Ouvrir le dossier'] }],
   ['02-chauffeurs-operateur-sans-dossier', 'dc-chauffeurs-operateur', { avec: ['Opérateur d’exploitation'], sans: ['Ouvrir le dossier'] }],
-  ['03-dossier-permis-bientot-expire', 'dc-liste', { avec: ['Expire bientôt', '[délai d’anticipation à fixer]', '[durée de conservation à fixer]', 'journalisé'] }],
+  ['03-dossier-permis-bientot-expire', 'dc-liste', { avec: ['Expire bientôt', 'Signalé à partir de 30\u00a0jours avant l’expiration', 'dans 12 jours', '[durée de conservation à fixer]', 'journalisé'] }],
   ['04-dossier-permis-expire', 'dc-liste', { var: 'Permis expiré', avec: ['a expiré le 14/12/2026'] }],
   ['05-dossier-vide', 'dc-vide', { avec: ['Aucune pièce dans ce dossier'] }],
   ['06-dossier-chargement', 'dc-charge', { avec: ['Chargement du dossier'] }],

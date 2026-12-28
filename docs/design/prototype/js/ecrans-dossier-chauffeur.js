@@ -1,7 +1,7 @@
 /* FIDJU — prototype : dossier du chauffeur au back-office (L1-DRV-03, issue #823, partie 3, maquette, proposition 76).
    Contrat 3.29.0 : listDriverDocuments, uploadDriverDocument, getDriverDocument, updateDriverDocument, deleteDriverDocument,
-   downloadDriverDocumentFile ; schéma DriverDocument. Aucune règle métier ajoutée : taille maximale, délai d'anticipation et durée de
-   conservation sont des emplacements « [… à fixer] ». L'alerte d'expiration du permis (partie 2) n'est pas dessinée.
+   downloadDriverDocumentFile ; schéma DriverDocument. « Expire bientôt » s'affiche 30 jours avant l'expiration
+   (décision du 28/12/2026) ; taille maximale et durée de conservation restent des emplacements « [… à fixer] ». L'alerte d'expiration du permis (partie 2) n'est pas dessinée.
    Coque du back-office reprise de window.FSB (ecrans-fermeture-service.js). Textes dans i18n-dossier-chauffeur.js. Données fictives. */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
@@ -13,14 +13,13 @@
   var AUJOURDHUI = '2026-12-28';
   var NOM = 'Pape DÉMO', MATRICULE = 'DEMO-CH-03';
   var AUTEUR = 'Gestionnaire démo';
-  /* Seule échéance que la maquette montre comme « Expire bientôt » (permis de départ) : une date qui n'est pas plus lointaine
-     l'est aussi. Ce n'est pas un délai d'anticipation, qui reste à fixer. */
-  var BIENTOT = '2027-01-09';
+  /* « Expire bientôt » : à partir de 30 jours avant l'expiration, 30e jour compris */
+  var DELAI_BIENTOT = 30;
 
   function etatPermis(p) {
     var v = iso(p.exp);
     if (!v) return 'valide';
-    return v < AUJOURDHUI ? 'expire' : (v <= BIENTOT ? 'bientot' : 'valide');
+    return v < AUJOURDHUI ? 'expire' : (jours(p.exp) <= DELAI_BIENTOT ? 'bientot' : 'valide');
   }
   function jours(exp) { return Math.round((Date.parse(iso(exp)) - Date.parse(AUJOURDHUI)) / 86400000); }
   function dans(exp) { var n = jours(exp); return n === 0 ? t('bo.dc.aujourdhui') : n === 1 ? t('bo.dc.dansUnJour') : t('bo.dc.dansJours', { n: n }); }
@@ -149,7 +148,7 @@
     if (hl) bandeau += msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.horsReseauAffiche'), 'status');
     if (p && etatPermis(p) === 'bientot') {
       var n = jours(p.exp);
-      bandeau += msg('fsb-msg-av', 'horloge', t('bo.dc.bientotTitre' + (n === 0 ? 'Jour' : n === 1 ? 'UnJour' : ''), { date: p.exp, n: n }), t('bo.dc.bientotTexte', { delai: T('bo.dc.delaiAFixer') }));
+      bandeau += msg('fsb-msg-av', 'horloge', t('bo.dc.bientotTitre' + (n === 0 ? 'Jour' : n === 1 ? 'UnJour' : ''), { date: p.exp, n: n }), t('bo.dc.bientotTexte', { delai: DELAI_BIENTOT }));
     }
     if (p && etatPermis(p) === 'expire') bandeau += msg('dcb-msg-expire', 'alerte', t('bo.dc.expireTitre', { date: p.exp }), t('bo.dc.expireTexte'));
 

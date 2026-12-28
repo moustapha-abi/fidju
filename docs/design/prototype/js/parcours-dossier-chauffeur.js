@@ -146,7 +146,7 @@
         { variantes: [{ label: 'Adresse du dossier ouverte directement (403)', go: 'dc-403', erreur: true }] }),
 
       'dc-liste': e('dc_liste', 'Dossier : permis bientôt expiré', '11:00',
-        'Une ligne par type de pièce, avec l\'état, l\'expiration et la date d\'ajout. Le numéro de pièce n\'est montré que sur la fiche. Ouvrir ce dossier est journalisé. «\u00a0Expire bientôt\u00a0» est un affichage : le délai n\'est pas fixé. Touchez «\u00a0Ajouter une pièce\u00a0».',
+        'Une ligne par type de pièce, avec l\'état, l\'expiration et la date d\'ajout. Le numéro de pièce n\'est montré que sur la fiche. Ouvrir ce dossier est journalisé. «\u00a0Expire bientôt\u00a0» s\'affiche à partir de 30 jours avant l\'expiration. Touchez «\u00a0Ajouter une pièce\u00a0».',
         { hl: 'Réseau coupé après la lecture : le dossier reste affiché avec un avertissement, les envois sont inactifs.',
           variantes: [
             { label: 'Permis expiré', go: 'dc-liste', set: avecPermis('14/12/2026'), aide: 'Badge noir avec icône : le rouge reste réservé aux erreurs et aux alertes de sécurité.' },
