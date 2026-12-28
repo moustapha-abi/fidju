@@ -405,7 +405,7 @@ BEGIN
 END
 $$;
 
--- Codes promotionnels et leur journal (L1-PRC-02, V60). Le journal est écrit une fois : fidju_app garde SELECT et
+-- Codes promotionnels et leur journal (L1-PRC-02, V64). Le journal est écrit une fois : fidju_app garde SELECT et
 -- INSERT, perd UPDATE, DELETE et TRUNCATE. Un code se désactive et ne se supprime pas : fidju_app perd DELETE et
 -- TRUNCATE sur promo_codes, et n'y garde UPDATE que sur les colonnes modifiables par updatePromoCode (comme fares, C78).
 -- Le code, son type de réduction, son auteur, sa date de création et ses usages (usage_count, first_used_at) ne sont

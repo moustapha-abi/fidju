@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Accès aux tables {@code promo_codes} et {@code promo_code_changes} (migration V60). Interne au module. */
+/** Accès aux tables {@code promo_codes} et {@code promo_code_changes} (migration V64). Interne au module. */
 @Component
 class PromoCodeStore {
 

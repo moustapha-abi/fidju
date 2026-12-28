@@ -21,10 +21,14 @@ final class PromoCodeRules {
 
     static final String FIXED_AMOUNT = "FIXED_AMOUNT";
     static final String PERCENTAGE = "PERCENTAGE";
+    static final int CODE_MIN_LENGTH = 6;
     static final int CODE_MAX_LENGTH = 30;
+    /** Pas de course gratuite : un pourcentage de 100 est refusé. */
+    static final int PERCENT_MAX = 99;
     static final int DESCRIPTION_MAX_LENGTH = 200;
 
-    private static final Pattern CODE = Pattern.compile("[A-Za-z0-9-]{1," + CODE_MAX_LENGTH + "}");
+    private static final Pattern CODE =
+            Pattern.compile("[A-Za-z0-9-]{" + CODE_MIN_LENGTH + "," + CODE_MAX_LENGTH + "}");
 
     /** Champs de {@code PromoCodeUpdate}. */
     private static final List<String> UPDATABLE = List.of(
@@ -58,7 +62,7 @@ final class PromoCodeRules {
         String code = text(body.get("code"), "code");
         if (!isCode(code)) {
             throw PricingException.invalid(
-                    "code", "Le code compte de 1 à 30 caractères : lettres sans accent, chiffres et tirets.");
+                    "code", "Le code compte de 6 à 30 caractères : lettres sans accent, chiffres et tirets.");
         }
         String type = text(body.get("discountType"), "discountType");
         if (!type.equals(FIXED_AMOUNT) && !type.equals(PERCENTAGE)) {
@@ -125,6 +129,19 @@ final class PromoCodeRules {
                 value(changes, "active", current.active())));
     }
 
+    /**
+     * Pas de course gratuite : un montant fixe reste strictement inférieur au tarif en vigueur. Contrôlé à la création
+     * et quand la réduction change, pas quand le tarif baisse ensuite.
+     *
+     * @param priceXof tarif en vigueur, en XOF
+     */
+    static void requireAmountBelowFare(Long discountAmountXof, long priceXof) {
+        if (discountAmountXof != null && discountAmountXof >= priceXof) {
+            throw PricingException.invalid(
+                    "discountAmountXof", "La réduction doit être inférieure au prix de la course.");
+        }
+    }
+
     /** La valeur de la réduction suit son type ; la fin de validité, exclue, suit strictement le début. */
     private static PromoCode.State coherent(PromoCode.State state) {
         boolean fixed = state.discountType().equals(FIXED_AMOUNT);
@@ -181,8 +198,11 @@ final class PromoCodeRules {
     }
 
     private static Integer percent(JsonNode value) {
-        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1 || value.intValue() > 100) {
-            throw PricingException.invalid("discountPercent", "Le pourcentage doit être un entier de 1 à 100.");
+        if (!value.isIntegralNumber()
+                || !value.canConvertToInt()
+                || value.intValue() < 1
+                || value.intValue() > PERCENT_MAX) {
+            throw PricingException.invalid("discountPercent", "Le pourcentage doit être un entier de 1 à 99.");
         }
         return value.intValue();
     }

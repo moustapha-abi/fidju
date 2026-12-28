@@ -1,12 +1,14 @@
 -- L1-PRC-02, partie 1 (issue #818) : codes promotionnels et journal de leurs modifications (listPromoCodes,
--- createPromoCode, getPromoCode, updatePromoCode, contrat 3.29.0). Pas de table des usages : elle viendra avec la
+-- createPromoCode, getPromoCode, updatePromoCode, contrat 3.35.0). Pas de table des usages : elle viendra avec la
 -- validation à la commande (partie suivante).
 --
 -- Exécutée par Flyway sous le rôle fidju_migration. Les droits plus étroits de fidju_app (journal en SELECT et INSERT
 -- seuls, codes ni supprimés ni vidés) sont posés par le rappel afterMigrate.sql.
 --
 -- Aucune valeur de code, de réduction, de période ou de nombre d'usages n'est insérée ni fixée par défaut : elles sont
--- choisies par l'administrateur.
+-- choisies par l'administrateur. Les CHECK portent les bornes du contrat : code de 6 à 30 caractères, pourcentage de 1
+-- à 99 (pas de course gratuite). La comparaison d'un montant fixe au tarif en vigueur est faite par le cœur : le tarif
+-- peut baisser après la création du code.
 --
 -- usage_count et first_used_at : toujours 0 et NULL tant que la validation à la commande n'existe pas. Ils portent les
 -- règles du contrat qui dépendent des usages (usageCount ; réduction figée après le premier usage,
@@ -31,11 +33,11 @@ CREATE TABLE promo_codes (
     CONSTRAINT promo_codes_pk PRIMARY KEY (id),
     -- Unicité insensible à la casse : le code est toujours enregistré en majuscules (promo_codes_code_ck).
     CONSTRAINT promo_codes_code_uk UNIQUE (code),
-    CONSTRAINT promo_codes_code_ck CHECK (code ~ '^[A-Z0-9-]{1,30}$'),
+    CONSTRAINT promo_codes_code_ck CHECK (code ~ '^[A-Z0-9-]{6,30}$'),
     CONSTRAINT promo_codes_discount_ck CHECK (
         (discount_type = 'FIXED_AMOUNT' AND discount_amount_xof IS NOT NULL AND discount_amount_xof >= 1
             AND discount_percent IS NULL)
-        OR (discount_type = 'PERCENTAGE' AND discount_percent IS NOT NULL AND discount_percent BETWEEN 1 AND 100
+        OR (discount_type = 'PERCENTAGE' AND discount_percent IS NOT NULL AND discount_percent BETWEEN 1 AND 99
             AND discount_amount_xof IS NULL)),
     CONSTRAINT promo_codes_validity_ck CHECK (valid_until IS NULL OR valid_until > valid_from),
     CONSTRAINT promo_codes_uses_ck CHECK (

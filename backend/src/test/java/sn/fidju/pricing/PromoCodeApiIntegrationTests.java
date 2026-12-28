@@ -54,6 +54,8 @@ class PromoCodeApiIntegrationTests {
     @BeforeEach
     void emptyTheTables() {
         deleteAll();
+        // Tarif initial (500 XOF), quel que soit l'ordre des tests.
+        PricingSchemaIntegrationTests.resetToInitialFare();
         TestTablets.ensureRoleTablet(jdbc);
     }
 
@@ -72,7 +74,7 @@ class PromoCodeApiIntegrationTests {
     void onlyTheAdministratorIsAdmitted(String role) throws Exception {
         String one = CODES + "/" + UUID.randomUUID();
         for (MockHttpServletRequestBuilder request : List.of(
-                get(CODES), json(post(CODES), body("ROLE")), get(one), json(patch(one), "{\"active\":false}"),
+                get(CODES), json(post(CODES), body("ROLE-1")), get(one), json(patch(one), "{\"active\":false}"),
                 json(post(CODES), "{"))) {
             mvc.perform(request.header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).bearer()))
                     .andExpect(status().isForbidden())
@@ -84,7 +86,7 @@ class PromoCodeApiIntegrationTests {
     @Test
     void aTokenIsRequired() throws Exception {
         mvc.perform(get(CODES)).andExpect(status().isUnauthorized());
-        mvc.perform(json(post(CODES), body("ANON"))).andExpect(status().isUnauthorized());
+        mvc.perform(json(post(CODES), body("ANONYME"))).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -118,9 +120,9 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void theSameCodeInAnotherCaseIsAConflict() throws Exception {
-        create("Noel");
+        create("Noel-27");
 
-        admin(json(post(CODES), body("NOEL")))
+        admin(json(post(CODES), body("NOEL-27")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PROMO_CODE_ALREADY_EXISTS"));
 
@@ -130,7 +132,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void invalidRequestsWriteNothing() throws Exception {
-        admin(json(post(CODES), body("X").replace("100", "0")))
+        admin(json(post(CODES), body("CODE-X").replace("100", "0")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.errors[0].field").value("discountAmountXof"));
@@ -147,7 +149,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void modificationIsJournalledWithBeforeAndAfterAndNoOpIsNot() throws Exception {
-        String id = create("ETE");
+        String id = create("ETE-2027");
 
         admin(json(patch(CODES + "/" + id), "{\"discountAmountXof\":150,\"active\":false,\"maxTotalUses\":10}"))
                 .andExpect(status().isOk())
@@ -172,7 +174,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void theDiscountOfAUsedCodeIsFrozenButTheRestIsNot() throws Exception {
-        String id = create("FIGE");
+        String id = create("FIGE-27");
         // Aucun code de cette partie n'enregistre d'usage : la date du premier usage est posée en SQL.
         TestDatabase.owner().update("UPDATE fidju.promo_codes SET first_used_at = now() WHERE id = ?::uuid", id);
 
@@ -187,49 +189,94 @@ class PromoCodeApiIntegrationTests {
     }
 
     @Test
+    void codeLengthAndPercentageBoundsApply() throws Exception {
+        admin(json(post(CODES), body("ABCDE")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("code"));
+        create("ABCDEF");
+        admin(json(post(CODES), percentBody("CENT-PC", 100)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("discountPercent"));
+        String id = JsonPath.read(
+                admin(json(post(CODES), percentBody("QUASI-PC", 99)))
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                "$.id");
+        admin(json(patch(CODES + "/" + id), "{\"discountPercent\":100}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("discountPercent"));
+        admin(json(patch(CODES + "/" + id), "{\"discountPercent\":50}")).andExpect(status().isOk());
+        admin(json(patch(CODES + "/" + id), "{\"discountPercent\":99}")).andExpect(status().isOk());
+    }
+
+    @Test
+    void aFixedAmountStaysBelowTheCurrentFare() throws Exception {
+        admin(json(post(CODES), body("GRATUIT").replace("100", "500")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors[0].field").value("discountAmountXof"));
+        assertThat(count("promo_codes")).isZero();
+        String id = JsonPath.read(
+                admin(json(post(CODES), body("PRESQUE").replace("100", "499")))
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                "$.id");
+        admin(json(patch(CODES + "/" + id), "{\"discountAmountXof\":500}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("discountAmountXof"));
+        admin(json(patch(CODES + "/" + id), "{\"discountAmountXof\":498}")).andExpect(status().isOk());
+        admin(json(patch(CODES + "/" + id), "{\"discountAmountXof\":499}")).andExpect(status().isOk());
+        assertThat(count("promo_code_changes")).isEqualTo(3);
+    }
+
+    @Test
     void theListIsNewestFirstFilteredAndPaged() throws Exception {
-        create("UN");
-        String second = create("DEUX");
-        create("TROIS");
+        create("CODE-UN");
+        String second = create("CODE-DEUX");
+        create("CODE-TROIS");
         admin(json(patch(CODES + "/" + second), "{\"active\":false}")).andExpect(status().isOk());
 
         String first = admin(get(CODES).param("limit", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(2)))
-                .andExpect(jsonPath("$.items[0].code").value("TROIS"))
-                .andExpect(jsonPath("$.items[1].code").value("DEUX"))
+                .andExpect(jsonPath("$.items[0].code").value("CODE-TROIS"))
+                .andExpect(jsonPath("$.items[1].code").value("CODE-DEUX"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
         admin(get(CODES).param("limit", "2").param("cursor", JsonPath.<String>read(first, "$.nextCursor")))
                 .andExpect(jsonPath("$.items", hasSize(1)))
-                .andExpect(jsonPath("$.items[0].code").value("UN"))
+                .andExpect(jsonPath("$.items[0].code").value("CODE-UN"))
                 .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         admin(get(CODES).param("active", "false"))
                 .andExpect(jsonPath("$.items", hasSize(1)))
-                .andExpect(jsonPath("$.items[0].code").value("DEUX"));
-        admin(get(CODES).param("code", "trois"))
+                .andExpect(jsonPath("$.items[0].code").value("CODE-DEUX"));
+        admin(get(CODES).param("code", "code-trois"))
                 .andExpect(jsonPath("$.items", hasSize(1)))
-                .andExpect(jsonPath("$.items[0].code").value("TROIS"));
-        admin(get(CODES).param("code", "TRO")).andExpect(jsonPath("$.items", hasSize(0)));
+                .andExpect(jsonPath("$.items[0].code").value("CODE-TROIS"));
+        admin(get(CODES).param("code", "CODE-TRO")).andExpect(jsonPath("$.items", hasSize(0)));
     }
 
     @Test
     void anIdempotencyKeyReplaysTheResponse() throws Exception {
         String key = UUID.randomUUID().toString();
 
-        admin(json(post(CODES), body("CLE")).header("Idempotency-Key", key)).andExpect(status().isCreated());
-        admin(json(post(CODES), body("CLE")).header("Idempotency-Key", key))
+        admin(json(post(CODES), body("CLE-27")).header("Idempotency-Key", key)).andExpect(status().isCreated());
+        admin(json(post(CODES), body("CLE-27")).header("Idempotency-Key", key))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Idempotent-Replayed", "true"))
-                .andExpect(jsonPath("$.code").value("CLE"));
-        admin(json(post(CODES), body("AUTRE")).header("Idempotency-Key", key))
+                .andExpect(jsonPath("$.code").value("CLE-27"));
+        admin(json(post(CODES), body("AUTRE-27")).header("Idempotency-Key", key))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
         // Le refus métier est mémorisé sans annuler la transaction.
         String other = UUID.randomUUID().toString();
         for (int i = 0; i < 2; i++) {
-            admin(json(post(CODES), body("CLE")).header("Idempotency-Key", other)).andExpect(status().isConflict());
+            admin(json(post(CODES), body("CLE-27")).header("Idempotency-Key", other)).andExpect(status().isConflict());
         }
 
         assertThat(count("promo_codes")).isEqualTo(1);
@@ -238,7 +285,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void anIdempotencyKeyThatIsNotAUuidIsRefused() throws Exception {
-        admin(json(post(CODES), body("CLE")).header("Idempotency-Key", "pas-un-uuid"))
+        admin(json(post(CODES), body("CLE-27")).header("Idempotency-Key", "pas-un-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.errors[0].field").value("Idempotency-Key"));
@@ -248,7 +295,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void theApplicationRoleCannotRewriteTheCodeOrItsUsages() throws Exception {
-        create("GARDE");
+        create("GARDE-27");
 
         for (String assignment : List.of("code = 'AUTRE'", "first_used_at = NULL", "usage_count = 0")) {
             assertThatThrownBy(() -> jdbc.update("UPDATE fidju.promo_codes SET " + assignment))
@@ -258,7 +305,7 @@ class PromoCodeApiIntegrationTests {
 
     @Test
     void theApplicationRoleCannotRewriteTheJournalOrDeleteACode() throws Exception {
-        create("TRACE");
+        create("TRACE-27");
 
         assertThatThrownBy(() -> jdbc.update("UPDATE fidju.promo_code_changes SET changed_at = now()"))
                 .hasStackTraceContaining("permission denied");
@@ -280,6 +327,11 @@ class PromoCodeApiIntegrationTests {
     private static String body(String code) {
         return "{\"code\":\"" + code + "\",\"discountType\":\"FIXED_AMOUNT\",\"discountAmountXof\":100,"
                 + "\"validFrom\":\"2027-01-01T00:00:00Z\"}";
+    }
+
+    private static String percentBody(String code, int percent) {
+        return "{\"code\":\"" + code + "\",\"discountType\":\"PERCENTAGE\",\"discountPercent\":" + percent
+                + ",\"validFrom\":\"2027-01-01T00:00:00Z\"}";
     }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {

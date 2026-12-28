@@ -15,14 +15,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** Règles de saisie des codes promotionnels, sans base ni Spring. */
 class PromoCodeRulesTests {
 
-    private static final String FIXED = "\"code\":\"abc-1\",\"discountType\":\"FIXED_AMOUNT\",\"discountAmountXof\":100,"
+    private static final String FIXED = "\"code\":\"abc-12\",\"discountType\":\"FIXED_AMOUNT\",\"discountAmountXof\":100,"
             + "\"validFrom\":\"2027-01-01T01:00:00+01:00\"";
 
     @Test
     void draftNormalizesTheCodeAndDefaultsToActiveWithoutLimits() {
         PromoCode.State state = PromoCodeRules.draft(json("{" + FIXED + "}"));
 
-        assertThat(state.code()).isEqualTo("ABC-1");
+        assertThat(state.code()).isEqualTo("ABC-12");
         assertThat(state.discountAmountXof()).isEqualTo(100L);
         assertThat(state.discountPercent()).isNull();
         assertThat(state.validFrom()).isEqualTo(Instant.parse("2027-01-01T00:00:00Z"));
@@ -46,7 +46,7 @@ class PromoCodeRulesTests {
                 "\"discountAmountXof\":100.0;discountAmountXof",
                 "\"discountAmountXof\":\"100\";discountAmountXof",
                 "\"discountPercent\":10;discountPercent",
-                "\"discountPercent\":101;discountPercent",
+                "\"discountPercent\":100;discountPercent",
                 "\"validFrom\":\"2027-01-01\";validFrom",
                 "\"validFrom\":\"+999999999-01-01T00:00:00Z\";validFrom",
                 "\"validUntil\":\"2027-01-01T00:00:00Z\";validUntil",
@@ -63,10 +63,11 @@ class PromoCodeRulesTests {
 
     @Test
     void percentageNeedsAPercentAndNoAmount() {
-        String base = "\"code\":\"P\",\"discountType\":\"PERCENTAGE\",\"validFrom\":\"2027-01-01T00:00:00Z\"";
+        String base = "\"code\":\"PROMO-P\",\"discountType\":\"PERCENTAGE\",\"validFrom\":\"2027-01-01T00:00:00Z\"";
 
-        assertThat(PromoCodeRules.draft(json("{" + base + ",\"discountPercent\":100}")).discountPercent())
-                .isEqualTo(100);
+        assertThat(PromoCodeRules.draft(json("{" + base + ",\"discountPercent\":99}")).discountPercent())
+                .isEqualTo(99);
+        assertInvalid(() -> PromoCodeRules.draft(json("{" + base + ",\"discountPercent\":100}")), "discountPercent");
         assertInvalid(() -> PromoCodeRules.draft(json("{" + base + "}")), "discountPercent");
         assertInvalid(
                 () -> PromoCodeRules.draft(json("{" + base + ",\"discountPercent\":5,\"discountAmountXof\":5}")),
@@ -83,7 +84,7 @@ class PromoCodeRulesTests {
         assertThat(next.maxTotalUses()).isNull();
         assertThat(next.active()).isFalse();
         assertThat(next.discountAmountXof()).isEqualTo(100L);
-        assertThat(next.code()).isEqualTo("ABC-1");
+        assertThat(next.code()).isEqualTo("ABC-12");
     }
 
     @Test
@@ -102,6 +103,27 @@ class PromoCodeRulesTests {
                 () -> PromoCodeRules.apply(
                         current, PromoCodeRules.changes(json("{\"validUntil\":\"2026-12-31T00:00:00Z\"}"))),
                 "validUntil");
+    }
+
+    @Test
+    void theCodeHasAtLeastSixCharacters() {
+        assertInvalid(() -> PromoCodeRules.draft(json("{" + FIXED + ",\"code\":\"ABCDE\"}")), "code");
+        assertThat(PromoCodeRules.draft(json("{" + FIXED + ",\"code\":\"abcdef\"}")).code())
+                .isEqualTo("ABCDEF");
+    }
+
+    @Test
+    void aPercentageChangeStopsAtNinetyNine() {
+        assertThat(PromoCodeRules.changes(json("{\"discountPercent\":99}"))).containsEntry("discountPercent", 99);
+        assertInvalid(() -> PromoCodeRules.changes(json("{\"discountPercent\":100}")), "discountPercent");
+    }
+
+    @Test
+    void aFixedAmountStaysBelowTheFare() {
+        PromoCodeRules.requireAmountBelowFare(499L, 500L);
+        PromoCodeRules.requireAmountBelowFare(null, 500L);
+        assertInvalid(() -> PromoCodeRules.requireAmountBelowFare(500L, 500L), "discountAmountXof");
+        assertInvalid(() -> PromoCodeRules.requireAmountBelowFare(501L, 500L), "discountAmountXof");
     }
 
     private static void assertInvalid(Runnable call, String field) {
