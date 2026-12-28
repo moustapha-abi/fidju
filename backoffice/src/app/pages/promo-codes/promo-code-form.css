@@ -1,0 +1,51 @@
+/* Volet sur toute la hauteur : les champs défilent, les actions restent en pied (maquette). */
+:host,
+.promo-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.promo-fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.promo-fields > * {
+  flex: none;
+}
+
+.promo-actions {
+  border-top: 1px solid var(--fj-border);
+  padding-top: 14px;
+}
+
+.invalid-text {
+  margin: 4px 0 0;
+  font-weight: 400;
+}
+
+.unit-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.unit {
+  font-weight: 700;
+}
+
+.field-input[readonly] {
+  color: var(--fj-text-secondary);
+}
+
+.tight {
+  margin-top: -8px;
+}

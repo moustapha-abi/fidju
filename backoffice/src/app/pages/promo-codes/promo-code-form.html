@@ -1,0 +1,226 @@
+<form class="promo-form" [formGroup]="form" (submit)="submit($event)" novalidate>
+  <div class="promo-fields">
+    @if (errorCount() > 0 && !error()) {
+      <div class="alert alert-error" data-testid="promo-invalid">
+        <p class="alert-text">
+          {{
+            (errorCount() === 1 ? 'promoCodes.form.invalidOne' : 'promoCodes.form.invalidMany')
+              | translate: { count: errorCount() }
+          }}
+        </p>
+        <p class="invalid-text">{{ 'promoCodes.form.invalidText' | translate }}</p>
+      </div>
+    }
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" [messageOverride]="errorText()" />
+    }
+
+    @if (!editing()) {
+      <div class="field">
+        <label class="field-label" for="promo-code">{{ 'promoCodes.form.code' | translate }}</label>
+        <input
+          id="promo-code"
+          class="field-input"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          formControlName="code"
+          [attr.maxlength]="limits.codeMaxLength"
+          [attr.aria-invalid]="!!errors().code"
+          aria-describedby="promo-code-error promo-code-help"
+        />
+        @if (errors().code; as key) {
+          <p class="field-error" id="promo-code-error">{{ key | translate }}</p>
+        }
+        <p class="field-help" id="promo-code-help">
+          {{ 'promoCodes.form.codeHelp' | translate }}
+        </p>
+      </div>
+    }
+
+    <div class="field">
+      <label class="field-label" for="promo-description">
+        {{ 'promoCodes.form.description' | translate }}
+        <span class="field-optional">{{ 'form.optional' | translate }}</span>
+      </label>
+      <input
+        id="promo-description"
+        class="field-input"
+        type="text"
+        autocomplete="off"
+        formControlName="description"
+        [attr.maxlength]="limits.descriptionMaxLength"
+        [attr.aria-invalid]="!!errors().description"
+        aria-describedby="promo-description-error"
+      />
+      @if (errors().description; as key) {
+        <p class="field-error" id="promo-description-error">{{ key | translate }}</p>
+      }
+    </div>
+
+    @if (!editing()) {
+      <fieldset class="form-fieldset">
+        <legend class="field-label">{{ 'promoCodes.form.type' | translate }}</legend>
+        <div class="segments">
+          <label class="segment">
+            <input type="radio" formControlName="discountType" value="FIXED_AMOUNT" />
+            <span>{{ 'promoCodes.form.typeAmount' | translate }}</span>
+          </label>
+          <label class="segment">
+            <input type="radio" formControlName="discountType" value="PERCENTAGE" />
+            <span>{{ 'promoCodes.form.typePercent' | translate }}</span>
+          </label>
+        </div>
+      </fieldset>
+    }
+
+    <div class="field">
+      <label class="field-label" for="promo-discount">{{
+        (percent() ? 'promoCodes.form.percent' : 'promoCodes.form.amount') | translate
+      }}</label>
+      <div class="unit-field">
+        <input
+          id="promo-discount"
+          class="field-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          formControlName="discount"
+          [readonly]="locked()"
+          [attr.aria-invalid]="!!errors().discount"
+          aria-describedby="promo-discount-error promo-discount-help"
+        />
+        <span class="unit" aria-hidden="true">{{
+          (percent() ? 'promoCodes.form.percentUnit' : 'promoCodes.form.amountUnit') | translate
+        }}</span>
+      </div>
+      @if (errors().discount; as key) {
+        <p class="field-error" id="promo-discount-error">{{ key | translate }}</p>
+      }
+      <p class="field-help" id="promo-discount-help">
+        {{
+          (locked()
+            ? 'promoCodes.form.locked'
+            : percent()
+              ? 'promoCodes.form.percentHelp'
+              : 'promoCodes.form.amountHelp'
+          ) | translate
+        }}
+      </p>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="promo-validFrom">{{
+          'promoCodes.form.validFrom' | translate
+        }}</label>
+        <input
+          id="promo-validFrom"
+          class="field-input"
+          type="datetime-local"
+          formControlName="validFrom"
+          [attr.aria-invalid]="!!errors().validFrom"
+          aria-describedby="promo-validFrom-error promo-date-help"
+        />
+        @if (errors().validFrom; as key) {
+          <p class="field-error" id="promo-validFrom-error">{{ key | translate }}</p>
+        }
+      </div>
+      <div class="field">
+        <label class="field-label" for="promo-validUntil">
+          {{ 'promoCodes.form.validUntil' | translate }}
+          <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+        </label>
+        <input
+          id="promo-validUntil"
+          class="field-input"
+          type="datetime-local"
+          formControlName="validUntil"
+          [attr.aria-invalid]="!!errors().validUntil"
+          aria-describedby="promo-validUntil-error promo-date-help"
+        />
+        @if (errors().validUntil; as key) {
+          <p class="field-error" id="promo-validUntil-error">{{ key | translate }}</p>
+        }
+      </div>
+    </div>
+    <p class="field-help tight" id="promo-date-help">
+      {{ 'promoCodes.form.dateHelp' | translate }}
+    </p>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="promo-maxTotalUses">{{
+          'promoCodes.form.maxTotalUses' | translate
+        }}</label>
+        <input
+          id="promo-maxTotalUses"
+          class="field-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          formControlName="maxTotalUses"
+          [attr.aria-invalid]="!!errors().maxTotalUses"
+          aria-describedby="promo-maxTotalUses-error promo-limit-help"
+        />
+        @if (errors().maxTotalUses; as key) {
+          <p class="field-error" id="promo-maxTotalUses-error">{{ key | translate }}</p>
+        }
+      </div>
+      <div class="field">
+        <label class="field-label" for="promo-maxUsesPerPassenger">{{
+          'promoCodes.form.maxUsesPerPassenger' | translate
+        }}</label>
+        <input
+          id="promo-maxUsesPerPassenger"
+          class="field-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          formControlName="maxUsesPerPassenger"
+          [attr.aria-invalid]="!!errors().maxUsesPerPassenger"
+          aria-describedby="promo-maxUsesPerPassenger-error promo-limit-help"
+        />
+        @if (errors().maxUsesPerPassenger; as key) {
+          <p class="field-error" id="promo-maxUsesPerPassenger-error">{{ key | translate }}</p>
+        }
+      </div>
+    </div>
+    <p class="field-help tight" id="promo-limit-help">
+      {{ 'promoCodes.form.limitHelp' | translate }}
+    </p>
+
+    @if (editing()) {
+      <p class="field-help">{{ 'promoCodes.form.editHelp' | translate }}</p>
+    } @else {
+      <label class="field-check">
+        <input type="checkbox" formControlName="active" />
+        <span>{{ 'promoCodes.form.active' | translate }}</span>
+      </label>
+    }
+  </div>
+
+  <div class="form-actions promo-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [fjBusy]="saving()" data-testid="promo-submit">
+      {{
+        (saving()
+          ? 'common.saving'
+          : canRetry()
+            ? 'common.retry'
+            : editing()
+              ? 'promoCodes.form.submitEdit'
+              : 'promoCodes.form.submitCreate'
+        ) | translate
+      }}
+    </button>
+  </div>
+</form>
