@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app_router.dart';
 import 'features/auth/session_end_login.dart';
 import 'features/auth/session_opening.dart';
+import 'features/receipt/receipt_controller.dart';
 import 'features/ride/tracking/ride_recovery.dart';
 import 'l10n/generated/app_localizations.dart';
 
@@ -23,6 +24,8 @@ class PassagerApp extends ConsumerWidget {
     // numéro ouvert quand elle prend fin (L1-ACC-01, ADR 0086).
     ref.watch(sessionOpeningProvider);
     ref.watch(sessionEndLoginProvider);
+    // Reçu gardé en mémoire effacé dès que le compte s'en va (L1-PAY-04).
+    ref.watch(receiptSessionGuardProvider);
     return MaterialApp.router(
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
       theme: FidjuTheme.light(),
