@@ -572,6 +572,19 @@
     "ok": true
   },
   {
+    "fichier": "45-dossier-permis-expire-enregistre-1280x800.png",
+    "etape": "p15/dc-ajout",
+    "zoom": "100 %",
+    "contrasteMin": 4.71,
+    "contrasteSur": "Pièce enregistrée. Permis de c",
+    "petites": [],
+    "debordements": [],
+    "logo": true,
+    "fautes": [],
+    "erreursConsole": [],
+    "ok": true
+  },
+  {
     "fichier": null,
     "etape": "parcours 15 au clic",
     "erreursConsole": [],

@@ -21,7 +21,7 @@ const SORTIE = path.resolve(process.argv[2] || path.join(RACINE, 'docs', 'design
 /* Valeurs non décidées : aucune ne doit apparaître dans un écran */
 const INTERDITS = /\b\d+\s?Mo\b(?! ·)|30 jours|15 jours|60 jours|12 mois|3 mois|service est bloqué|ne peut pas prendre son service/i;
 
-/* [fichier, étape, { var (libellé d'une variante à toucher), clics, avec, sans, zoom, voir (sélecteur à amener à l'écran), hl }] */
+/* [fichier, étape, { var (libellé d'une variante à toucher), envoyer, avec, sans, zoom, voir (sélecteur à amener à l'écran), hl }] */
 const ETATS = [
   ['01-chauffeurs-ouvrir-dossier', 'dc-chauffeurs', { avec: ['Ouvrir le dossier'] }],
   ['02-chauffeurs-operateur-sans-dossier', 'dc-chauffeurs-operateur', { avec: ['Opérateur d’exploitation'], sans: ['Ouvrir le dossier'] }],
@@ -67,6 +67,7 @@ const ETATS = [
   ['42-zoom-200-tableau', 'dc-liste', { zoom: true, voir: '#dc-pi', avec: ['Consulter'] }],
   ['43-zoom-200-ajout', 'dc-ajout', { zoom: true, avec: ['[taille maximale à fixer]'] }],
   ['44-zoom-200-suppression', 'dc-supprimer', { zoom: true, avec: ['Supprimer définitivement'] }],
+  ['45-dossier-permis-expire-enregistre', 'dc-ajout', { var: 'Permis déjà expiré', envoyer: true, avec: ['enregistré comme expiré', 'a expiré le 14/12/2026', 'depuis 14 jours'], sans: ['En vigueur jusqu', '08/01/2032'] }],
 ];
 
 function controles() {
@@ -120,6 +121,11 @@ function controles() {
       let v = page.locator('.panneau .var', { hasText: o.var });
       if (!(await v.count()) && o.varAlt) v = page.locator('.panneau .var', { hasText: o.varAlt });
       await v.first().click();
+    }
+    if (o.envoyer) {
+      await page.click('.appareil [data-act="dcEnvoyer"]');
+      await page.click('[data-evt]');
+      await page.waitForFunction(() => location.hash === '#p15/dc-ajoutee');
     }
     if (o.hl) await page.click('[data-net]');
     /* L'écran seul, à sa taille réelle */

@@ -10,24 +10,40 @@
   var esc = function (s) { return ui.esc(s); };
 
   /* « Aujourd'hui » de la maquette : 28/12/2026 (heure de Dakar) */
+  var AUJOURDHUI = '2026-12-28';
   var NOM = 'Pape DÉMO', MATRICULE = 'DEMO-CH-03';
   var AUTEUR = 'Gestionnaire démo';
   var ANCIEN = { exp: '09/01/2027', jours: 12 };
-  var EXPIRE = { exp: '14/12/2026', jours: 14 };
+  var EXPIRE = { exp: '14/12/2026' };
   var NOUVEAU = { exp: '08/01/2032' };
 
-  /* Pièces en vigueur selon l'état du parcours. d.permis : 'bientot' | 'expire' | 'valide' ; d.ajoute : nouveau permis envoyé. */
+  /* Pièces en vigueur selon l'état du parcours. d.permis : 'bientot' | 'expire' | 'valide' ; d.ajoute : nouveau permis envoyé ;
+     d.envoye : numéro et dates saisis à l'envoi (absent : valeurs d'exemple). */
   function piece(type, d) {
     if (d.vide) return null;
     if (type === 'ID_CARD') return { type: type, num: 'DEMO-CNI-0003', emis: '03/05/2023', exp: '02/05/2033', fmt: 'JPEG', taille: '640 Ko', ajout: '15/12/2026', heure: '10:12' };
     if (type === 'PHOTO') return d.photo === false ? null : { type: type, num: null, emis: null, exp: null, fmt: 'PNG', taille: '380 Ko', ajout: '15/12/2026', heure: '10:15' };
     var p = { type: type, num: d.numero || 'DEMO-PERMIS-0042', emis: '10/01/2022', exp: ANCIEN.exp, fmt: 'PDF', taille: '412 Ko', ajout: '15/12/2026', heure: '10:14' };
-    if (d.ajoute) { p.emis = '21/12/2026'; p.exp = NOUVEAU.exp; p.ajout = '28/12/2026'; p.heure = '11:02'; p.num = d.numero || 'DEMO-PERMIS-0107'; }
+    if (d.ajoute) {
+      p.emis = '21/12/2026'; p.exp = NOUVEAU.exp; p.ajout = '28/12/2026'; p.heure = '11:02';
+      p.num = d.numero || 'DEMO-PERMIS-0107';
+      var s = saisi(d);
+      if (s) { p.emis = s.emis; p.exp = s.exp; p.num = d.numero || s.num; }
+    }
     else if (d.permis === 'expire') p.exp = EXPIRE.exp;
     else if (d.permis === 'valide') p.exp = NOUVEAU.exp;
     return p;
   }
-  function etatPermis(d) { return d.ajoute || d.permis === 'valide' ? 'valide' : (d.permis === 'expire' ? 'expire' : 'bientot'); }
+  /* Saisie envoyée, reprise seulement si sa date d'expiration est valide */
+  function saisi(d) { var s = d.ajoute && d.envoye; return s && dateValide(s.exp) ? s : null; }
+  function etatPermis(d) {
+    if (d.ajoute) return saisi(d) && iso(saisi(d).exp) < AUJOURDHUI ? 'expire' : 'valide';
+    return d.permis === 'valide' ? 'valide' : (d.permis === 'expire' ? 'expire' : 'bientot');
+  }
+  function depuis(exp) {
+    var n = Math.round((Date.parse(AUJOURDHUI) - Date.parse(iso(exp))) / 86400000);
+    return n === 1 ? t('bo.dc.depuisUnJour') : t('bo.dc.depuisJours', { n: n });
+  }
 
   function badge(p, d) {
     if (!p) return '<span class="fsb-badge dcb-b-absente">' + t('bo.dc.etat.absente') + '</span>';
@@ -93,7 +109,7 @@
     var sous = '';
     if (p.type === 'DRIVING_LICENSE' && !p.remplacee) {
       if (etatPermis(d) === 'bientot') sous = t('bo.dc.dansJours', { n: ANCIEN.jours });
-      if (etatPermis(d) === 'expire') sous = t('bo.dc.depuisJours', { n: EXPIRE.jours });
+      if (etatPermis(d) === 'expire') sous = depuis(p.exp);
     }
     return '<span class="fsb-fort">' + p.exp + '</span>' + (sous ? '<span class="fsb-sub">' + sous + '</span>' : '');
   }
@@ -124,9 +140,12 @@
     o = o || {};
     var hl = !c.online;
     var bandeau = '';
-    if (o.ok) bandeau += '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>' + t('bo.dc.' + o.ok + 'Ok') + '</b> ' + t('bo.dc.' + o.ok + 'Texte', { date: NOUVEAU.exp }) + '</div></div>';
-    if (hl) bandeau += msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.horsReseauAffiche'), 'status');
     var p = piece('DRIVING_LICENSE', d);
+    if (o.ok) {
+      var texte = o.ok === 'ajoutee' && p && etatPermis(d) === 'expire' ? 'bo.dc.ajouteeExpireTexte' : 'bo.dc.' + o.ok + 'Texte';
+      bandeau += '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>' + t('bo.dc.' + o.ok + 'Ok') + '</b> ' + t(texte, { date: p ? p.exp : NOUVEAU.exp }) + '</div></div>';
+    }
+    if (hl) bandeau += msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.horsReseauAffiche'), 'status');
     if (p && etatPermis(d) === 'bientot') bandeau += msg('fsb-msg-av', 'horloge', t('bo.dc.bientotTitre', { date: p.exp, n: ANCIEN.jours }), t('bo.dc.bientotTexte', { delai: T('bo.dc.delaiAFixer') }));
     if (p && etatPermis(d) === 'expire') bandeau += msg('dcb-msg-expire', 'alerte', t('bo.dc.expireTitre', { date: p.exp }), t('bo.dc.expireTexte'));
 
@@ -197,7 +216,7 @@
     var fichier = fichierChoisi(d);
     var errFichier = err === 'fichier' ? t('bo.dc.f.errFichier') : err === 'format' ? t('bo.dc.f.errFormat') : err === 'taille' ? t('bo.dc.f.errTaille', { taille: T('bo.dc.tailleAFixer') }) : err === 'serveur-fichier' ? t('bo.dc.f.errServeurFichier') : '';
     var errExp = err === 'exp' ? t('bo.dc.f.errExpiration') : err === 'date' ? t('bo.dc.f.errDate') : '';
-    var passee = type === 'DRIVING_LICENSE' && dateValide(f.exp) && iso(f.exp) < '2026-12-28';
+    var passee = type === 'DRIVING_LICENSE' && dateValide(f.exp) && iso(f.exp) < AUJOURDHUI;
     var corps = (hl && !busy ? msg('fsb-msg-av', 'horsreseau', t('bo.dc.horsReseauTitre'), t('bo.dc.f.horsReseau'), 'status') : '') +
       '<fieldset class="dcb-types"' + (busy ? ' disabled' : '') + '><legend>' + t('bo.dc.f.type') + '</legend>' + TYPES.map(function (ty) {
       return '<button type="button" role="radio" aria-checked="' + (ty === type) + '" class="dcb-type' + (ty === type ? ' on' : '') + '" data-act="dcType" data-v="' + ty + '"><i aria-hidden="true"></i>' + t('bo.dc.type.' + ty) + '</button>';
@@ -241,7 +260,7 @@
   E.dc_envoi_403 = echec('bo.dc.refusTitre', 'bo.dc.f.refusTexte', function () { return [bs(t('bo.dc.accueil'), { toast: t('bo.fs.toastAccueil') })]; }, 'fsb-msg-av', 'cadenas');
 
   /* ---------- Consultation ---------- */
-  function cible(d) { return piece(d.piece || 'DRIVING_LICENSE', d) || piece('DRIVING_LICENSE', { ajoute: d.ajoute }); }
+  function cible(d) { return piece(d.piece || 'DRIVING_LICENSE', d) || piece('DRIVING_LICENSE', { ajoute: d.ajoute, envoye: d.envoye }); }
   function laPiece(d) {
     var p = cible(d);
     if (d.ancienne) p = { type: 'DRIVING_LICENSE', remplacee: true, num: 'DEMO-PERMIS-0042', emis: '10/01/2022', exp: ANCIEN.exp, fmt: 'PDF', taille: '412 Ko', ajout: '15/12/2026', heure: '10:14' };

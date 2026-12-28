@@ -29,7 +29,10 @@
       if (!f.fichier || f.err === 'format' || f.err === 'taille' || f.err === 'serveur-fichier') { f.err = f.err || 'fichier'; return false; }
       if (f.type === 'DRIVING_LICENSE' && !f.exp.trim()) { f.err = 'exp'; return false; }
       if (f.type !== 'PHOTO' && ((f.exp && !window.DC_DATE(f.exp)) || (f.emis && !window.DC_DATE(f.emis)))) { f.err = 'date'; return false; }
-      f.err = null; return 'dc-envoi';
+      f.err = null;
+      /* Gardé à part : le formulaire est remis à neuf à l'ajout suivant */
+      if (f.type === 'DRIVING_LICENSE') { d.envoye = { num: f.num, emis: f.emis, exp: f.exp.trim() }; d.numero = null; }
+      return 'dc-envoi';
     },
     dcPiece: function (v, d) {
       var p = v.split(':');
@@ -80,7 +83,7 @@
     id: 'p15', num: 15, titre: 'Dossier du chauffeur', acteur: 'Gestionnaire de flotte', appareils: ['bo'],
     resume: 'Depuis «\u00a0Chauffeurs et services\u00a0», le gestionnaire de flotte ouvre le dossier d\'un chauffeur dont le permis expire bientôt, ajoute le permis renouvelé, le consulte, corrige son numéro et supprime une photo.',
     erreurs: ['Dossier vide', 'Permis expiré', 'Fichier refusé (format, taille, image illisible)', 'Envoi interrompu ou non confirmé', 'Sans réseau', 'Erreur du serveur', 'Rôle non autorisé'],
-    init: function () { return { permis: 'bientot', ajoute: false, photo: true, vide: false, numero: null, piece: 'DRIVING_LICENSE', form: null, mod: null, modErr: null, telecharge: false, remplacees: false, ancienne: false }; },
+    init: function () { return { permis: 'bientot', ajoute: false, photo: true, vide: false, numero: null, piece: 'DRIVING_LICENSE', form: null, envoye: null, mod: null, modErr: null, telecharge: false, remplacees: false, ancienne: false }; },
     chemin: ['dc-chauffeurs', 'dc-liste', 'dc-ajout', 'dc-envoi', 'dc-ajoutee', 'dc-voir', 'dc-fichier', 'dc-modifier', 'dc-modifiee', 'dc-supprimer', 'dc-supprimee'],
     etapes: {
       'dc-chauffeurs': e('dc_chauffeurs', 'Chauffeurs : ouvrir un dossier', '11:00',
@@ -133,7 +136,7 @@
       'dc-nonconfirme': e('dc_nonconfirme', 'Envoi non confirmé', '11:02', 'Le fichier est parti, la réponse non : l\'écran n\'affirme ni l\'un ni l\'autre. Suppose que le back-office envoie une clé d\'idempotence.'),
       'dc-serveur': e('dc_serveur', 'Erreur du serveur à l\'envoi', '11:02', '5xx, dont le 503 non déclaré au contrat (PR #825).'),
       'dc-envoi-403': e('dc_envoi_403', 'Ajout refusé (403)', '11:02', 'Rôle retiré depuis l\'ouverture de la page.'),
-      'dc-ajoutee': e('dc_ajoutee', 'Dossier : permis remplacé', '11:02', 'Le nouveau permis est en vigueur, l\'ancien passe dans les pièces remplacées. Touchez «\u00a0Consulter\u00a0» sur la ligne du permis.',
+      'dc-ajoutee': e('dc_ajoutee', 'Dossier : permis remplacé', '11:02', 'Le nouveau permis remplace l\'ancien, qui passe dans les pièces remplacées. Envoyé avec une date passée, il reste affiché comme expiré. Touchez «\u00a0Consulter\u00a0» sur la ligne du permis.',
         { set: { ajoute: true, vide: false }, variantes: [{ label: 'Pièces remplacées affichées', go: 'dc-ajoutee', set: { remplacees: true } }] }),
 
       'dc-voir': e('dc_voir', 'Fiche d\'une pièce', '11:03', 'getDriverDocument, journalisé. Le fichier n\'est lu que sur demande.',
