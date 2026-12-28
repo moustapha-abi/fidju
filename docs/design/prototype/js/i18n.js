@@ -1131,6 +1131,7 @@ window.I18N = {
     'bo.pr.champ.fin': 'Fin',
     'bo.pr.champ.total': 'Usages au total',
     'bo.pr.champ.parp': 'Par passager',
+    'bo.pr.champ.etat': 'État',
     'bo.pr.facultatif': '(facultatif)',
     'bo.pr.codeAide': 'Lettres, chiffres et tirets, 30 au plus. Enregistré en majuscules.',
     'bo.pr.formatAFixer': '[format à confirmer]',

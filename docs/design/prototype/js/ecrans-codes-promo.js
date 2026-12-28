@@ -234,7 +234,9 @@
     return '<p class="pr-exemples">' + aFixer('bo.pr.journalContrat') + '</p><table class="fsb-table pr-journal"><caption class="fsb-cache">' + t('bo.pr.onglet.journal') + '</caption><thead><tr>' +
       ['quand', 'qui', 'champ', 'avant', 'apres'].map(function (k) { return '<th scope="col">' + t('bo.pr.j.' + k) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       journal(x, d).map(function (j) {
-        return '<tr><td>' + j.le + '</td><td>' + esc(j.qui) + '</td><td class="fsb-fort">' + t(j.champ) + '</td><td>' + (j.avant != null ? esc(j.avant) : vide) + '</td><td>' + (j.apres != null ? esc(j.apres) : vide) + '</td></tr>';
+        /* L'état (actif, inactif) est gardé par sa clé de texte ; les autres valeurs sont des données */
+        var val = function (v) { return v == null ? vide : (j.traduire ? t(v) : esc(v)); };
+        return '<tr><td>' + j.le + '</td><td>' + esc(j.qui) + '</td><td class="fsb-fort">' + t(j.champ) + '</td><td>' + val(j.avant) + '</td><td>' + val(j.apres) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
 

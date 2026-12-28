@@ -84,6 +84,15 @@
     return o;
   }
 
+  /* Activation et désactivation : le cœur les journalise comme une modification. Aucune ligne si l'état ne change pas */
+  function changerEtat(d, code, actif) {
+    d.prCode = code;
+    if (window.PR_LE_CODE(d).actif === actif) return;
+    var maj = d.prMaj || {}; maj[code] = maj[code] || {}; maj[code].actif = actif; d.prMaj = maj;
+    function etatCle(v) { return v ? 'bo.pr.actif' : 'bo.pr.inactif'; }
+    d.prJournal = [{ code: code, le: '23/10/2026 · 10:24', qui: 'Administrateur démo', champ: 'bo.pr.champ.etat', avant: etatCle(!actif), apres: etatCle(actif), traduire: true }].concat(d.prJournal || []);
+  }
+
   window.PARCOURS.push({
     id: 'p13', num: 13, titre: 'Codes promotionnels', acteur: 'Administrateur', appareils: ['bo'],
     resume: 'L’administrateur liste les codes, en crée un, le consulte avec ses usages et son journal, le modifie puis le désactive. Rubrique réservée à l’administrateur.',
@@ -105,7 +114,7 @@
         { variantes: [{ label: 'Code jamais utilisé : réduction modifiable', go: 'prl-modif-neuf' }, { label: 'Refus : utilisé entre-temps', go: 'prl-non-modifiable', erreur: true }, { label: 'Erreur du serveur', go: 'prl-modif-serveur', erreur: true }, { label: 'Réponse non reçue', go: 'prl-modif-incertain', erreur: true }] }),
       'prl-modifie': b('bo_promo_detail', 'Modification enregistrée', 'La modification s\'ajoute au journal.', function (d) { d.prNotice = 'modifie'; d.prOnglet = 'journal'; d.prf = null; d.prErr = null; d.prRefus = null; }),
       'prl-desactiver': b('bo_promo_desactiver', 'Désactiver un code', 'Confirmation : les courses déjà créées gardent leur réduction.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prNotice = null; d.prRefus = null; d.prEnvoi = false; d.prf = null; }),
-      'prl-desactive': b('bo_promo_detail', 'Code désactivé', 'Le bouton devient « Activer ».', function (d) { var code = d.prCode || 'BIENVENUE'; var maj = d.prMaj || {}; maj[code] = maj[code] || {}; maj[code].actif = false; d.prMaj = maj; d.prCode = code; d.prNotice = 'desactive'; d.prOnglet = 'usages'; }),
+      'prl-desactive': b('bo_promo_detail', 'Code désactivé', 'Le bouton devient « Activer ».', function (d) { changerEtat(d, d.prCode || 'BIENVENUE', false); d.prNotice = 'desactive'; d.prOnglet = 'usages'; }),
 
       'prl-vide': b('bo_promo_liste', 'Liste vide', 'Aucun code : la seule suite est d\'en créer un.', bo({ prListe: 'vide' })),
       'prl-chargement': b('bo_promo_liste', 'Chargement', '', bo({ prListe: 'chargement' })),
@@ -198,7 +207,7 @@
     var m = (d.prMaj || {})[code];
     if (m && 'actif' in m) actif = m.actif;
     if (actif) return 'prl-desactiver';
-    var maj = d.prMaj || {}; maj[code] = maj[code] || {}; maj[code].actif = true; d.prMaj = maj; d.prNotice = 'active';
+    changerEtat(d, code, true); d.prNotice = 'active';
     return false;
   };
   A.prDesactiver = function () { return 'prl-desactive'; };
