@@ -214,6 +214,20 @@ test.describe('Critère 2 — plusieurs chauffeurs à la fois', () => {
       await pause(300);
       mesureA = await placer(a, departA);
       mesureB = await placer(b, departB);
+      // La position est publiée de façon asynchrone et seulement tant que la course est active :
+      // l'attendre chez chaque passager avant de faire avancer les courses.
+      for (const [session, course, mesure] of [
+        [directPassagerA, courseA, mesureA],
+        [directPassagerB, courseB, mesureB],
+      ] as const) {
+        await session.attendreMessage(
+          `DRIVER_POSITION de la course ${course.id}`,
+          (m) =>
+            m.type === 'DRIVER_POSITION' &&
+            m.data['rideId'] === course.id &&
+            memeInstant(m.data['recordedAt'] as string, mesure),
+        );
+      }
 
       const attendus = async (statutA: Course['status'], statutB: Course['status']): Promise<void> => {
         expect((await operateur.lireCourse(courseA.id)).corps.status).toBe(statutA);
