@@ -305,6 +305,13 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 - **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
 - **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.
 
+### Partage du trajet (L1-RID-04, proposition 75, à valider)
+
+- **Suivi** : « Partager mon trajet » reste entre « Appeler » et « Alerte », sur deux lignes à la taille de texte par défaut. À texte agrandi, les trois actions s'empilent, les trois étapes passent en lignes et le volet défile sous le bandeau.
+- **App** : avant tout envoi, l'écran dit ce que verra le proche, que pendant la course la position du tricycle est celle du passager, et que toute personne qui reçoit le lien peut ouvrir la page. Champ du numéro précédé de « +221 » (à texte agrandi, l'indicatif passe au-dessus : aucun chiffre coupé). Ligne de raison au-dessus d'un bouton inactif. Rouge pour les échecs seulement ; sans réseau, trop de demandes et réponse perdue sont en gris.
+- **Durées** : l'app dit avant l'envoi et après « Le lien est valable 2 heures au plus, et s’arrête 15 minutes après la fin de la course. » ; « Course terminée » ou « annulée » reste servie 15 minutes (décision du 28 décembre 2026).
+- **Page du proche** : logo du client (sans slogan) et « Trajet partagé », carte de statut noire, carte du chauffeur, carte avec l'heure du relevé en toutes lettres (« Position relevée à 10:31 », jamais « en direct »), « Actualiser » de 56 px, lien « Confidentialité ». Une colonne sur téléphone ; à partir de 900 px, informations à gauche (440 px) et carte à droite. Aucune ressource tierce ni traceur ; attribution d'OpenStreetMap sur la carte.
+
 ## 6. Icônes
 
 Trait de 2 px, grille de 24 px, extrémités arrondies, couleur héritée du texte. Toujours accompagnées d'un libellé visible (ou d'un libellé accessible pour l'avatar du compte). Pas d'emoji, pas de logo de marque tierce dans le prototype : Wave et Orange Money sont écrits en toutes lettres ; leurs logos officiels pourront être ajoutés selon leurs règles d'usage.
