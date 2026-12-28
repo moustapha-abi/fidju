@@ -73,8 +73,8 @@ class RideAnonymizationMetricsExportTests {
         anonymization.anonymizeOnSchedule();
         meters.counter("fidju.ride.anonymization.failures", "constraint", "essai").increment();
 
-        // Les noms et les étiquettes figurent en clair dans le message protobuf. « essai » prouve la présence du compteur
-        // des échecs, dont le nom est aussi le début de celui de la jauge failures.consecutive.
+        // Les noms et les étiquettes figurent en clair dans le message protobuf. « essai » prouve la présence du
+        // compteur des échecs, dont le nom est aussi le début de celui de la jauge failures.consecutive.
         List<String> expected = List.of(
                 "essai",
                 "fidju.ride.anonymization.failures",
