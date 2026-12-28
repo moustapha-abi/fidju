@@ -196,6 +196,17 @@ Propriétés :
 
 Un message par passe, seulement si des courses ont été traitées : nombre de courses anonymisées et limite appliquée, comme `PlannedShiftJournalPurge`. Jamais d'identifiant de course, de numéro, de nom, de point, de libellé ni de motif. Un échec est journalisé sans les valeurs des colonnes (le message d'erreur de PostgreSQL d'une violation de contrainte peut citer la ligne : il est journalisé sous une forme réduite, nom de la contrainte seulement).
 
+Pour la supervision (« un échec répété apparaît »), le cœur tient quatre mesures Micrometer. Elles ne touchent ni la santé ni la disponibilité (`readiness`), et aucune étiquette ne porte de donnée d'une course.
+
+| Mesure | Type | Contenu |
+| --- | --- | --- |
+| `fidju.ride.anonymization.failures` | compteur | passes en échec ; étiquette `constraint` (nom de la contrainte, ou `inconnue`) |
+| `fidju.ride.anonymization.rides` | compteur | courses anonymisées, lots validés avant un échec compris |
+| `fidju.ride.anonymization.failures.consecutive` | jauge | passes en échec d'affilée ; 0 après une passe réussie |
+| `fidju.ride.anonymization.last.success` | jauge | fin de la dernière passe réussie, en secondes depuis l'époque ; `NaN` tant qu'aucune |
+
+Les jauges vivent en mémoire et repartent à zéro au redémarrage. Une `Error` Java (mémoire épuisée, par exemple) n'est pas comptée en échec : l'âge de `last.success` sert de filet. La collecte, l'exposition des points d'accès et le seuil d'alerte restent à `devops`.
+
 ### 5.6 Invariant avec les réponses mémorisées
 
 Les réponses mémorisées sont supprimées à 30 jours (ADR 0047, point 6), à 24 heures pour `pricing` (ADR 0035). Toute table de réponses mémorisées qui recopie une course ou l'un de ses champs visés garderait, si sa durée était allongée au-delà de 12 mois, une copie non anonymisée. Aujourd'hui : `ride_idempotent_requests` (la course), `payment_idempotent_requests` (paiement d'une course), `pricing_idempotent_requests` (points de l'estimation reprise), `safety_idempotent_requests` (alerte d'une course, avec sa position). Pour ne dépendre d'aucun inventaire à tenir à jour, le contrôle porte sur **toutes** les tables de réponses mémorisées du cœur : le cœur refuse de démarrer si l'une des durées `fidju.<module>.idempotent-responses.retention` (`account`, `driver`, `payment`, `pricing`, `ride`, `safety`, `tracking`, et tout module qui en ajoutera une) atteint la durée d'anonymisation. Une nouvelle table de réponses mémorisées entre dans ce contrôle dans la pull request qui la crée ; le test de démarrage les énumère toutes.
