@@ -80,6 +80,28 @@ class RideUnpaidQueries implements RideQueries {
                         RideView.of(ride, VehicleSummary.of(fleet.getVehicle(ride.vehicleId())), reader)));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ReceiptRide> findReceiptRide(UUID rideId) {
+        Objects.requireNonNull(rideId, "rideId");
+        return rides.findById(rideId)
+                .map(ride -> new ReceiptRide(
+                        ride.id(),
+                        ride.status(),
+                        ride.passengerId(),
+                        ride.startedAt(),
+                        ride.completedAt(),
+                        ride.pickup() == null ? null : ride.pickup().label(),
+                        ride.dropoff() == null ? null : ride.dropoff().label(),
+                        ride.announcedPriceXof(),
+                        ride.discountXof(),
+                        ride.paymentMethod().name(),
+                        ride.paid() == null
+                                ? null
+                                : new Settlement(
+                                        ride.paid().paymentId(), ride.paid().finalPriceXof(), ride.paid().at())));
+    }
+
     private static OfferedPlace offeredPlace(Place place) {
         return place == null ? null : new OfferedPlace(place.point(), place.label(), place.landmarkId());
     }
