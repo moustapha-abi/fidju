@@ -159,7 +159,9 @@
     else if (etat === 'erreur') corps = msg('av', t('bo.pr.erreurTitre'), t('bo.pr.erreurTexte')) + '<div class="pr-apres">' + bouton(t('bo.pr.reessayer'), { act: 'prRelire', ic: 'actualiser' }) + '</div>';
     else if (etat === 'vide') corps = '<div class="pr-vide">' + ic('tarif', 32) + '<b>' + t('bo.pr.videTitre') + '</b><p>' + t('bo.pr.videTexte') + '</p>' + bouton(t('bo.pr.creer'), { p: true, ic: 'plus', act: 'prNouveau' }) + '</div>';
     else {
-      var l = CODES.map(function (x) { return leCode({ prCode: x.code, prMaj: d.prMaj }); }).filter(function (x) {
+      /* Codes d'exemple, puis ceux créés dans le prototype */
+      var crees = Object.keys(d.prMaj || {}).filter(function (code) { return !window.PR_EXISTE(code); });
+      var l = CODES.map(function (x) { return x.code; }).concat(crees).map(function (code) { return leCode({ prCode: code, prMaj: d.prMaj }); }).filter(function (x) {
         if (d.prRech) return x.code === d.prRech.toUpperCase();
         return d.prFiltre === 'actifs' ? x.actif : (d.prFiltre === 'inactifs' ? !x.actif : true);
       });

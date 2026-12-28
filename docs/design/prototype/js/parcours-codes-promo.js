@@ -70,6 +70,12 @@
       for (k in plus) d[k] = typeof plus[k] === 'object' && plus[k] ? copie(plus[k]) : plus[k];
     };
   }
+  /* Retour à la liste dans un parcours : la vue repart de zéro, les codes créés ou changés et le journal restent */
+  function vueListe(d) {
+    var maj = d.prMaj, journal = d.prJournal;
+    bo({})(d);
+    d.prMaj = maj; d.prJournal = journal;
+  }
   var MODIF = { code: 'BIENVENUE', lib: 'Exemple : lancement', type: 'montant', val: '100', debut: '01/10/2026 00:00', fin: '31/12/2026 00:00', total: '50', parp: '1' };
   function b(ecran, titre, note, set, plus) {
     var o = { app: 'bo', ecran: ecran, titre: titre, heure: '10:24', note: note }, k;
@@ -85,13 +91,13 @@
     init: function () { var d = {}; bo({})(d); return d; },
     chemin: ['prl-liste', 'prl-creation', 'prl-envoi', 'prl-cree', 'prl-detail', 'prl-journal', 'prl-modif', 'prl-desactiver', 'prl-desactive'],
     etapes: {
-      'prl-liste': b('bo_promo_liste', 'Liste des codes', 'Actif ou non, période, usages consommés sur le total. Un usage libéré par une annulation ne compte pas.', bo({}),
+      'prl-liste': b('bo_promo_liste', 'Liste des codes', 'Actif ou non, période, usages consommés sur le total. Un usage libéré par une annulation ne compte pas.', vueListe,
         { variantes: [{ label: 'Liste vide', go: 'prl-vide' }, { label: 'Chargement', go: 'prl-chargement' }, { label: 'Erreur du serveur', go: 'prl-erreur', erreur: true }, { label: 'Recherche sans résultat', go: 'prl-aucun' }, { label: 'Rôle opérateur : refus', go: 'prl-refus', erreur: true }] }),
       'prl-creation': b('bo_promo_creation', 'Créer un code', 'Touchez « Créer le code » : les champs sont contrôlés. Aucune valeur n\'est proposée par défaut dans l\'application ; ici la saisie d\'exemple est prête.', function (d) { if (!d.prf) { d.prf = copie(SAISIE); d.prErr = null; d.prRefus = null; d.prEnvoi = false; } },
         { variantes: [{ label: 'Volet vide', go: 'prl-creation-vide' }, { label: 'Saisies refusées', go: 'prl-invalide', erreur: true }, { label: 'Code déjà utilisé', go: 'prl-existe', erreur: true }, { label: 'Pourcentage à 100', go: 'prl-pourcent' }] }),
       'prl-envoi': b('bo_promo_creation', 'Envoi en cours', 'La demande porte une clé d\'idempotence : un renvoi ne crée pas un second code.', function (d) { if (!d.prf) d.prf = copie(SAISIE); d.prEnvoi = true; d.prRefus = null; },
         { evt: { label: 'Le serveur accepte', go: 'prl-cree' }, variantes: [{ label: 'Erreur du serveur', go: 'prl-serveur', erreur: true }, { label: 'Réponse non reçue', go: 'prl-incertain', erreur: true }, { label: 'Code déjà utilisé', go: 'prl-existe', erreur: true }] }),
-      'prl-cree': b('bo_promo_detail', 'Code créé', 'La page du code s\'ouvre, sans usage.', function (d) { var code = d.prf ? d.prf.code.toUpperCase() : SAISIE.code; var p = d.prf || SAISIE; var maj = {}; maj[code] = { lib: p.lib || null, type: p.type, val: +p.val, debut: p.debut, fin: p.fin || null, total: p.total ? +p.total : null, parp: p.parp ? +p.parp : null, actif: p.actif !== false }; d.prCode = code; d.prMaj = maj; d.prNotice = 'cree'; d.prOnglet = 'usages'; d.prEnvoi = false; d.prf = null; d.prErr = null; d.prRefus = null; }),
+      'prl-cree': b('bo_promo_detail', 'Code créé', 'La page du code s\'ouvre, sans usage.', function (d) { var code = d.prf ? d.prf.code.toUpperCase() : SAISIE.code; var p = d.prf || SAISIE; var maj = d.prMaj || {}; maj[code] = { lib: p.lib || null, type: p.type, val: +p.val, debut: p.debut, fin: p.fin || null, total: p.total ? +p.total : null, parp: p.parp ? +p.parp : null, actif: p.actif !== false }; d.prCode = code; d.prMaj = maj; d.prNotice = 'cree'; d.prOnglet = 'usages'; d.prEnvoi = false; d.prf = null; d.prErr = null; d.prRefus = null; }),
       'prl-detail': b('bo_promo_detail', 'Détail et usages', 'Résumé du code et usages : code, passager au numéro masqué, course, réduction, état.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prOnglet = 'usages'; d.prUsages = null; d.prNotice = null; d.prf = null; d.prErr = null; d.prRefus = null; d.prEnvoi = false; },
         { variantes: [{ label: 'Code sans usage', go: 'prl-sans-usage' }, { label: 'Usages en échec', go: 'prl-usages-erreur', erreur: true }] }),
       'prl-journal': b('bo_promo_detail', 'Journal des modifications', 'Qui, quand, avant, après. Le contrat 3.29.0 n\'a pas encore de route pour lire ce journal (question à l\'architecte).', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prOnglet = 'journal'; d.prNotice = null; d.prf = null; }),
@@ -162,13 +168,15 @@
   A.prCreer = function (v, d) {
     if (!controler(d, true)) return false;
     d.prf.code = d.prf.code.trim().toUpperCase();
-    if (window.PR_EXISTE(d.prf.code)) { d.prRefus = 'existe'; return false; }
+    if (window.PR_EXISTE(d.prf.code) || (d.prMaj || {})[d.prf.code]) { d.prRefus = 'existe'; return false; }
     return 'prl-envoi';
   };
   A.prEnregistrer = function (v, d) {
     if (!controler(d, false)) return false;
     var code = d.prCode || 'BIENVENUE', p = d.prf, maj = d.prMaj || {}, avant = maj[code] || {};
     var nouveau = { lib: p.lib || null, val: +p.val, debut: p.debut, fin: p.fin || null, total: p.total ? +p.total : null, parp: p.parp ? +p.parp : null };
+    /* Le type ne se modifie pas : celui d'un code créé dans le prototype est gardé, comme son état */
+    if ('type' in avant) nouveau.type = avant.type;
     if ('actif' in avant) nouveau.actif = avant.actif;
     maj[code] = nouveau; d.prMaj = maj;
     d.prJournal = [{ code: code, le: '23/10/2026 · 10:24', qui: 'Administrateur démo', champ: 'bo.pr.champ.total', avant: '50', apres: p.total || '—' }].concat(d.prJournal || []);
