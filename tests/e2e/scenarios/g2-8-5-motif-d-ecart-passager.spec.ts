@@ -12,9 +12,18 @@ import { expect, test } from '../outils/fixtures';
  * s'appelle `g2-8-5-…` : il passe après les scénarios qui exigent des paramètres « jamais saisis » et avant
  * `g2-8-attribution-…`.
  *
+ * Le même message est contrôlé pour `payment.recordedBy.userId` (nul chez le passager). La valeur rendue au passager
+ * par REST (`getPayment`, `listRidePayments`) reste une question ouverte (ADR 0076) : aucun attendu ici.
+ *
  * Preuves : JRN-API (passager, opérateur, chauffeur, gestionnaire), TRAMES (`/topic/rides/{rideId}/status` du
  * passager).
  */
+
+/** Schéma `Actor` du contrat, champs lus ici. */
+interface Auteur {
+  userId?: string | null;
+  role?: string;
+}
 
 test.describe('Critère 7 — motif d\'écart et passager', () => {
   test('G2-7.6 (passager) · écart à l\'encaissement : le passager lit son paiement sans le motif, en REST et en temps réel [L1-PAY-01, L1-DRV-02, ADR 0046, question 40, getPayment, listRidePayments]', async ({
@@ -57,6 +66,8 @@ test.describe('Critère 7 — motif d\'écart et passager', () => {
         const lu = await client.lirePaiement(paymentId);
         expect(lu.statut, `${nom} : ${JSON.stringify(lu.corps)}`).toBe(200);
         expect(lu.corps.discrepancyReason, nom).toBe(motif);
+        // Le compte de l'auteur est bien enregistré : son absence chez le passager, plus bas, n'est pas un vide.
+        expect((lu.corps as { recordedBy?: Auteur }).recordedBy?.userId, nom).toBe(identite.driverId);
       }
     });
 
@@ -97,7 +108,7 @@ test.describe('Critère 7 — motif d\'écart et passager', () => {
       }
     });
 
-    await test.step('Temps réel : PAYMENT_RECEIVED arrive au passager sans le motif', async () => {
+    await test.step('Temps réel : PAYMENT_RECEIVED arrive au passager sans le motif ni le compte de l\'encaisseur', async () => {
       const recu = await passagerStomp.attendreMessage(
         'PAYMENT_RECEIVED',
         (m) => m.type === 'PAYMENT_RECEIVED' && m.data['rideId'] === course.id,
@@ -105,6 +116,11 @@ test.describe('Critère 7 — motif d\'écart et passager', () => {
       const paiement = recu.data['payment'] as Record<string, unknown>;
       expect(paiement['amountXof']).toBe(declare);
       expect(Object.keys(paiement), 'payment sans discrepancyReason').not.toContain('discrepancyReason');
+      // Contrat (`Actor.userId`) et `websocket.md`, section 3.4 : `userId` à `null` pour le passager, le rôle reste.
+      const auteur = paiement['recordedBy'] as Auteur | null | undefined;
+      expect(auteur?.role, 'recordedBy.role reste rendu').toBe('DRIVER');
+      expect(auteur?.userId ?? null, 'recordedBy.userId nul ou absent').toBeNull();
+      expect(JSON.stringify(paiement), 'compte du chauffeur ailleurs dans data.payment').not.toContain(identite.driverId);
       expect(JSON.stringify(passagerStomp.messages)).not.toContain(motif);
       expect(passagerStomp.erreurs).toEqual([]);
     });

@@ -240,6 +240,11 @@ class UnpaidRideListingBoundTests {
         }
 
         @Override
+        public Optional<ReceiptRide> findReceiptRide(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<RideSearch> findSearch(UUID rideId) {
             throw new UnsupportedOperationException();
         }

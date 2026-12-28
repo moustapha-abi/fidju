@@ -239,6 +239,21 @@ class ApiOperation {
     path: '/api/v1/safety/ratings',
   );
 
+  /// Enregistre ou renouvelle le jeton push de l'installation (L1-NOT-01). Porte
+  /// `Idempotency-Key`. Chemin à paramètre : `installationId`.
+  static const ApiOperation registerPushDevice = ApiOperation(
+    operationId: 'registerPushDevice',
+    method: 'PUT',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
+  /// Retire l'installation du compte connecté (déconnexion). Porte `Idempotency-Key`.
+  static const ApiOperation unregisterPushDevice = ApiOperation(
+    operationId: 'unregisterPushDevice',
+    method: 'DELETE',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
   /// Reçu d'une course `PAYEE` (L1-PAY-04) : le passager ne voit que ceux de ses courses.
   /// Lecture seule, chemin à paramètre ; course non payée : `409 RIDE_NOT_PAID`.
   static const ApiOperation getRideReceipt = ApiOperation(
@@ -279,6 +294,8 @@ class ApiOperation {
     listMyPlannedShifts,
     reportRideIssue,
     rateRide,
+    registerPushDevice,
+    unregisterPushDevice,
     getRideReceipt,
   ];
 
