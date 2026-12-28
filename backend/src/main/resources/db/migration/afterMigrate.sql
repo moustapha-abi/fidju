@@ -404,3 +404,15 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal du dossier chauffeur (L1-DRV-03, V62) : en ajout seul. Aucune purge n'existe (durée de conservation non
+-- fixée) ; une purge future rendra DELETE à fidju_app dans la même pull request.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V62.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".driver_document_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".driver_document_access_traces FROM fidju_app;
+    END IF;
+END
+$$;

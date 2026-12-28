@@ -1,0 +1,69 @@
+package sn.fidju.driver;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import org.junit.jupiter.api.Test;
+import org.springframework.util.unit.DataSize;
+
+/** Chiffrement des pièces du dossier chauffeur. Clés factices de test. */
+class DriverDocumentCipherTests {
+
+    private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
+    private static final byte[] CLEAR = "contenu-en-clair-de-la-piece".getBytes(StandardCharsets.UTF_8);
+
+    private static DriverDocumentCipher cipher(String key) {
+        return new DriverDocumentCipher(new DriverDocumentProperties(key, DataSize.ofMegabytes(1)));
+    }
+
+    @Test
+    void encryptsWithoutKeepingTheClearTextAndDecryptsBack() {
+        byte[] sealed = cipher(KEY).encrypt(CLEAR, "piece-1");
+
+        assertThat(new String(sealed, StandardCharsets.ISO_8859_1)).doesNotContain("contenu-en-clair");
+        assertThat(cipher(KEY).decrypt(sealed, "piece-1")).isEqualTo(CLEAR);
+        assertThat(cipher(KEY).encrypt(CLEAR, "piece-1")).isNotEqualTo(sealed);
+    }
+
+    @Test
+    void refusesAnAlteredContentAnotherContextOrAnotherKey() {
+        byte[] sealed = cipher(KEY).encrypt(CLEAR, "piece-1");
+        byte[] altered = sealed.clone();
+        altered[altered.length - 1] ^= 1;
+        byte[] otherKey = new byte[32];
+        otherKey[0] = 1;
+
+        assertThatThrownBy(() -> cipher(KEY).decrypt(altered, "piece-1")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> cipher(KEY).decrypt(sealed, "piece-2")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> cipher(Base64.getEncoder().encodeToString(otherKey)).decrypt(sealed, "piece-1"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void withoutKeyNothingIsEncrypted() {
+        assertThatThrownBy(() -> cipher("").encrypt(CLEAR, "piece-1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("non configurée");
+    }
+
+    @Test
+    void anInvalidKeyStopsTheStartupWithoutBeingQuoted() {
+        String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
+
+        assertThatThrownBy(() -> cipher(shortKey))
+                .isInstanceOf(IllegalStateException.class)
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(shortKey));
+        assertThatThrownBy(() -> cipher("pas du base64 !")).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void theKeyIsNeverInTheTextOfThePropertiesAndTheSizeIsBounded() {
+        assertThat(new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1)).toString()).doesNotContain(KEY);
+        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(11)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofBytes(0)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}
