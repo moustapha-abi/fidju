@@ -46,6 +46,11 @@
  * {@code /api/v1/cash-handovers/{cashHandoverId}/cash-payments}, {@code listCashHandoverPayments}, réservée au
  * gestionnaire de flotte et à l'administrateur), lus par la SPI {@link sn.fidju.driver.ShiftCollections}.
  *
+ * <p>L1-DRV-03, partie 1 : pièces du dossier chauffeur (routes {@code /api/v1/drivers/{driverId}/documents} et
+ * {@code /api/v1/drivers/{driverId}/documents/{documentId}}), internes au module : téléversement (qui remplace la pièce
+ * en vigueur du même type), liste et consultation ; numéro et fichier chiffrés avant écriture ; journal de chaque accès
+ * (tables {@code driver_documents}, {@code driver_document_files}, {@code driver_document_access_traces}, V62).
+ *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
  * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
  * ({@link sn.fidju.driver.ShiftQueries#findShift}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des

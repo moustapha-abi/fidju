@@ -48,7 +48,16 @@ enum DriverErrorCode {
     /** 422 : début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur. */
     PLANNED_SHIFT_START_IN_PAST(422, "Début de créneau dans le passé"),
     /** 422 : kilométrage inférieur au dernier kilométrage connu. */
-    ODOMETER_INVALID(422, "Kilométrage invalide");
+    ODOMETER_INVALID(422, "Kilométrage invalide"),
+    /** 422 : fichier d'une pièce du dossier chauffeur vide, d'un format non accepté ou trop volumineux. */
+    DOCUMENT_FILE_INVALID(422, "Fichier de pièce invalide"),
+    /** 422 : permis de conduire sans date d'expiration. */
+    DOCUMENT_EXPIRY_REQUIRED(422, "Date d'expiration obligatoire"),
+    /**
+     * 503 : image de pièce non traitée, une autre image étant en cours de traitement au-delà de l'attente maximale
+     * ({@code uploadDriverDocument}). La réponse porte {@code Retry-After}.
+     */
+    DOCUMENT_PROCESSING_BUSY(503, "Traitement des pièces occupé");
 
     private final int httpStatus;
     private final String title;
