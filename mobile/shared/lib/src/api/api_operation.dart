@@ -211,6 +211,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/payments/wave-qr',
   );
 
+  /// Planning du chauffeur connecté (`DRIVER`, L1-DRV-04) : page de créneaux triée par
+  /// début croissant, sans `from` à partir de l'heure courante. Lecture seule.
+  static const ApiOperation listMyPlannedShifts = ApiOperation(
+    operationId: 'listMyPlannedShifts',
+    method: 'GET',
+    path: '/api/v1/driver/planned-shifts',
+  );
+
   /// Signalement d'un problème après la course (`DRIVER` ou `PASSENGER`) : course `TERMINEE`,
   /// `PAYEE`, ou `ANNULEE` après attribution (sinon `409 RIDE_NOT_FINISHED`). La course est dans
   /// le corps (`rideId`), pas dans le chemin. Porte `Idempotency-Key`, obligatoire. L'app
@@ -260,6 +268,7 @@ class ApiOperation {
     declineDispatchOffer,
     recordCashPayment,
     declareWaveQrPayment,
+    listMyPlannedShifts,
     reportRideIssue,
     rateRide,
   ];
