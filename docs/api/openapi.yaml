@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.29.0
+  version: 3.34.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -595,7 +595,8 @@ tags:
          Wave en attente » avec le bouton « Encaisser en espèces ». Tant que le délai n'a jamais
          été saisi, la course n'a pas d'échéance (voir « Délai d'attente jamais saisi » ci-dessous).
       3. **Paiement mobile** : le passager valide le paiement (`initiateMobileMoneyPayment`,
-         uniquement sur une course `TERMINEE`) ; la notification serveur du fournisseur le passe
+         uniquement sur une course `TERMINEE`, quel que soit le mode prévu, `CASH` compris depuis
+         3.34.0 : voir « Paiement Wave en ligne sur une course prévue en espèces » ci-dessous) ; la notification serveur du fournisseur le passe
          `SUCCEEDED` et la course `PAYEE` (message `PAYMENT_RECEIVED`).
       4. **Repli en espèces** : si le paiement échoue, est abandonné ou n'aboutit pas avant
          l'échéance (message `PAYMENT_TIMEOUT`), le chauffeur encaisse en espèces
@@ -680,6 +681,33 @@ tags:
         (`declareWaveQrPayment`, depuis 3.21.0), ni relancé en Orange Money (dernier paiement mobile
         `ORANGE_MONEY`, voir « Relance en Orange Money » ci-dessous, depuis 3.8.1).
 
+      **Paiement Wave en ligne sur une course prévue en espèces** (question 123 de
+      `docs/api/README.md`, option C, tranchée le 28 décembre 2026 par le product owner titulaire ;
+      L1-PAY-02 ; depuis 3.34.0). Le passager peut payer par Wave en ligne une course `TERMINEE`
+      prévue en espèces (`paymentMethod` à `CASH`) : `initiateMobileMoneyPayment` l'accepte comme
+      pour une course prévue `WAVE`. Le mode prévu (`Ride.paymentMethod`) n'est pas modifié, et la
+      course n'a toujours pas d'échéance (`mobilePaymentDeadlineAt` reste `null` : l'échéance ne
+      se pose qu'au passage à `TERMINEE` d'une course en mode mobile). Une telle course a aussi un
+      **paiement Wave en attente**, au sens du refus de fermeture du service
+      (`409 WAVE_PAYMENT_PENDING`), quand toutes ces conditions sont réunies, à l'heure du serveur :
+
+      - la course est `TERMINEE` et son mode prévu n'est pas `WAVE` ;
+      - son **dernier** paiement mobile est un paiement Wave en ligne (`Payment.method` à `WAVE`,
+        `Payment.channel` à `ONLINE_CHECKOUT`) `PENDING` ;
+      - la session du fournisseur n'est pas expirée : heure du serveur antérieure à
+        `Payment.expiresAt`, même si le paiement n'est pas encore passé `EXPIRED`. Une session sans
+        expiration connue (`expiresAt` à `null`) ne cesse d'être en attente que par l'une des fins
+        ci-dessous (question 125 de `docs/api/README.md`).
+
+      Sans délai d'attente, l'attente commence à l'initiation, pas à la fin de la course : tant que
+      le passager n'a lancé aucun paiement en ligne, la course prévue en espèces ne bloque pas la
+      fermeture, comme avant 3.34.0. Elle cesse dès que ce paiement est confirmé, refusé ou
+      abandonné (`SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`), ou remplacé par un encaissement en
+      espèces (`recordCashPayment`) ou par une déclaration par le QR fixe du marchand
+      (`declareWaveQrPayment`), qui l'annulent comme pour une course prévue `WAVE`. La règle des
+      courses prévues `WAVE` (définition ci-dessus, délai d'attente, question 58 pour une course
+      sans échéance) et celle d'Orange Money (« Relance en Orange Money ») ne changent pas.
+
       **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
       owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
       la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
@@ -710,7 +738,8 @@ tags:
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
       fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`, qui désigne les
-      courses en attente dans `pendingWaveRides` depuis 3.22.0) ; l'encaissement
+      courses en attente dans `pendingWaveRides` depuis 3.22.0, et les courses prévues en espèces
+      dont un paiement Wave en ligne est en attente depuis 3.34.0) ; l'encaissement
       en espèces reste permis à tout moment et lève ce refus, de même que la déclaration par le QR
       fixe du marchand (`declareWaveQrPayment`, depuis 3.21.0). Aucun encaissement n'est jamais
       déclaré à la place du chauffeur.
@@ -2099,6 +2128,17 @@ paths:
         abandonné. Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant
         qu'aucun paiement mobile n'a été lancé pour la course, l'attente court et la fermeture reste
         refusée jusqu'à l'échéance (ADR 0061, décision 6).
+
+        **Course prévue en espèces payée par Wave en ligne** (question 123 de `docs/api/README.md`,
+        option C, tranchée le 28 décembre 2026 ; depuis 3.34.0) : une course `TERMINEE` du service
+        dont le mode prévu n'est pas `WAVE`, et dont le dernier paiement mobile est un paiement Wave
+        en ligne `PENDING` à la session non expirée (`Payment.expiresAt`), est aussi en attente :
+        `409 WAVE_PAYMENT_PENDING`, et la course est désignée dans `pendingWaveRides`
+        (`mobilePaymentDeadlineAt` à `null`). Aucun délai d'attente ne court pour elle : une telle
+        course sans paiement en ligne lancé ne bloque pas. Le refus cesse quand le paiement est
+        confirmé, refusé, abandonné ou expiré, ou que le chauffeur encaisse en espèces ou déclare
+        la course payée par le QR fixe du marchand. Définition complète dans la description du tag
+        `payment` (« Paiement Wave en ligne sur une course prévue en espèces »).
 
         **Course Wave sans échéance** (délai d'attente jamais saisi, depuis 3.14.0) : une course
         `TERMINEE` en mode `WAVE` terminée avant la première saisie de
@@ -5291,7 +5331,15 @@ paths:
       description: |
         Le passager valide le paiement de sa course après la course (ADR 0009) : l'initiation n'est
         possible que sur une course `TERMINEE` (`409 PAYMENT_NOT_ALLOWED_IN_STATUS` pour tout autre
-        statut). Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
+        statut), quel que soit le mode prévu à la commande (`Ride.paymentMethod`) : une course
+        prévue en espèces (`CASH`) peut être payée par Wave en ligne (question 123 de
+        `docs/api/README.md`, option C, tranchée le 28 décembre 2026 ; depuis 3.34.0). Le mode
+        prévu n'est pas modifié. Sur une course prévue en espèces, le paiement `PENDING` bloque la
+        fermeture du service du chauffeur (`closeShift`, `closeShiftByManager` :
+        `409 WAVE_PAYMENT_PENDING`) jusqu'à sa fin ou à l'expiration de sa session (`expiresAt`),
+        voir « Paiement Wave en ligne sur une course prévue en espèces » dans la description du tag
+        `payment` ; l'encaissement en espèces et la déclaration par le QR fixe du marchand
+        l'annulent. Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
         fixé par le serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et
         renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
         fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
@@ -5300,7 +5348,13 @@ paths:
         `TERMINEE`, `mobilePaymentDeadlineAt` à `null`, depuis 3.14.0) : acceptation ou refus de
         l'initiation **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
         fixée d'ici la décision. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
-        `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
+        `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. **Wave non configuré** (question 124 de
+        `docs/api/README.md`, option A, tranchée le 28 décembre 2026 ; depuis 3.34.0) : tant
+        qu'aucun fournisseur Wave n'est configuré dans le déploiement du cœur (état par défaut),
+        `WAVE` renvoie aussi `422 PAYMENT_PROVIDER_NOT_AVAILABLE`, avant tout appel au fournisseur ;
+        rien n'est écrit, la course ne change pas, et le passager paie en espèces ou par le QR fixe
+        du marchand. Ce refus est une erreur métier, mémorisée avec la clé d'idempotence ; une
+        nouvelle tentative après la configuration se fait avec une nouvelle clé. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
         `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`, `502 PAYMENT_PROVIDER_ERROR`.
       x-roles: [PASSENGER]
       parameters:
@@ -6701,7 +6755,8 @@ components:
               minItems: 1
               description: |
                 Toutes les courses du service dont le paiement Wave est en attente au moment du
-                contrôle (définition dans la description du tag `payment`). Ordre non fixé par le
+                contrôle (définition dans la description du tag `payment`), courses prévues en
+                espèces avec un paiement Wave en ligne en attente comprises depuis 3.34.0. Ordre non fixé par le
                 contrat. Mémorisée avec la clé d'idempotence et rendue à l'identique lors d'un rejeu
                 (voir `closeShift`).
               items:
@@ -6727,10 +6782,12 @@ components:
           format: date-time
           description: |
             Échéance du délai d'attente du paiement mobile (`Ride.mobilePaymentDeadlineAt`), en UTC.
-            Une course sans échéance n'est jamais désignée (question 58, réponse A, depuis 3.22.1) :
-            le champ est donc toujours renseigné en pratique. Le type reste nullable, sans
-            changement du schéma publié en 3.22.0 (un changement de type est une rupture, règle 2 du
-            README du contrat).
+            Une course prévue `WAVE` sans échéance n'est jamais désignée (question 58, réponse A,
+            depuis 3.22.1). Depuis 3.34.0, une course prévue en espèces dont un paiement Wave en
+            ligne est en attente est désignée avec `null` : elle n'a pas d'échéance d'attente, son
+            attente finit avec la session du fournisseur (question 123 du README du contrat,
+            option C). Le type était déjà nullable depuis 3.22.0 ; un client qui suppose le champ
+            toujours renseigné doit traiter `null` (« sans échéance »).
     ErrorCode:
       type: string
       description: |
@@ -6778,7 +6835,7 @@ components:
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
-        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`), y compris, depuis 3.34.0, une course prévue en espèces dont un paiement Wave en ligne est `PENDING` (question 123 du README du contrat, option C) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
@@ -6809,7 +6866,7 @@ components:
         | `PAYMENT_ALREADY_COMPLETED` | 409 | Course déjà payée |
         | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
-        | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert : Orange Money au lot 1, ou déclaration par le QR fixe du marchand quand son réglage est inactif (`declareWaveQrPayment`, ADR 0089, depuis 3.26.0) |
+        | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert : Orange Money au lot 1, déclaration par le QR fixe du marchand quand son réglage est inactif (`declareWaveQrPayment`, ADR 0089, depuis 3.26.0), ou paiement Wave en ligne quand aucun fournisseur Wave n'est configuré dans le déploiement du cœur (`initiateMobileMoneyPayment`, question 124 du README du contrat, depuis 3.34.0) |
         | `PAYMENT_AMOUNT_MISMATCH` | 422 | Montant déclaré différent du montant dû de la course (`declareWaveQrPayment`, depuis 3.21.0 ; règle confirmée par le product owner titulaire, ADR 0082, décision 3) |
         | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
         | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
