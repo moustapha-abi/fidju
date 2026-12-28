@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import {
   CHAUFFEUR_DE_TEST,
+  SECOND_CHAUFFEUR_DE_TEST,
   ecartsDuJeton,
   identifiantClientTablette,
   preparerChauffeur,
@@ -363,6 +364,22 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
     expect(texte).not.toContain(MOT_DE_PASSE_TEST);
     expect(texte).not.toContain('Bearer');
     expect(texte).not.toContain('jeton-admin');
+  });
+
+  test('le second chauffeur a son véhicule, sa tablette, son compte et son client, sans toucher au premier (G2-2.14)', async () => {
+    const premier = await preparerChauffeur(config());
+    const second = await preparerChauffeur(config(), SECOND_CHAUFFEUR_DE_TEST);
+
+    for (const cle of ['driverId', 'tabletId', 'vehicleId', 'clientId', 'username'] as const) {
+      expect(second.identite[cle], cle).not.toBe(premier.identite[cle]);
+    }
+    expect(etat.vehicules).toHaveLength(2);
+    expect(etat.tablettes).toHaveLength(2);
+    expect(etat.comptes).toHaveLength(2);
+    expect(etat.clients).toHaveLength(2);
+    expect(etat.utilisateurs).toHaveLength(2);
+    expect(etat.tablettes.find((t) => t.id === premier.identite.tabletId)?.vehicleId).toBe(premier.identite.vehicleId);
+    expect(etat.tablettes.find((t) => t.id === second.identite.tabletId)?.vehicleId).toBe(second.identite.vehicleId);
   });
 
   test('relancée, la préparation retrouve tout et ne crée rien de plus (idempotence)', async () => {
