@@ -5372,8 +5372,8 @@ paths:
         corps : le cœur rend la réponse mémorisée (même lien, même `smsSent`) sans créer de second
         lien ni renvoyer de SMS (section « Idempotence »).
 
-        Restent ouverts (`docs/api/README.md`, questions 130 à 135) : plafond, coût et texte du SMS,
-        conservation du numéro saisi, adresse de la page, sens exact de `smsSent`.
+        Restent ouverts (`docs/api/README.md`, questions 130 à 132, 134 et 135) : plafond, coût et
+        texte du SMS, adresse de la page, sens exact de `smsSent`.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -5439,8 +5439,10 @@ paths:
 
         **Lien arrêté.** Lien inconnu, lien dont `expiresAt` est passé, lien arrêté 15 minutes après
         la fin de la course, ou lien d'un passager qui a demandé la suppression de son compte : la
-        même réponse `404 SHARE_LINK_NOT_FOUND`, au corps identique, qui ne dit rien de la course
-        ni de la raison.
+        même réponse `404 SHARE_LINK_NOT_FOUND` : mêmes `type`, `title`, `status`, `code` et
+        `detail` ; `instance` absent ou sans le jeton ; seul `traceId` varie. Elle ne dit rien de la
+        course ni de la raison. Le jeton du chemin est masqué dans les journaux d'accès et
+        d'application.
       security: []
       x-roles: []
       responses:
@@ -10781,7 +10783,8 @@ components:
             - $ref: '#/components/schemas/PhoneNumber'
           description: |
             Numéro du proche qui reçoit le lien par SMS. Jamais rendu par `getSharedRide`.
-            Conservation après l'envoi : non fixée (`docs/api/README.md`, question 133).
+            Non gardé après l'envoi (registre, R26 ; politique de confidentialité, §3.2) ; seul le
+            journal des SMS en garde une forme masquée.
     RideShareLink:
       type: object
       required: [token, url, expiresAt, smsSent]
@@ -10790,7 +10793,10 @@ components:
           type: string
           minLength: 16
           maxLength: 128
-          description: Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
+          description: |
+            Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
+            Le cœur n'en garde qu'un condensat ; la réponse est mémorisée 72 heures avec la clé
+            d'idempotence (ADR 0014), et le lien est sans effet une fois arrêté.
         url:
           type: string
           format: uri
