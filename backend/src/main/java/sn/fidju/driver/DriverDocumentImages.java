@@ -3,6 +3,8 @@ package sn.fidju.driver;
 import java.awt.Graphics2D;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBuffer;
+import java.awt.image.SampleModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,6 +12,7 @@ import java.util.Arrays;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -19,6 +22,10 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
  * Ré-encodage des images JPEG et PNG avant leur chiffrement (issue #33, constat C17 ; registre T4) : seuls les pixels
  * sont gardés. EXIF (dont la position GPS), XMP, commentaires et octets ajoutés autour de l'image disparaissent.
  * L'orientation EXIF d'un JPEG est d'abord appliquée aux pixels, pour que la pièce reste à l'endroit.
+ *
+ * <p>La mémoire d'un décodage est bornée avant celui-ci, d'après l'en-tête : dimensions, puis octets des pixels décodés
+ * (profondeur et nombre de canaux annoncés), copie de la rotation comprise. {@link DriverDocumentImageGate} n'en laisse
+ * passer qu'un à la fois.
  *
  * <p>Les flux d'images restent en mémoire : les classes {@code MemoryCache...} évitent le cache disque de
  * {@code ImageIO}, qui écrirait la pièce en clair.
@@ -31,21 +38,39 @@ final class DriverDocumentImages {
 
     private DriverDocumentImages() {}
 
+    /** Fichier que {@link #sanitize} décodera : début d'un JPEG ou d'un PNG. */
+    static boolean isImage(byte[] content) {
+        return startsWith(content, 0xFF, 0xD8, 0xFF) || startsWith(content, 0x89, 'P', 'N', 'G');
+    }
+
+    private static boolean startsWith(byte[] content, int... signature) {
+        if (content.length < signature.length) {
+            return false;
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if ((content[i] & 0xFF) != signature[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Contenu à conserver : l'image ré-encodée, ou le fichier reçu pour un autre format (PDF).
      *
      * @param maxPixels plafond de largeur × hauteur, contrôlé sur l'en-tête avant le décodage
-     * @throws DriverException {@code DOCUMENT_FILE_INVALID} si l'image est illisible ou dépasse le plafond
+     * @param maxMemory budget en octets des pixels décodés, rotation comprise, contrôlé de même
+     * @throws DriverException {@code DOCUMENT_FILE_INVALID} si l'image est illisible ou dépasse le plafond ou le budget
      */
-    static byte[] sanitize(String contentType, byte[] content, long maxPixels) {
+    static byte[] sanitize(String contentType, byte[] content, long maxPixels, long maxMemory) {
         return switch (contentType) {
-            case "image/jpeg" -> reencode("jpeg", content, maxPixels, orientation(content));
-            case "image/png" -> reencode("png", content, maxPixels, 1);
+            case "image/jpeg" -> reencode("jpeg", content, maxPixels, maxMemory, orientation(content));
+            case "image/png" -> reencode("png", content, maxPixels, maxMemory, 1);
             default -> content;
         };
     }
 
-    private static byte[] reencode(String format, byte[] content, long maxPixels, int orientation) {
+    private static byte[] reencode(String format, byte[] content, long maxPixels, long maxMemory, int orientation) {
         ImageReader reader = ImageIO.getImageReadersByFormatName(format).next();
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
             reader.setInput(input, true, true);
@@ -57,6 +82,11 @@ final class DriverDocumentImages {
             if (width > maxPixels / height) {
                 throw DriverDocumentRules.fileInvalid("Image aux dimensions trop grandes.");
             }
+            ImageTypeSpecifier type = reader.getImageTypes(0).next();
+            if (width * height > maxMemory / bytesPerPixel(type, orientation)) {
+                throw DriverDocumentRules.fileInvalid(
+                        "Image trop lourde à traiter : réduire ses dimensions ou sa profondeur de couleur.");
+            }
             return write(format, upright(reader.read(0), orientation));
         } catch (IOException | RuntimeException e) {
             if (e instanceof DriverException refusal) {
@@ -67,6 +97,19 @@ final class DriverDocumentImages {
         } finally {
             reader.dispose();
         }
+    }
+
+    /**
+     * Octets occupés par pixel pendant le traitement : l'image que {@code reader.read(0)} allouera (premier type
+     * proposé par le lecteur) et, pour une orientation à appliquer, sa copie redressée.
+     */
+    private static long bytesPerPixel(ImageTypeSpecifier type, int orientation) {
+        SampleModel model = type.getSampleModel();
+        long decoded = (long) model.getNumDataElements() * DataBuffer.getDataTypeSize(model.getDataType()) / 8;
+        if (orientation == 1) {
+            return decoded;
+        }
+        return decoded + (type.getColorModel().getNumColorComponents() == 1 ? 1 : 3);
     }
 
     private static DriverException unreadable() {
@@ -114,7 +157,7 @@ final class DriverDocumentImages {
                 quarterTurn ? width : height,
                 source.getColorModel().getNumColorComponents() == 1
                         ? BufferedImage.TYPE_BYTE_GRAY
-                        : BufferedImage.TYPE_INT_RGB);
+                        : BufferedImage.TYPE_3BYTE_BGR);
         Graphics2D graphics = target.createGraphics();
         try {
             graphics.drawImage(source, transform, null);

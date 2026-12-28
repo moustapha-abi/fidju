@@ -2,7 +2,12 @@ package sn.fidju.driver;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -50,9 +55,14 @@ final class DriverDocumentTestImages {
 
     /** PNG de quelques dizaines d'octets dont l'en-tête annonce ces dimensions. */
     static byte[] pngAnnouncing(int width, int height) {
+        return pngAnnouncing(width, height, 8, 2);
+    }
+
+    /** Comme {@link #pngAnnouncing(int, int)}, avec la profondeur et le type de couleur PNG annoncés. */
+    static byte[] pngAnnouncing(int width, int height, int bitDepth, int colorType) {
         ByteBuffer header = ByteBuffer.allocate(17);
         header.put("IHDR".getBytes(StandardCharsets.US_ASCII)).putInt(width).putInt(height);
-        header.put(new byte[] {8, 2, 0, 0, 0});
+        header.put(new byte[] {(byte) bitDepth, (byte) colorType, 0, 0, 0});
         CRC32 crc = new CRC32();
         crc.update(header.array());
         ByteBuffer png = ByteBuffer.allocate(8 + 4 + 17 + 4 + 12);
@@ -60,6 +70,25 @@ final class DriverDocumentTestImages {
         png.putInt(13).put(header.array()).putInt((int) crc.getValue());
         png.putInt(0).put("IDAT".getBytes(StandardCharsets.US_ASCII)).putInt(0x35AF061E);
         return png.array();
+    }
+
+    /** PNG RGBA de 16 bits par canal. */
+    static byte[] png16(int width, int height) {
+        ColorModel colors = new ComponentColorModel(
+                ColorSpace.getInstance(ColorSpace.CS_sRGB),
+                true,
+                false,
+                Transparency.TRANSLUCENT,
+                DataBuffer.TYPE_USHORT);
+        BufferedImage image =
+                new BufferedImage(colors, colors.createCompatibleWritableRaster(width, height), false, null);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            ImageIO.write(image, "png", bytes);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
     }
 
     private static byte[] image(String format, int width, int height) {

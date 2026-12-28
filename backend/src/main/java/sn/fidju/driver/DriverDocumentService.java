@@ -82,7 +82,11 @@ class DriverDocumentService {
                 DriverDocumentRules.contentType(upload.content(), properties.maxFileSize().toBytes());
         DriverDocumentRules.requireLicenseExpiry(upload.type(), upload.expiresOn());
         // Images ré-encodées sans métadonnées avant tout chiffrement ; les PDF sont gardés tels quels (à traiter).
-        byte[] content = DriverDocumentImages.sanitize(contentType, upload.content(), properties.maxImagePixels());
+        byte[] content = DriverDocumentImages.sanitize(
+                contentType,
+                upload.content(),
+                properties.maxImagePixels(),
+                properties.maxImageMemory().toBytes());
 
         UUID id = ids.newId();
         byte[] file = cipher.encrypt(content, fileContext(driverId, id));

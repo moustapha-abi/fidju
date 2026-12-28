@@ -100,13 +100,17 @@ management:
 fidju:
   # Pièces du dossier chauffeur (L1-DRV-03). encryption-key : clé AES de 256 bits en Base64, secret sans valeur par
   # défaut ; vide, le cœur démarre (avertissement) mais aucune pièce ne peut être enregistrée. max-file-size : valeur
-  # technique PROVISOIRE (question ouverte de L1-DRV-03), 10MB au plus. max-image-pixels : plafond technique PROVISOIRE de
-  # largeur × hauteur d'une image, contrôlé avant décodage. Détail : backend/README.md, « Dossier chauffeur ».
+  # technique PROVISOIRE (question ouverte de L1-DRV-03), 10MB au plus. Images, valeurs techniques PROVISOIRES qui bornent
+  # la mémoire : max-image-pixels (largeur × hauteur) et max-image-memory (pixels décodés, profondeur et rotation
+  # comprises), contrôlés avant décodage ; image-wait-timeout, attente derrière l'image en cours de traitement (une à la
+  # fois). Détail : backend/README.md, « Dossier chauffeur ».
   driver:
     documents:
       encryption-key: ${FIDJU_DRIVER_DOCUMENTS_ENCRYPTION_KEY:}
       max-file-size: ${FIDJU_DRIVER_DOCUMENTS_MAX_FILE_SIZE:5MB}
-      max-image-pixels: 40000000
+      max-image-pixels: 16000000
+      max-image-memory: 96MB
+      image-wait-timeout: 10s
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
   # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
   business-zone: Africa/Dakar

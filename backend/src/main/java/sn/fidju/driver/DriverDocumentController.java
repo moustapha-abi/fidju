@@ -32,6 +32,9 @@ import sn.fidju.driver.DriverDocumentViews.DriverDocumentPage;
  *
  * <p>Avec {@code Idempotency-Key}, la réponse mémorisée du téléversement, qui porte le numéro de la pièce, est chiffrée
  * ({@link ShiftIdempotency.BodyProtection}).
+ *
+ * <p>Les images sont traitées une à la fois ({@link DriverDocumentImageGate}). L'attente se fait ici, avant la
+ * transaction : une requête en file ne retient ni connexion à la base ni verrou, et son expiration n'écrit rien.
  */
 @RestController
 class DriverDocumentController {
@@ -41,16 +44,19 @@ class DriverDocumentController {
     private final DriverDocumentService documents;
     private final DriverDocumentCipher cipher;
     private final ShiftIdempotency idempotency;
+    private final DriverDocumentImageGate imageGate;
     private final ObjectMapper mapper;
 
     DriverDocumentController(
             DriverDocumentService documents,
             DriverDocumentCipher cipher,
             ShiftIdempotency idempotency,
+            DriverDocumentImageGate imageGate,
             ObjectMapper mapper) {
         this.documents = documents;
         this.cipher = cipher;
         this.idempotency = idempotency;
+        this.imageGate = imageGate;
         this.mapper = mapper;
     }
 
@@ -94,6 +100,14 @@ class DriverDocumentController {
                 DriverDocumentRules.date("issuedOn", issuedOn),
                 DriverDocumentRules.date("expiresOn", expiresOn),
                 content(file));
+        if (!DriverDocumentImages.isImage(upload.content())) {
+            return store(driverId, upload, uploader, idempotencyKey, http.getRequestURI());
+        }
+        return imageGate.run(() -> store(driverId, upload, uploader, idempotencyKey, http.getRequestURI()));
+    }
+
+    private ResponseEntity<?> store(
+            UUID driverId, Upload upload, Uploader uploader, UUID idempotencyKey, String instance) {
         if (idempotencyKey == null) {
             return ResponseEntity.status(HttpStatus.CREATED).body(documents.upload(driverId, upload, uploader));
         }
@@ -105,7 +119,7 @@ class DriverDocumentController {
                         "uploadDriverDocument",
                         fingerprint(driverId, upload),
                         HttpStatus.CREATED.value(),
-                        http.getRequestURI()),
+                        instance),
                 () -> documents.upload(driverId, upload, uploader),
                 new ShiftIdempotency.BodyProtection() {
                     @Override

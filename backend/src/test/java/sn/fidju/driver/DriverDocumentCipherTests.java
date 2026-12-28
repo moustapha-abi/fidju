@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -15,8 +16,13 @@ class DriverDocumentCipherTests {
     private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
     private static final byte[] CLEAR = "contenu-en-clair-de-la-piece".getBytes(StandardCharsets.UTF_8);
 
+    private static DriverDocumentProperties properties(String key, DataSize maxFileSize, long maxImagePixels) {
+        return new DriverDocumentProperties(
+                key, maxFileSize, maxImagePixels, DataSize.ofMegabytes(96), Duration.ofSeconds(10));
+    }
+
     private static DriverDocumentCipher cipher(String key) {
-        return new DriverDocumentCipher(new DriverDocumentProperties(key, DataSize.ofMegabytes(1), 1));
+        return new DriverDocumentCipher(properties(key, DataSize.ofMegabytes(1), 1));
     }
 
     @Test
@@ -72,12 +78,12 @@ class DriverDocumentCipherTests {
 
     @Test
     void theKeyIsNeverInTheTextOfThePropertiesAndTheSizeIsBounded() {
-        assertThat(new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1), 1).toString()).doesNotContain(KEY);
-        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(11), 1))
+        assertThat(properties(KEY, DataSize.ofMegabytes(1), 1).toString()).doesNotContain(KEY);
+        assertThatThrownBy(() -> properties(KEY, DataSize.ofMegabytes(11), 1))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofBytes(0), 1))
+        assertThatThrownBy(() -> properties(KEY, DataSize.ofBytes(0), 1))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DriverDocumentProperties(KEY, DataSize.ofMegabytes(1), 0))
+        assertThatThrownBy(() -> properties(KEY, DataSize.ofMegabytes(1), 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -3,6 +3,8 @@ package sn.fidju.driver;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -42,6 +44,17 @@ class DriverProblemHandler {
                     .body(DriverProblems.body(e, request.getRequestURI()));
         }
         return problem(e.code(), e.getMessage(), e.field(), request);
+    }
+
+    /**
+     * Traitement d'image occupé au-delà de l'attente : {@code 503} avec {@code Retry-After}, sans corps. Le contrat ne
+     * déclare pour cette opération ni ce statut ni un {@code ErrorCode} qui lui corresponde (écart signalé).
+     */
+    @ExceptionHandler(DriverDocumentImageGate.Busy.class)
+    public ResponseEntity<Void> imageProcessingBusy(DriverDocumentImageGate.Busy e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
+                .build();
     }
 
     /** {@code Idempotency-Key} absent (ou vide) sur une opération où il est obligatoire. */

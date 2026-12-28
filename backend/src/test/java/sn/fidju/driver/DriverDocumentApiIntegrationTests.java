@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -61,7 +63,8 @@ import sn.fidju.account.security.TestTokens;
             "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
             // Clé factice de test (32 octets nuls en Base64).
             "fidju.driver.documents.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            "fidju.driver.documents.max-file-size=1KB"
+            "fidju.driver.documents.max-file-size=1KB",
+            "fidju.driver.documents.image-wait-timeout=200ms"
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -81,6 +84,9 @@ class DriverDocumentApiIntegrationTests {
 
     @Autowired
     private DriverDocumentCipher cipher;
+
+    @Autowired
+    private DriverDocumentImageGate imageGate;
 
     @LocalServerPort
     private int port;
@@ -193,6 +199,45 @@ class DriverDocumentApiIntegrationTests {
     }
 
     // ---------------------------------------------------------------- ajout, chiffrement, remplacement, lectures
+
+    @Test
+    void anImageBeyondTheMemoryBudgetIsRefusedAndNothingIsWritten() throws Exception {
+        asManager(upload(driver, "PHOTO", DriverDocumentTestImages.pngAnnouncing(3_800, 3_800, 16, 6)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_FILE_INVALID"));
+
+        assertCounts(0, 0, 0);
+    }
+
+    @Test
+    void anImageWaitingTooLongIsRefusedAndNothingIsWrittenNorRemembered() throws Exception {
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread other = new Thread(() -> imageGate.run(() -> {
+            busy.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        }));
+        other.start();
+        try {
+            assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
+
+            asManager(upload(driver, "PHOTO", DriverDocumentTestImages.jpeg(8, 8)).header(KEY, UUID.randomUUID()))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
+            assertCounts(0, 0, 0);
+            assertThat(count("fidju.driver_idempotent_requests")).isZero();
+            // Un PDF n'attend pas : il n'est pas décodé.
+            create(driver, "ID_CARD", null);
+        } finally {
+            release.countDown();
+            other.join(5_000);
+        }
+    }
 
     @Test
     void theFleetManagerAndTheAdminRecordTheThreePieces() throws Exception {
