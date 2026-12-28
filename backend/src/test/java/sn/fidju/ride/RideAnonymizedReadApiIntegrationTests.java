@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
@@ -174,7 +175,8 @@ class RideAnonymizedReadApiIntegrationTests {
                 transactionManager,
                 new RideAnonymizationProperties(Period.ofMonths(12), 50),
                 Clock.fixed(PASS_AT, ZoneOffset.UTC),
-                environment);
+                environment,
+                new SimpleMeterRegistry());
     }
 
     // ---------------------------------------------------------------- getRide, par rôle

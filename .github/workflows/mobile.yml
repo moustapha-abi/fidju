@@ -4,15 +4,16 @@ name: Mobile
 # (story L0-04, issues #40 et #55). Ne signe rien et ne publie rien.
 #
 # Coût (issue #631) : sur pull request, seuls les paquets touchés sont vérifiés
-# (règle dans mobile/scripts/choisir-paquets.sh, détaillée dans mobile/README.md)
-# et la compilation iOS (macOS, minutes décomptées 10 fois) n'a lieu que si la PR
-# porte l'étiquette `ci-ios`. Sur push vers main et workflow_dispatch : les trois
-# paquets, comme avant.
+# (règle dans mobile/scripts/choisir-paquets.sh, détaillée dans mobile/README.md).
+# Sur push vers main et workflow_dispatch : les trois paquets.
+#
+# La compilation iOS est dans un workflow à part, mobile-ios.yml (issue #641), et
+# doit le rester : apk-recette.yml exige que toute cette exécution-ci réussisse. Un
+# job macOS annulé (aucune machine disponible) ou en attente bloquait la
+# publication des APK Android.
 
 on:
   pull_request:
-    # `labeled` : relancer la CI quand l'étiquette `ci-ios` est posée après coup.
-    types: [opened, synchronize, reopened, labeled]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
@@ -22,26 +23,16 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
-    inputs:
-      ios:
-        description: "Compiler aussi l'app passager pour iOS (tâche macOS, plus coûteuse)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 # Une exécution remplacée est annulée : la suivante la recouvre (sur main, elle
-# vérifie toujours les trois paquets, l'APK de recette et iOS). Le groupe porte
-# l'événement, pour qu'une exécution manuelle sans iOS et un push vers main ne
-# s'annulent pas entre eux. Une étiquette autre
-# que `ci-ios` tombe dans un groupe à part : elle ne doit rien annuler (toutes ses
-# tâches sont sautées).
+# vérifie toujours les trois paquets et l'APK de recette). Le groupe porte
+# l'événement, pour qu'une exécution manuelle et un push vers main ne
+# s'annulent pas entre eux.
 concurrency:
-  group: >-
-    mobile-${{ github.event_name }}-${{ github.ref }}${{
-    github.event.action == 'labeled' && github.event.label.name != 'ci-ios'
-    && format('-etiquette-{0}', github.run_id) || '' }}
+  group: mobile-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -51,22 +42,17 @@ env:
   FLUTTER_VERSION: "3.47.7"
 
 jobs:
-  # Quels paquets vérifier, et la compilation iOS est-elle concernée ? Sur pull
-  # request, le dépôt est récupéré sur le commit de fusion de la PR, dont le
-  # premier parent est la pointe de la branche de base : `git diff HEAD^1 HEAD`
-  # donne exactement les fichiers changés. Si ce calcul échoue, l'étape échoue
+  # Quels paquets vérifier ? Sur pull request, le dépôt est récupéré sur le
+  # commit de fusion de la PR, dont le premier parent est la pointe de la branche
+  # de base : `git diff HEAD^1 HEAD` donne exactement les fichiers changés. Si ce calcul échoue, l'étape échoue
   # et la CI est rouge : rien n'est sauté en silence. Le contenu de la PR (noms
   # de fichiers) ne passe que par un tube vers le script, jamais par un `run`.
   perimetre:
     name: périmètre
-    # Une étiquette autre que `ci-ios` ne relance rien.
-    if: >-
-      !(github.event.action == 'labeled' && github.event.label.name != 'ci-ios')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       paquets: ${{ steps.choix.outputs.paquets }}
-      ios: ${{ steps.choix.outputs.ios }}
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -385,55 +371,3 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
-
-  # Preuve de compilation iOS de l'app passager, sans signature, lancée
-  # seulement après la réussite de l'analyse et des tests (minute macOS
-  # décomptée 10 fois). Sur push vers main : toujours. Sur workflow_dispatch :
-  # si l'entrée « ios » est cochée. Sur pull_request : seulement si la PR porte
-  # l'étiquette `ci-ios` ET touche l'app passager, mobile/shared ou ce workflow
-  # (sortie `ios` de « périmètre »).
-  ios:
-    name: passager (iOS)
-    needs: [perimetre, verifier]
-    # `!cancelled()` : « verifier » peut être sauté ; on exige donc explicitement
-    # sa réussite et celle de « périmètre ».
-    if: >-
-      !cancelled() && needs.perimetre.result == 'success' && needs.verifier.result == 'success' && (
-        github.event_name == 'push' ||
-        (github.event_name == 'workflow_dispatch' && inputs.ios) ||
-        (github.event_name == 'pull_request' &&
-          contains(github.event.pull_request.labels.*.name, 'ci-ios') &&
-          needs.perimetre.outputs.ios == 'true')
-      )
-    runs-on: macos-15
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: mobile/passager
-    steps:
-      - name: Récupérer le dépôt
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-          pub-cache: true
-
-      - name: Versions de Flutter et de Xcode
-        run: |
-          flutter --version
-          xcodebuild -version
-
-      - name: Dépendances
-        run: flutter pub get --enforce-lockfile
-
-      - name: Génération des traductions (fr)
-        run: flutter gen-l10n
-
-      - name: Compilation iOS de débogage, sans signature
-        run: flutter build ios --debug --no-codesign

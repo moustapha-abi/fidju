@@ -1510,3 +1510,16 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .rb-sms { align-self: flex-start; max-width: 100%; padding: 12px 14px; border-radius: 16px 16px 16px 4px; background: var(--gris-100); }
 .rb-sms small { display: block; font-size: 13px; font-weight: 600; color: var(--gris-600); }
 .rb-sms p { margin-top: 4px; font-size: 16px; line-height: 1.45; }
+
+
+/* Paiement Wave en ligne (L1-PAY-02) : centrage qui ne coupe rien quand le texte est agrandi */
+.p-wave { justify-content: safe center; }
+.p-wave > * { flex-shrink: 0; }
+.p-wave .btn { height: auto; min-height: 60px; padding-top: 10px; padding-bottom: 10px; }
+.p-wave .btn:disabled, .volet-arrivee .btn:disabled { color: var(--gris-600); }
+.volet-a-payer { bottom: 84px; padding-bottom: 16px; }
+/* « Course payée » avec l'accès au reçu : rien ne défile à la taille de texte par défaut (360 × 800) */
+.p-noter.avec-recu .ann-defile { gap: 8px; }
+.p-noter.avec-recu .lien-ligne { min-height: 48px; }
+.p-wave .bandeau-hl { text-align: left; align-self: stretch; }
+.p-wave .btn + .lien, .p-wave .lien + .lien { margin-top: -4px; }

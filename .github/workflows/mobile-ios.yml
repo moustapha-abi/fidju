@@ -1,0 +1,102 @@
+name: Mobile iOS
+
+# Preuve de compilation iOS de l'app passager, sans signature (story L0-04). Ne
+# signe rien et ne publie rien.
+#
+# Workflow à part de « Mobile » (issue #641) : apk-recette.yml publie les APK
+# Android quand « Mobile » réussit en entier. Une machine macOS indisponible ne
+# doit pas retenir cette publication. Un échec ou une annulation reste visible
+# ici, sur le même commit. Aucun workflow ne dépend de celui-ci.
+#
+# Coût (issue #631 ; minutes macOS décomptées 10 fois) :
+#   - pull request : seulement si elle porte l'étiquette `ci-ios` et touche
+#     l'app passager (hors Markdown), mobile/shared/ ou un des deux workflows ;
+#   - push vers main : toujours (mêmes chemins que « Mobile ») ;
+#   - workflow_dispatch : à la demande.
+# La compilation n'attend plus l'analyse et les tests de « Mobile » : elle tourne
+# en parallèle.
+
+on:
+  pull_request:
+    # `labeled` : lancer la compilation quand l'étiquette `ci-ios` est posée après coup.
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "mobile/passager/**"
+      - "mobile/shared/**"
+      - "!mobile/**/*.md"
+      - ".github/workflows/mobile.yml"
+      - ".github/workflows/mobile-ios.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+      - ".github/workflows/mobile-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une exécution remplacée est annulée. Une étiquette autre que `ci-ios` tombe dans
+# un groupe à part : elle ne doit rien annuler.
+concurrency:
+  group: >-
+    mobile-ios-${{ github.event_name }}-${{ github.ref }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'ci-ios'
+    && format('-etiquette-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  # Même version que .github/workflows/mobile.yml (contrôlée ci-dessous).
+  FLUTTER_VERSION: "3.47.7"
+
+jobs:
+  ios:
+    name: passager (iOS)
+    if: >-
+      github.event_name != 'pull_request' || (
+        contains(github.event.pull_request.labels.*.name, 'ci-ios') &&
+        !(github.event.action == 'labeled' && github.event.label.name != 'ci-ios')
+      )
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile/passager
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler que la version de Flutter est celle de « Mobile »
+        working-directory: .
+        run: |
+          set -euo pipefail
+          reference="$(sed -n 's/^  FLUTTER_VERSION: "\([0-9.]*\)"$/\1/p' .github/workflows/mobile.yml)"
+          [ "$reference" = "$FLUTTER_VERSION" ] || {
+            echo "::error::Flutter ${FLUTTER_VERSION} ici, « ${reference} » dans mobile.yml : changer les deux ensemble."
+            exit 1
+          }
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Versions de Flutter et de Xcode
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Dépendances
+        run: flutter pub get --enforce-lockfile
+
+      - name: Génération des traductions (fr)
+        run: flutter gen-l10n
+
+      - name: Compilation iOS de débogage, sans signature
+        run: flutter build ios --debug --no-codesign
