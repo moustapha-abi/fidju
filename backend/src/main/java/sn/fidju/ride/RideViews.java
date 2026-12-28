@@ -286,7 +286,7 @@ final class RideViews {
                     ride.amountDueXof(),
                     paid == null ? null : paid.finalPriceXof(),
                     ride.paymentMethod(),
-                    RideRepository.paymentStatus(paid),
+                    paid == null ? ride.attemptStatus() : RideRepository.paymentStatus(paid),
                     ride.mobilePaymentDeadlineAt(),
                     null,
                     CancellationView.of(cancellation, reader),

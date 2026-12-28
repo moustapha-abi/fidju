@@ -74,9 +74,13 @@
  * espèces y entrent. Une déclaration reçue après la fermeture du service, après la validation de la remise, ou rejouée
  * sous un autre chauffeur n'a aucune règle propre (question 79 du contrat, à décider).
  *
- * <p>Pas encore : annulation du paiement mobile {@code PENDING} par un encaissement en espèces (L1-PAY-02 : aucun
- * paiement mobile n'est encore créé ; la déclaration par le QR fixe, elle, l'annule déjà), paiement Wave en ligne,
- * webhooks, remboursements, reçus.
+ * <p>L1-PAY-02, paiement Wave en ligne, première partie ({@code POST /api/v1/payments/mobile-money},
+ * {@code initiateMobileMoneyPayment}, {@code MobileMoneyPaymentService}, migration V59) : session créée par
+ * {@code WaveCheckoutGateway} pour le montant dû, paiement {@code PENDING}, course mise à jour par
+ * {@link sn.fidju.ride.RidePaymentUpdates#applyPendingPayment}. L'encaissement en espèces annule désormais ce paiement
+ * en attente, comme la déclaration par le QR fixe. Fermé tant qu'aucun fournisseur n'est configuré.
+ *
+ * <p>Pas encore : notification serveur de Wave (confirmation, échec, confirmation tardive), remboursements, reçus.
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou

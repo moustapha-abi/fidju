@@ -91,6 +91,38 @@ final class PaymentRules {
     }
 
     /**
+     * Corps {@code MobileMoneyPaymentCreate} contrôlé : {@code rideId} et {@code provider} ({@code WAVE} ou
+     * {@code ORANGE_MONEY}) obligatoires.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static MobileMoneyPaymentOrder mobileMoneyPayment(MobileMoneyPaymentRequest body) {
+        if (body == null) {
+            throw PaymentException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.rideId() == null) {
+            throw PaymentException.invalid("rideId", "La course est obligatoire.");
+        }
+        if (PaymentMethod.WAVE.name().equals(body.provider())) {
+            return new MobileMoneyPaymentOrder(body.rideId(), PaymentMethod.WAVE);
+        }
+        if (PaymentMethod.ORANGE_MONEY.name().equals(body.provider())) {
+            return new MobileMoneyPaymentOrder(body.rideId(), PaymentMethod.ORANGE_MONEY);
+        }
+        throw PaymentException.invalid("provider", "Le moyen de paiement vaut WAVE ou ORANGE_MONEY.");
+    }
+
+    /** Forme canonique d'une demande de paiement mobile, pour l'idempotence. */
+    static String fingerprint(MobileMoneyPaymentOrder order) {
+        return "rideId=" + order.rideId() + "|provider=" + order.provider();
+    }
+
+    /** Vrai si la session du fournisseur est expirée ; une session sans expiration connue ne l'est jamais ici. */
+    static boolean isSessionExpired(Instant expiresAt, Instant now) {
+        return expiresAt != null && !now.isBefore(expiresAt);
+    }
+
+    /**
      * Forme canonique d'une déclaration contrôlée, pour l'idempotence : la course, le montant et l'heure de la
      * déclaration. La clé d'idempotence n'en fait pas partie. Seule son empreinte SHA-256 est conservée.
      */

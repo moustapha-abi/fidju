@@ -296,14 +296,13 @@ class RideRealtimeMessages {
     }
 
     /**
-     * {@code PAYMENT_STATUS_CHANGED} du paiement {@code payment} qui vient de changer de statut ({@code websocket.md},
-     * section 3.4) : ici, le paiement Wave en ligne {@code PENDING} annulé (statut {@code CANCELLED}) par l'encaissement
-     * en espèces ou la déclaration par le QR fixe qui fait passer la course à {@code PAYEE}. {@code ride} est la course
-     * {@code PAYEE} écrite par ce paiement, {@code data.revision} sa révision, la même que celle de {@code
-     * PAYMENT_RECEIVED} et du {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}. À appeler dans la transaction du paiement,
-     * après l'écriture de la course et avant {@link #paymentReceived} ; envoyé après validation de la transaction, sur le
-     * statut de la course seulement. Pour le passager, l'identifiant du compte de l'auteur est retiré, comme pour {@code
-     * PAYMENT_RECEIVED}.
+     * {@code PAYMENT_STATUS_CHANGED} du paiement {@code payment} qui vient d'être créé ou de changer de statut
+     * ({@code websocket.md}, section 3.4) : paiement Wave en ligne demandé ({@code PENDING}) ou expiré ({@code EXPIRED}),
+     * à la révision de la course écrite par {@code RideService#applyPendingPayment} ; ou paiement en attente annulé
+     * ({@code CANCELLED}) par l'encaissement en espèces ou la déclaration par le QR fixe, à la révision du passage à
+     * {@code PAYEE}, avant {@link #paymentReceived}. À appeler dans la transaction du paiement, après l'écriture de la
+     * course ; envoyé après validation de la transaction, sur le statut de la course seulement. Pour le passager,
+     * l'identifiant du compte de l'auteur est retiré, comme pour {@code PAYMENT_RECEIVED}.
      */
     void paymentStatusChanged(StoredRide ride, RidePaymentUpdates.PaymentMessage payment) {
         publish(

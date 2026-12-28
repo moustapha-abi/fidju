@@ -28,6 +28,9 @@ import sn.fidju.ride.RidePaymentUpdates.PayableRide;
  * @param idempotencyKey {@code Idempotency-Key} de la déclaration par le QR fixe, {@code null} sinon
  * @param createdAt heure de réception par le serveur, qui seule fait foi
  * @param completedAt heure de réussite, {@code null} tant que le paiement n'a pas réussi
+ * @param providerReference référence de la session chez le fournisseur (paiement en ligne), {@code null} sinon
+ * @param checkoutUrl adresse à ouvrir pour payer, tant que le paiement en ligne est {@code PENDING}
+ * @param expiresAt expiration de la session du fournisseur, {@code null} si inconnue ou sans session
  */
 record StoredPayment(
         UUID id,
@@ -49,7 +52,10 @@ record StoredPayment(
         String vehicleFleetNumber,
         UUID idempotencyKey,
         Instant createdAt,
-        Instant completedAt) {
+        Instant completedAt,
+        String providerReference,
+        String checkoutUrl,
+        Instant expiresAt) {
 
     /** Rôle du contrat de l'auteur d'un encaissement en espèces. */
     static final String DRIVER_ROLE = "DRIVER";
@@ -61,6 +67,46 @@ record StoredPayment(
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
+    }
+
+    /** Paiement sans session chez un fournisseur (espèces, déclaration par le QR fixe). */
+    StoredPayment(
+            UUID id,
+            UUID rideId,
+            UUID shiftId,
+            PaymentMethod method,
+            PaymentChannel channel,
+            PaymentStatus status,
+            long revision,
+            long amountXof,
+            long announcedPriceXof,
+            long amountDueXof,
+            String discrepancyReason,
+            UUID recordedByUserId,
+            String recordedByRole,
+            Instant occurredAt,
+            UUID vehicleId,
+            String vehiclePlateNumber,
+            String vehicleFleetNumber,
+            UUID idempotencyKey,
+            Instant createdAt,
+            Instant completedAt) {
+        this(id, rideId, shiftId, method, channel, status, revision, amountXof, announcedPriceXof, amountDueXof,
+                discrepancyReason, recordedByUserId, recordedByRole, occurredAt, vehicleId, vehiclePlateNumber,
+                vehicleFleetNumber, idempotencyKey, createdAt, completedAt, null, null, null);
+    }
+
+    /**
+     * Paiement Wave en ligne demandé par le passager : {@code PENDING}, révision 1, montant dû de la course, sans auteur
+     * enregistré ni donnée de son compte Wave.
+     *
+     * @param now heure de réception par le serveur
+     */
+    static StoredPayment waveCheckout(UUID id, PayableRide ride, WaveCheckoutGateway.Session session, Instant now) {
+        return new StoredPayment(id, ride.rideId(), ride.shiftId(), PaymentMethod.WAVE,
+                PaymentChannel.ONLINE_CHECKOUT, PaymentStatus.PENDING, 1L, ride.amountDueXof(),
+                ride.announcedPriceXof(), ride.amountDueXof(), null, null, null, null, null, null, null, null, now,
+                null, session.id(), session.launchUrl(), session.expiresAt());
     }
 
     /**
@@ -131,13 +177,23 @@ record StoredPayment(
      * ligne {@code PENDING} annulé par un encaissement ou une déclaration (ADR 0009, ADR 0082, décision 2).
      */
     StoredPayment cancelled() {
+        return leftPending(PaymentStatus.CANCELLED);
+    }
+
+    /** Ce paiement dont la session du fournisseur est expirée ({@code EXPIRED}), révision avancée de 1. */
+    StoredPayment expired() {
+        return leftPending(PaymentStatus.EXPIRED);
+    }
+
+    /** Sorti de {@code PENDING} : le lien de paiement est effacé. */
+    private StoredPayment leftPending(PaymentStatus next) {
         return new StoredPayment(
                 id,
                 rideId,
                 shiftId,
                 method,
                 channel,
-                PaymentStatus.CANCELLED,
+                next,
                 revision + 1,
                 amountXof,
                 announcedPriceXof,
@@ -151,7 +207,10 @@ record StoredPayment(
                 vehicleFleetNumber,
                 idempotencyKey,
                 createdAt,
-                completedAt);
+                completedAt,
+                providerReference,
+                null,
+                expiresAt);
     }
 
     @Override

@@ -34,6 +34,11 @@ fidju:
     request-otp:
       per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:20}
       per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:15m}
+  payment:
+    wave:
+      checkout:
+        # Faux fournisseur Wave sur le poste du développeur : aucune requête ne sort, rien n'est débité.
+        provider: ${FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER:fake}
   notification:
     push:
       # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, « fake » se

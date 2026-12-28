@@ -10,7 +10,7 @@ import java.util.UUID;
  * Lecture et mise à jour d'une course par le module {@code payment} ({@code docs/conception/evenements-modules.md},
  * section 3.6 : {@code RidePaymentUpdates}), dans la transaction du paiement : la course passe à {@code PAYEE} dans la
  * même transaction que l'écriture du paiement réussi (section 3.8). Pour l'instant, l'encaissement en espèces
- * (L1-PAY-01) ; les paiements mobiles et leurs changements de statut viendront avec L1-PAY-02.
+ * (L1-PAY-01) et demande de paiement mobile (L1-PAY-02) ; les résultats du fournisseur viendront avec sa notification.
  */
 public interface RidePaymentUpdates {
 
@@ -36,6 +36,19 @@ public interface RidePaymentUpdates {
      * @return vrai si la course est passée à {@code PAYEE}
      */
     boolean applySucceededPayment(UUID rideId, SucceededPayment payment);
+
+    /**
+     * Nouvelle tentative de paiement mobile d'une course {@code TERMINEE}, écrite par le module {@code payment} : elle
+     * devient le dernier paiement de la course, {@code paymentStatus} vaut {@code PENDING} et {@code revision} avance
+     * de 1 ({@code version} ne change pas : aucune transition). {@code PAYMENT_STATUS_CHANGED} est publié pour chaque
+     * paiement expiré, puis pour le nouveau, à cette révision, après validation de la transaction. La course doit être
+     * verrouillée par l'appelant ({@link #lockForPayment}).
+     *
+     * @param pending paiement {@code PENDING} créé, sans lien de paiement
+     * @param expired paiements en attente que cette tentative vient de passer à {@code EXPIRED}
+     * @throws IllegalStateException si la course n'est pas {@code TERMINEE}
+     */
+    void applyPendingPayment(UUID rideId, PaymentMessage pending, List<PaymentMessage> expired);
 
     /**
      * Course vue par le module {@code payment} : ce qu'il faut pour décider d'un encaissement. Aucune position ni donnée

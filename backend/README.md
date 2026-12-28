@@ -1025,6 +1025,18 @@ L1-PAY-01, partie 1 (issue #199) : encaissement en espèces d'une course termin�
 - **Canal du paiement** (V53) : `payments.channel` (`CASH_COLLECTION`, `ONLINE_CHECKOUT`, `MERCHANT_QR_DECLARATION`), rempli par le cœur et rattrapé à la lecture pour une ligne qui n'en a pas (règle de repli du contrat).
 - **Pas encore** : annulation du paiement mobile `PENDING` par un encaissement en espèces (L1-PAY-02 ; la déclaration par le QR fixe l'annule déjà), paiement Wave en ligne et webhooks, remboursements, reçus.
 
+### Paiement Wave en ligne (L1-PAY-02, première partie)
+
+`POST /api/v1/payments/mobile-money` (`initiateMobileMoneyPayment`, passager de la course) crée une session de paiement
+Wave pour le montant dû d'une course `TERMINEE`, enregistre un paiement `PENDING` et rend son `checkoutUrl`. Le
+fournisseur vient de `FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER` : vide (fermé, `422 PAYMENT_PROVIDER_NOT_AVAILABLE`),
+`fake` (profil dev par défaut, aucune requête ne sort) ou `wave` (environnement de test de Wave seulement). La
+notification serveur de Wave n'est pas encore reçue : ne pas ouvrir ce paiement hors développement.
+
+Avec `wave`, obligatoires : `FIDJU_PAYMENT_WAVE_API_BASE_URL`, `FIDJU_PAYMENT_WAVE_API_KEY` (clé de test, jamais dans
+le dépôt), `FIDJU_PAYMENT_WAVE_SUCCESS_URL`, `FIDJU_PAYMENT_WAVE_ERROR_URL`. Facultatifs :
+`FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT` (3s), `FIDJU_PAYMENT_WAVE_READ_TIMEOUT` (8s).
+
 ### Réglage du paiement Wave par QR fixe (L1-RID-03, issue #634 ; ADR 0089 ; contrat 3.26.0)
 
 Réglage du cœur « paiement Wave par QR fixe actif », **inactif par défaut** : le compte marchand Wave de Kanuuren n'est pas ouvert (#12), et tant qu'il ne l'est pas, une déclaration « payé par Wave » ferait passer une course à `PAYEE` sans argent reçu.
