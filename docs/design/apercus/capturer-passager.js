@@ -1,7 +1,7 @@
 // Captures des écrans de l'app passager rendus depuis le prototype cliquable, au gabarit de l'app (téléphone 360 × 800 dp, densité 2).
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-passager.js <dossier de sortie> [--lot=annulation|noter|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-passager.js <dossier de sortie> [--lot=annulation|noter|wave|tout] [--sans-outfit]
 //
 // Lot « annulation » (L1-RID-04, issue #652, proposition 59) : portes d'entrée, confirmation et motif, envoi, sans réseau, réponse non
 // confirmée, refus du contrat, course annulée par le passager, par le chauffeur et par l'opérateur, et des captures à 130 % de taille de texte.
@@ -9,6 +9,9 @@
 // Lot « noter » (L1-SAF-02, issue #704, proposition 62) : « Course payée » avec la note de la course (aucune étoile, étoiles choisies avec et sans commentaire,
 // clavier ouvert, envoi, enregistrée, sans réseau, non confirmée, refus du contrat, renvoi) et les mêmes états à 130 % de taille de texte. Le clavier est
 // simulé : le script réserve 300 dp en bas du cadre et pose la classe `clavier-sim` ; il vérifie que le champ et « Envoyer et terminer » restent visibles.
+//
+// Lot « wave » (L1-PAY-02, issue #268, proposition 77) : paiement Wave en ligne après la course, du montant dû au reçu, avec les replis,
+// les erreurs du contrat, le hors réseau et les mêmes états à 130 % de taille de texte.
 //
 // Le prototype affiche l'app passager dans un cadre de 390 × 844 ; le script le ramène à 360 × 800 pour la capture (les écrans à plein cadre
 // suivent le cadre ; les cartes sont rognées sur le côté droit). Chaque capture est contrôlée : aucun élément ne déborde du cadre, zones tactiles
@@ -36,6 +39,46 @@ const COMM = 'Course rapide et sans histoire, merci.';
 const ENVOI_N = [ETOILES, { fill: ['#note-comm', COMM] }, '[data-note-ok]'];
 // Réponses jouées depuis « Envoi de la note » (ordre des variantes de l'étape payee-envoi)
 const N = { deja: 0, nonfini: 1, r401: 2, r403: 3, r404: 4, r400: 5, perdu: 6, occupe: 7, cours: 8 };
+// Réponses jouées depuis « Ouverture de Wave » et « Paiement en attente » (ordre des variantes des étapes wave-ouverture et wave-attente)
+const O = { pasOuvert: 0, incertain: 1, fournisseur: 2, ferme: 3, enCours: 4, deja: 5, nonPayable: 6, retour: 7 };
+const A = { refuse: 0, abandon: 1, delai: 2, delaiSans: 3, horsReseau: 4, lectureErr: 5, especes: 6 };
+const PAYER = '[data-go="wave-ouverture"]';
+const EVT = '[data-evt]';
+const W = (f, extra) => Object.assign({ lot: 'wave', f, hash: 'p1/arrivee' }, extra);
+const OUV = (n, f, extra) => W(f, Object.assign({ clics: [PAYER], variante: n }, extra));
+const ATT = (n, f, extra) => W(f, Object.assign({ clics: [PAYER, EVT], variante: n }, extra));
+const WAVE = [
+  W('01-arrivee-montant-du'),
+  W('02-arrivee-sans-reseau', { horsLigne: true }),
+  W('03-ouverture-de-wave', { clics: [PAYER] }),
+  OUV(O.retour, '04-page-web-de-retour'),
+  OUV(O.retour, '05-verification-au-retour', { suite: [EVT] }),
+  W('06-paiement-en-attente', { clics: [PAYER, EVT] }),
+  W('07-attente-sans-reseau', { clics: [PAYER, EVT, '[data-net]'] }),
+  W('08-confirmer-especes', { clics: [PAYER, EVT, '[data-go="wave-confirmer"]'] }),
+  W('09-especes-en-attente-du-chauffeur', { clics: [PAYER, EVT, '[data-go="wave-confirmer"]', '.dialogue [data-go="especes-attente"]'] }),
+  W('10-paiement-recu-par-wave', { clics: [PAYER, EVT, EVT] }),
+  ATT(A.especes, '11-encaisse-en-especes-par-le-chauffeur'),
+  ATT(A.refuse, '12-paiement-refuse'),
+  ATT(A.abandon, '13-paiement-abandonne'),
+  ATT(A.delai, '14-delai-ecoule-demande-en-attente'),
+  ATT(A.delaiSans, '15-delai-ecoule-sans-demande'),
+  ATT(A.lectureErr, '16-lecture-en-echec'),
+  OUV(O.pasOuvert, '17-wave-ne-s-ouvre-pas'),
+  OUV(O.incertain, '18-demande-non-confirmee'),
+  OUV(O.fournisseur, '19-wave-ne-repond-pas-502'),
+  OUV(O.ferme, '20-paiement-wave-indisponible-422'),
+  OUV(O.enCours, '21-409-paiement-deja-en-cours'),
+  OUV(O.deja, '22-409-course-deja-payee'),
+  OUV(O.nonPayable, '23-409-course-non-payable'),
+  ATT(A.refuse, '24-refus-sans-reseau', { suite: ['[data-net]'] }),
+  W('26-especes-sans-reseau', { clics: [PAYER, EVT, '[data-go="wave-confirmer"]', '.dialogue [data-go="especes-attente"]', '[data-net]'] }),
+  W('25-accueil-course-a-payer', { clics: ['[data-go="accueil-a-payer"]'] }),
+  W('30-texte-130-arrivee', { texte: 1.3 }),
+  W('31-texte-130-attente', { clics: [PAYER, EVT], texte: 1.3 }),
+  ATT(A.delai, '32-texte-130-delai-ecoule', { texte: 1.3 }),
+  W('33-texte-130-confirmer-especes', { clics: [PAYER, EVT, '[data-go="wave-confirmer"]'], texte: 1.3 })
+];
 const NOTER = [
   { lot: 'noter', f: '01-course-payee-aucune-etoile', hash: 'p1/payee' },
   { lot: 'noter', f: '02-etoiles-choisies-sans-commentaire', hash: 'p1/payee', clics: [ETOILES] },
@@ -93,7 +136,7 @@ const CAPTURES = [
   { lot: 'annulation', f: '21-confirmation-raison-choisie-texte-130-bas', hash: 'p1/vers', clics: [OUVRIR, MOTIF('autreRaison')], texte: 1.3, defiler: 'fin' },
   { lot: 'annulation', f: '22-non-confirmee-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.occupe, texte: 1.3 },
   { lot: 'annulation', f: '23-refus-409-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.r409, texte: 1.3 }
-].concat(NOTER);
+].concat(NOTER, WAVE);
 
 function controleDansLaPage({ L, H, texte }) {
   const app = document.querySelector('.appareil.app-tel');
@@ -150,7 +193,8 @@ function controleDansLaPage({ L, H, texte }) {
     const entier = !z || (r.top >= z.getBoundingClientRect().top - 0.5 && r.bottom <= z.getBoundingClientRect().bottom + 0.5);
     if (entier && (r.height < mini - 0.5 || r.width < 48 - 0.5)) pb.push('zone tactile trop petite : ' + decrit(el) + ' ' + Math.round(r.width) + ' × ' + Math.round(r.height));
   });
-  const bs = Array.from(app.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
+  // Une fenêtre de confirmation est modale : les boutons sous le voile ne se touchent pas. Les onglets de la barre de navigation se suivent.
+  const bs = Array.from((app.querySelector('.dialogue') || app).querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width && !b.closest('.nav-tel'));
   for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
     const a = bs[i].getBoundingClientRect(), b = bs[j].getBoundingClientRect();
     const ex = Math.max(b.left - a.right, a.left - b.right), ey = Math.max(b.top - a.bottom, a.top - b.bottom);
@@ -213,7 +257,7 @@ function controleDansLaPage({ L, H, texte }) {
       // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
       await page.evaluate((k) => {
         const app = document.querySelector('.appareil.app-tel');
-        const els = Array.from(app.querySelectorAll('.p-plein *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
+        const els = Array.from(app.querySelectorAll(app.querySelector('.p-wave, .volet-arrivee') ? '.p-wave *, .volet *, .dialogue *' : '.p-plein *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
         const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
         els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
       }, cap.texte);

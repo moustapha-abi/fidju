@@ -209,6 +209,24 @@ Le prototype a été joué par script (Playwright, Chromium) en local (`file://`
     - **Question ouverte (rien n'est changé).** Au-delà de trois lignes, la phrase livrée « {n} alertes : faites défiler les alertes accusées pour les voir toutes » vaut aussi pour des alertes gardées prises en charge, qui ne sont pas « accusées » (capture 04). Proposition : « {n} alertes : faites défiler la liste du bas pour les voir toutes ».
     - **Non vérifié** : vrai back-office Angular, lecteur d'écran, ordre du focus, zoom réel du navigateur. Le zoom 200 % est simulé comme à la proposition 69, sur des états sans ligne d'alerte reçue.
 
+**Paiement Wave en ligne dans l'app passager (L1-PAY-02, issue #268).**
+
+77. **Paiement Wave après la course, côté passager.** Parcours 1, étapes `arrivee`, `wave-*`, `payee-deja`, `especes-attente`, `accueil-a-payer` ; captures `docs/design/captures/2026-12-28-passager-paiement-wave-en-ligne/`. Aucun écran de Wave n'est dessiné ; le texte de refus de Wave (`failureReason`) n'est pas affiché.
+    - **Déroulé** : montant dû, « Payer {montant} avec Wave », ouverture de Wave, retour, relecture des paiements, attente, puis « Course payée » (sur la seule confirmation reçue par le cœur) avec « Voir mon reçu » et la note.
+    - **Sans réseau** : la demande de paiement n'est pas mise en file. Elle renvoie une adresse à ouvrir tout de suite ; rejouée plus tard, elle créerait une session que personne n'ouvre, qui bloquerait l'essai suivant (`409 PAYMENT_IN_PROGRESS`) ou arriverait après les espèces. « Réessayer » reprend la même clé d'idempotence. Au retour du réseau, les paiements sont relus. La file locale reste celle de l'encaissement, sur le téléphone du chauffeur.
+    - **Valeurs non fixées** : délai d'attente (paramètre d'administration) jamais affiché ; cadence de relecture pendant l'attente [à fixer].
+    - **Choix à valider** (recommandation en gras) :
+        1. Retour depuis Wave. **A : le passager revient lui-même ; `success_url` et `error_url` mènent à une même page FIDJU qui demande de rouvrir l'application.** B : liens d'application sur `fidju.app` qui rouvrent l'app (configuration Android et iOS, compte Apple).
+        2. « Payer en espèces ». **A : passe le mode à Espèces (`changeRidePaymentMethod`), ce qui annule la demande Wave, avec confirmation si elle est en attente.** Effet : la course n'est plus « en attente Wave », le chauffeur peut donc fermer son service sans avoir encaissé ; elle reste dans « Courses non payées ». B : simple consigne à l'écran, sans changement au serveur.
+        3. « Payer en espèces » sans réseau. **A : consigne seule, rien en file.** B : changement de mode mis en file.
+        4. Espèces pendant l'attente, avant tout échec ou délai. **A : offertes, avec confirmation.** B : seulement après refus, abandon ou délai.
+        5. Après le délai écoulé. **A : espèces en premier, Wave encore possible** (le contrat l'accepte). B : espèces seulement.
+        6. Durée du délai à l'écran. **A : aucune.** B : compte à rebours depuis `mobilePaymentDeadlineAt`.
+        7. Après la confirmation. **A : l'écran « Course payée » existant, avec montant, mode, « Voir mon reçu » et note.** B : écran « Paiement reçu » séparé avant la note.
+        8. Quitter sans avoir payé. **A : « Retour à l'accueil », et l'accueil remplace la commande par « Une course reste à payer »** (ADR 0071, décision 1). B : aucune sortie tant que la course n'est pas payée.
+    - **Aussi corrigé** : « tablette » remplacé par « téléphone » sur les deux écrans d'attente des espèces (ADR 0058).
+    - **Vérification** : `capturer-passager.js --lot=wave` (cadre 360 × 800, débordements, zones tactiles, espacement, contrastes, texte à 130 %). Non vérifié : vraie app Flutter, ouverture réelle de Wave, lecteur d'écran.
+
 ## Écarts avec les sources
 
 - Les sept parcours clés sont bien sept dans le dossier de conception (section 2) : aucun écart sur la liste.
