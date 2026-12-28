@@ -117,7 +117,8 @@ class RideAnonymizationStartupTests {
                         null,
                         retention(Period.ofMonths(12)),
                         Clock.fixed(NOW, ZoneOffset.UTC),
-                        environment))
+                        environment,
+                        null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.pricing.idempotent-responses.retention");
     }

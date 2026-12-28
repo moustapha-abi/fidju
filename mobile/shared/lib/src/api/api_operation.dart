@@ -211,6 +211,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/payments/wave-qr',
   );
 
+  /// Planning du chauffeur connecté (`DRIVER`, L1-DRV-04) : page de créneaux triée par
+  /// début croissant, sans `from` à partir de l'heure courante. Lecture seule.
+  static const ApiOperation listMyPlannedShifts = ApiOperation(
+    operationId: 'listMyPlannedShifts',
+    method: 'GET',
+    path: '/api/v1/driver/planned-shifts',
+  );
+
   /// Signalement d'un problème après la course (`DRIVER` ou `PASSENGER`) : course `TERMINEE`,
   /// `PAYEE`, ou `ANNULEE` après attribution (sinon `409 RIDE_NOT_FINISHED`). La course est dans
   /// le corps (`rideId`), pas dans le chemin. Porte `Idempotency-Key`, obligatoire. L'app
@@ -246,6 +254,14 @@ class ApiOperation {
     path: '/api/v1/notifications/devices/{installationId}',
   );
 
+  /// Reçu d'une course `PAYEE` (L1-PAY-04) : le passager ne voit que ceux de ses courses.
+  /// Lecture seule, chemin à paramètre ; course non payée : `409 RIDE_NOT_PAID`.
+  static const ApiOperation getRideReceipt = ApiOperation(
+    operationId: 'getRideReceipt',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}/receipt',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -275,10 +291,12 @@ class ApiOperation {
     declineDispatchOffer,
     recordCashPayment,
     declareWaveQrPayment,
+    listMyPlannedShifts,
     reportRideIssue,
     rateRide,
     registerPushDevice,
     unregisterPushDevice,
+    getRideReceipt,
   ];
 
   @override

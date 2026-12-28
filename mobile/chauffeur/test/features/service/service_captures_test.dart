@@ -102,6 +102,8 @@ void main() {
     await pumpService(
       tester,
       FakeShiftGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      // Le planning ne se lit pas non plus sans réseau : jamais « Aucun créneau ».
+      planning: FakePlanningGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
       boundaryKey: boundary,
     );
     await shoot(tester, '02-hors-service-sans-reseau');
