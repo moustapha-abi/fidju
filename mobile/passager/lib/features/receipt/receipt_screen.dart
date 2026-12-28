@@ -70,7 +70,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       if (next != null) unawaited(Future<void>.microtask(_load));
     });
     final ReceiptState state = ref.watch(receiptProvider);
-    final bool current = state.rideId == widget.rideId;
+    final bool current = state.rideId == widget.rideId && state.ownerId == user;
     final Receipt? receipt = user != null && current ? state.receipt : null;
     final ReceiptFailure? failure = user == null
         ? ReceiptFailure.session
@@ -137,16 +137,6 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                         message: _failureText(l10n, failure),
                         variant: StatusBannerVariant.error,
                       ),
-                    if (retry) ...<Widget>[
-                      const SizedBox(height: FidjuSpacing.md),
-                      FidjuButton(
-                        key: const ValueKey<String>('receipt-retry'),
-                        label: l10n.receiptRetry,
-                        icon: Icons.refresh,
-                        variant: FidjuButtonVariant.secondary,
-                        onPressed: () => unawaited(_load()),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -158,11 +148,28 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                 FidjuSpacing.lg,
                 FidjuSpacing.lg,
               ),
-              child: FidjuButton(
-                key: const ValueKey<String>('receipt-back'),
-                label: l10n.receiptBack,
-                icon: Icons.arrow_back,
-                onPressed: () => Navigator.of(context).pop(),
+              // Après un échec de lecture, « Réessayer » est l'action principale.
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (retry) ...<Widget>[
+                    FidjuButton(
+                      key: const ValueKey<String>('receipt-retry'),
+                      label: l10n.receiptRetry,
+                      icon: Icons.refresh,
+                      onPressed: () => unawaited(_load()),
+                    ),
+                    const SizedBox(height: FidjuSpacing.sm),
+                  ],
+                  FidjuButton(
+                    key: const ValueKey<String>('receipt-back'),
+                    label: l10n.receiptBack,
+                    icon: Icons.arrow_back,
+                    variant: retry ? FidjuButtonVariant.secondary : FidjuButtonVariant.primary,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
               ),
             ),
           ],
@@ -226,7 +233,7 @@ class _ReceiptCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(color: FidjuColors.gray300, height: FidjuSpacing.xxl, thickness: 1.5),
+            const Divider(color: FidjuColors.gray200, height: FidjuSpacing.xxl, thickness: 1.5),
             _Line(
               id: 'date',
               label: l10n.receiptDate,

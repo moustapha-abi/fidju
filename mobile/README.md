@@ -521,7 +521,7 @@ La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec u
 
 `passager/lib/features/receipt/`. L'écran « Course payée » porte le lien « Voir mon reçu » ; le reçu s'ouvre par-dessus, la note en cours reste en place.
 
-- **Lecture** : `getRideReceipt`, appel direct, sans file locale. Le dernier reçu lu reste en mémoire tant que l'app tourne et que le même compte est connecté (consultable sans réseau) ; il n'est jamais écrit sur l'appareil.
+- **Lecture** : `getRideReceipt`, appel direct, sans file locale. Le dernier reçu lu reste en mémoire tant que l'app tourne et que le même compte est connecté (consultable sans réseau) ; il n'est jamais écrit sur l'appareil. `receiptSessionGuardProvider`, regardé par `app.dart`, l'efface à la déconnexion, à la fin de session ou au changement de compte.
 - **Montant dû** : prix annoncé moins réduction, affiché seulement pour un paiement en espèces dont le montant payé diffère (ADR 0023).
 - **Référence** : paiement mobile seulement, quand le cœur la sert (aucune pour le QR fixe).
 - **Pas encore fait** : envoi par SMS, accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).

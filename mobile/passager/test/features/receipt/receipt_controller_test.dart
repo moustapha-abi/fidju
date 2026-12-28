@@ -25,7 +25,8 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    container.listen(receiptProvider, (ReceiptState? _, ReceiptState _) {});
+    // Comme la racine de l'app : seul le gardien est écouté, jamais le reçu (écran fermé).
+    container.listen(receiptSessionGuardProvider, (_, _) {});
     await container.read(sessionControllerProvider.future);
   });
 
@@ -68,9 +69,20 @@ void main() {
     await first;
   });
 
-  test('déconnexion : le reçu est effacé', () async {
+  test('déconnexion sans écouteur du reçu : le reçu est effacé', () async {
     await load();
+    expect(state().receipt, isNotNull);
     session.closeSession();
+    await Future<void>.delayed(Duration.zero);
+    expect(state().receipt, isNull);
+    expect(state().rideId, isNull);
+    expect(state().ownerId, isNull);
+  });
+
+  test('fin de session : le reçu est effacé', () async {
+    await load();
+    session.endsSession = true;
+    await session.endBecause(SessionEndReason.refreshRejected);
     await Future<void>.delayed(Duration.zero);
     expect(state().receipt, isNull);
   });

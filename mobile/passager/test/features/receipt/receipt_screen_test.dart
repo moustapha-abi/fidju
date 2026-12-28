@@ -21,6 +21,9 @@ void main() {
     await openReceipt(tester);
   }
 
+  FidjuButtonVariant variantOf(WidgetTester tester, Key key) =>
+      tester.widget<FidjuButton>(find.byKey(key)).variant;
+
   void show(Receipt receipt) => receipts.answer = () => ReceiptLoaded(receipt);
 
   testWidgets('« Voir mon reçu » est une zone d\'au moins 48 dp, sans appel avant le toucher', (
@@ -120,10 +123,14 @@ void main() {
 
     expect(find.text(fr.receiptOffline), findsOneWidget);
     expect(find.byKey(cardKey), findsNothing);
+    expect(variantOf(tester, retryKey), FidjuButtonVariant.primary);
+    expect(variantOf(tester, receiptBackKey), FidjuButtonVariant.secondary);
 
     receipts.answer = null;
     await tapKey(tester, retryKey);
     expect(find.byKey(cardKey), findsOneWidget);
+    expect(find.byKey(retryKey), findsNothing);
+    expect(variantOf(tester, receiptBackKey), FidjuButtonVariant.primary);
   });
 
   testWidgets('reçu déjà chargé : consultable sans réseau après réouverture', (
@@ -136,6 +143,9 @@ void main() {
 
     expect(find.text(fr.receiptOfflineKept), findsOneWidget);
     expect(find.byKey(cardKey), findsOneWidget);
+    expect(fitsInFrame(tester, find.byKey(retryKey)), isTrue);
+    expect(variantOf(tester, retryKey), FidjuButtonVariant.primary);
+    expect(variantOf(tester, receiptBackKey), FidjuButtonVariant.secondary);
   });
 
   testWidgets('erreur serveur : message et « Réessayer »', (WidgetTester tester) async {
@@ -143,7 +153,8 @@ void main() {
     await open(tester);
 
     expect(find.text(fr.receiptUnavailable), findsOneWidget);
-    expect(find.byKey(retryKey), findsOneWidget);
+    expect(variantOf(tester, retryKey), FidjuButtonVariant.primary);
+    expect(variantOf(tester, receiptBackKey), FidjuButtonVariant.secondary);
   });
 
   testWidgets('refus : message, sans « Réessayer »', (WidgetTester tester) async {
