@@ -118,27 +118,33 @@
                 <span>{{ 'liveFleet.held.security.expired' | translate }}</span>
                 <span class="security-count">{{ lost }}</span>
               </p>
+              @if (onlySafetyCount(alert.expiredActions)) {
+                <p>{{ 'liveFleet.held.security.expiredText' + form(lost) | translate }}</p>
+              }
             </div>
           }
 
           @if (suppressed) {
-            <div class="box" data-testid="held-expired">
-              <p class="box-title">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.3" />
-                </svg>
-                <span>{{ 'liveFleet.held.expiredTitle' | translate }}</span>
-              </p>
-              <p>{{ 'liveFleet.held.expiredText' | translate }}</p>
-              <dl class="counts">
-                @for (entry of others(alert.expiredActions); track entry.type) {
-                  <div>
-                    <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
-                    <dd>{{ entry.count }}</dd>
-                  </div>
-                }
-              </dl>
-            </div>
+            @let lostOnly = onlySafetyCount(alert.expiredActions);
+            @if (others(alert.expiredActions).length) {
+              <div class="box" data-testid="held-expired">
+                <p class="box-title">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.3" />
+                  </svg>
+                  <span>{{ 'liveFleet.held.expiredTitle' | translate }}</span>
+                </p>
+                <p>{{ 'liveFleet.held.expiredText' | translate }}</p>
+                <dl class="counts">
+                  @for (entry of others(alert.expiredActions); track entry.type) {
+                    <div>
+                      <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
+                      <dd>{{ entry.count }}</dd>
+                    </div>
+                  }
+                </dl>
+              </div>
+            }
             @if (!acknowledged) {
               <button
                 type="button"
@@ -146,7 +152,10 @@
                 data-testid="held-ack-open"
                 [attr.data-ack-alert]="alert.id"
                 [attr.aria-label]="
-                  'liveFleet.held.accuseLabel' | translate: { name: nameOf(alert) }
+                  (lostOnly
+                    ? 'liveFleet.held.security.accuseLabel' + form(lostOnly)
+                    : 'liveFleet.held.accuseLabel'
+                  ) | translate: { name: nameOf(alert) }
                 "
                 (click)="open(alert)"
               >
@@ -156,15 +165,18 @@
           }
 
           @if (alert.heldActions?.length) {
-            <p class="sub-title">{{ 'liveFleet.held.kept' | translate }}</p>
-            <dl class="counts" data-testid="held-kept">
-              @for (entry of others(alert.heldActions); track entry.type) {
-                <div>
-                  <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
-                  <dd>{{ entry.count }}</dd>
-                </div>
-              }
-            </dl>
+            @let keptOnly = onlySafetyCount(alert.heldActions);
+            @if (others(alert.heldActions).length) {
+              <p class="sub-title">{{ 'liveFleet.held.kept' | translate }}</p>
+              <dl class="counts" data-testid="held-kept">
+                @for (entry of others(alert.heldActions); track entry.type) {
+                  <div>
+                    <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
+                    <dd>{{ entry.count }}</dd>
+                  </div>
+                }
+              </dl>
+            }
             @let late = overdue(alert);
             <dl class="dates" data-testid="held-dates">
               @if (alert.heldSince) {
@@ -195,10 +207,24 @@
                   <span>{{ 'liveFleet.held.overdueTitle' | translate }}</span>
                 </p>
                 <p>{{ dateTime(alert.heldExpiresAt) }}</p>
-                <p>{{ 'liveFleet.held.overdueText' | translate }}</p>
+                <p>
+                  {{
+                    (keptOnly
+                      ? 'liveFleet.held.security.overdueText' + form(keptOnly)
+                      : 'liveFleet.held.overdueText'
+                    ) | translate
+                  }}
+                </p>
               </div>
             } @else {
-              <p class="hint">{{ 'liveFleet.held.hint' | translate }}</p>
+              <p class="hint" data-testid="held-hint">
+                {{
+                  (keptOnly
+                    ? 'liveFleet.held.security.hint' + form(keptOnly)
+                    : 'liveFleet.held.hint'
+                  ) | translate
+                }}
+              </p>
             }
           } @else {
             <p class="hint" data-testid="held-nothing">
