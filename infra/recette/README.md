@@ -512,7 +512,7 @@ Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « S
 
 **Ce qui part** : les seules mesures de préfixe `fidju.` (`management.metrics.enable` dans `application.yml`), dont les quatre de l'anonymisation (`docs/conception/anonymisation-courses.md` §5.5) et les agrégats des codes SMS (`fidju.account.otp.*`). Aucune ne porte de donnée d'une course ou d'une personne. `fidju.ride.anonymization.failures` n'existe qu'après un premier échec.
 
-**Reste à faire pour collecter en recette** (pull request suivante) :
+**Reste à faire pour collecter en recette** (pull request suivante), sous réserve de l'ADR sur la chaîne de collecte (à proposer par `architecte`) : le collecteur et le branchement de Prometheus décrits ici ne sont pas acquis.
 
 1. Ajouter à `compose.yaml` un service `collecte` (distribution `otel/opentelemetry-collector`, version et empreinte `@sha256` épinglées), sans `ports`, sur un réseau `collecte` marqué `internal: true` que seuls `coeur` et `collecte` rejoignent. Le frontal n'y est pas.
 2. Lui donner cette configuration (les mesures s'écrivent dans son journal, `docker compose logs collecte`, borné comme les autres) :
@@ -535,7 +535,9 @@ Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « S
 
 3. Ajouter au service `coeur` : `MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"` et `MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://collecte:4318/v1/metrics`.
 
-**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé. Ils attendent la validation du titulaire (#832). Les règles se poseront avec Prometheus : le collecteur remplacera ou doublera l'exportateur `debug` par un exportateur que Prometheus lit sur le réseau `collecte`, où les noms deviennent `fidju_ride_anonymization_*`. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur.
+**Réglages de l'envoi** : toujours poser `MANAGEMENT_OTLP_METRICS_EXPORT_URL` en clair dans `compose.yaml`, et ne poser aucune variable `OTEL_*` sur le service `coeur` (Micrometer les lit pour l'adresse, les en-têtes et les attributs).
+
+**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé. Ils attendent la validation du titulaire (#832). Les règles se poseront avec Prometheus. Si l'ADR retient le collecteur, il remplacera ou doublera l'exportateur `debug` par un exportateur que Prometheus lit sur le réseau `collecte`, où les noms deviennent `fidju_ride_anonymization_*`. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur.
 
 **En développement** : le cœur lancé sur le poste n'envoie rien. Pour l'essayer contre un collecteur local, poser les deux variables de l'étape 3 avec son adresse.
 
