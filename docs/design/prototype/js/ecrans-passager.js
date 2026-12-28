@@ -88,17 +88,6 @@
 
   /* Écran 2 — Prix et paiement */
   E.p_prix = function (c, d) {
-    var promo = '';
-    if (d.promo) {
-      promo = '<div class="promo-ok">' + ic('tarif', 20) + '<span>' + c.t('p.prix.promoOk', { code: d.promo }) + '</span><b>−' + ui.fcfa(ui.reduction(d)) + '</b>' +
-        '<button type="button" class="lien" data-act="promo-retirer">' + c.t('commun.retirer') + '</button></div>';
-    } else if (d.promoSaisie) {
-      promo = '<div class="promo-saisie"><label class="champ petit">' + ic('tarif', 20) + '<input id="code-promo" type="text" value="' + ui.esc(d.promoValeur || 'BIENVENUE') + '" aria-label="' + c.t('p.prix.promoAjout') + '"></label>' +
-        '<button type="button" class="btn btn-n btn-court" data-act="promo-appliquer">' + c.t('commun.appliquer') + '</button></div>';
-      if (d.promoErreur) promo += '<p class="msg msg-err" role="alert">' + ic('info', 20) + '<span>' + c.t(d.promoErreur) + '</span></p>';
-    } else {
-      promo = '<button type="button" class="lien-ligne" data-act="promo-ouvrir">' + ic('tarif', 20) + '<span>' + c.t('p.prix.promoAjout') + '</span>' + ic('plus', 20) + '</button>';
-    }
     var modes = [['wave', 'mobile', 'Wave', ''], ['om', 'mobile', 'Orange Money', c.t('p.pay.lot2')], ['especes', 'especes', c.t('p.pay.especes'), '']];
     var choix = '<div class="modes" role="radiogroup" aria-label="' + c.t('p.prix.payTitre') + '">' + modes.map(function (m) {
       var inactif = m[0] === 'om';
@@ -108,7 +97,7 @@
     }).join('') + '</div>';
 
     var bouton = c.online
-      ? '<button type="button" class="btn btn-p" data-go="recherche">' + c.t('p.prix.commander') + '</button>'
+      ? window.PROMO_BOUTON(c, d) || '<button type="button" class="btn btn-p" data-go="recherche">' + c.t('p.prix.commander') + '</button>'
       : '<button type="button" class="btn btn-p" disabled>' + c.t('p.prix.commander') + '</button><p class="msg msg-hl">' + c.t('p.hl.commande') + '</p>';
 
     var tr = window.carte.trajets[dest(d).tr];
@@ -120,10 +109,10 @@
       recapTrajet(c, d) +
       '<div class="offre"><span class="offre-ic">' + ic('tricycle', 30) + '</span><div><b>' + c.t('p.prix.offre') + '</b><span>' + c.t('p.prix.places') + '</span><small>' + c.t('p.prix.fixe') + '</small></div>' +
       '<div class="offre-prix">' + (d.promo ? '<s>' + ui.fcfa(500) + '</s>' : '') + '<b>' + ui.fcfa(ui.du(d)) + '</b>' + (d.promo ? '<small>' + c.t('p.prix.du') + '</small>' : '') + '</div></div>' +
-      promo +
+      window.PROMO_BLOC(c, d) +
       '<h2 class="sous-titre">' + c.t('p.prix.payTitre') + '</h2>' + choix +
       '<p class="aide">' + ic('info', 18) + c.t('p.prix.intention') + '</p>' +
-      '</div><div class="volet-pied">' + bouton + '</div></section>';
+      '</div><div class="volet-pied">' + window.PROMO_PIED(c, d) + bouton + '</div></section>';
   };
 
   /* RECHERCHE — après la commande */
