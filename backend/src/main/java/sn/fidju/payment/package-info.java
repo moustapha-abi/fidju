@@ -79,9 +79,12 @@
  * webhooks, remboursements, envoi du reçu par SMS.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
- * {@code getRideReceipt}, {@code PaymentReceiptService}), calculé à la lecture, sans table propre : données de la course
- * lues par {@link sn.fidju.ride.RideQueries#findReceiptRide}, mode du paiement qui l'a réglée lu dans la table
- * {@code payments}. Le passager lit le reçu de ses courses, l'opérateur et le support tous les reçus. Aucune migration.
+ * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}
+ * (migration V61) : à la réception de {@link sn.fidju.ride.RideStatusChanged} vers {@code PAYEE}
+ * ({@code PaymentReceiptCreation}), ou à la première lecture si l'événement n'est pas encore traité. Le règlement et les
+ * montants y sont figés ; les heures et les libellés de la course sont lus par
+ * {@link sn.fidju.ride.RideQueries#findReceiptRide}, sans copie. Le passager lit le reçu de ses courses, l'opérateur et
+ * le support tous les reçus. L'API {@code ReceiptQueries} viendra avec l'envoi par SMS (partie 2).
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou

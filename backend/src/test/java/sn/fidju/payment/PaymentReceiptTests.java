@@ -2,14 +2,21 @@ package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -17,6 +24,7 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.ReceiptRide;
 import sn.fidju.ride.RideQueries.Settlement;
 import sn.fidju.ride.RideStatus;
+import sn.fidju.shared.IdGenerator;
 
 /** Règles du reçu ({@code getRideReceipt}, L1-PAY-04) : périmètre, ordre des contrôles, contenu. */
 class PaymentReceiptTests {
@@ -24,10 +32,13 @@ class PaymentReceiptTests {
     private static final UUID RIDE = UUID.randomUUID();
     private static final UUID PASSENGER = UUID.randomUUID();
     private static final Instant PAID_AT = Instant.parse("2026-12-28T10:42:00Z");
+    private static final Instant ISSUED_AT = Instant.parse("2026-12-28T10:42:03Z");
 
     private final RideQueries rides = mock(RideQueries.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
-    private final PaymentReceiptService service = new PaymentReceiptService(rides, payments);
+    private final PaymentReceiptStore receipts = mock(PaymentReceiptStore.class);
+    private final PaymentReceiptService service = new PaymentReceiptService(
+            rides, payments, receipts, new IdGenerator(), Clock.fixed(ISSUED_AT, ZoneOffset.UTC));
 
     @ParameterizedTest
     @ValueSource(strings = {"ROLE_OPERATOR", "ROLE_SUPPORT"})
@@ -77,6 +88,7 @@ class PaymentReceiptTests {
     @Test
     void aRideSettledWithoutPaymentShowsTheIntendedMethod() {
         ride(RideStatus.PAYEE, new Settlement(null, 0, PAID_AT));
+        storeKeepsWhatItReceives();
 
         PaymentReceiptView receipt = service.get(reader(PASSENGER, "ROLE_PASSENGER"), RIDE);
 
@@ -84,11 +96,47 @@ class PaymentReceiptTests {
         assertThat(receipt.amountPaidXof()).isZero();
         assertThat(receipt.providerReference()).isNull();
         assertThat(receipt.receiptNumber()).isEqualTo(RIDE.toString());
-        assertThat(receipt.issuedAt()).isEqualTo(PAID_AT);
+        assertThat(receipt.issuedAt()).isEqualTo(ISSUED_AT);
         assertThat(receipt.paidAt()).isEqualTo(PAID_AT);
         assertThat(receipt.refunds()).isEmpty();
         assertThat(receipt.refundedAmountXof()).isZero();
         verifyNoInteractions(payments);
+    }
+
+    @Test
+    void anExistingReceiptIsNotRecordedAgain() {
+        ride(RideStatus.PAYEE, new Settlement(null, 0, PAID_AT));
+        when(receipts.findByRide(RIDE))
+                .thenReturn(Optional.of(new StoredReceipt(
+                        UUID.randomUUID(), RIDE, null, PaymentMethod.CASH, 500, 0, 500, PAID_AT, PAID_AT)));
+
+        service.createIfPaid(RIDE);
+        PaymentReceiptView receipt = service.get(reader(PASSENGER, "ROLE_PASSENGER"), RIDE);
+
+        assertThat(receipt.issuedAt()).isEqualTo(PAID_AT);
+        assertThat(receipt.amountPaidXof()).isEqualTo(500);
+        verify(receipts, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void noReceiptIsRecordedForARideThatIsNotPaid() {
+        ride(RideStatus.TERMINEE, null);
+
+        service.createIfPaid(RIDE);
+        assertRefused(reader(PASSENGER, "ROLE_PASSENGER"), PaymentErrorCode.RIDE_NOT_PAID);
+
+        verifyNoInteractions(receipts);
+    }
+
+    private void storeKeepsWhatItReceives() {
+        AtomicReference<StoredReceipt> stored = new AtomicReference<>();
+        when(receipts.findByRide(RIDE)).thenAnswer(invocation -> Optional.ofNullable(stored.get()));
+        doAnswer(invocation -> {
+                    stored.set(invocation.getArgument(0));
+                    return null;
+                })
+                .when(receipts)
+                .insertIfAbsent(any());
     }
 
     private void assertRefused(PaymentReader reader, PaymentErrorCode code) {

@@ -1,6 +1,7 @@
 package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,9 +12,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +33,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
@@ -59,6 +65,12 @@ class PaymentReceiptApiIntegrationTests {
 
     @Autowired
     private ObjectMapper mapper;
+
+    @Autowired
+    private PaymentReceiptService receiptService;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     private UUID driver;
     private UUID shift;
@@ -181,7 +193,8 @@ class PaymentReceiptApiIntegrationTests {
         assertThat(body.get("refundedAmountXof").asLong()).isZero();
         assertThat(body.get("paidAt").asText()).endsWith("Z");
         assertThat(Instant.parse(body.get("issuedAt").asText()))
-                .isEqualTo(Instant.parse(body.get("paidAt").asText()));
+                .isAfterOrEqualTo(Instant.parse(body.get("paidAt").asText()));
+        assertThat(read(receipt(ride, passengerToken())).get("issuedAt")).isEqualTo(body.get("issuedAt"));
     }
 
     /** Écart (ADR 0023) : le montant payé diffère de prix moins réduction ; ni motif ni libellé de solde. */
@@ -234,7 +247,111 @@ class PaymentReceiptApiIntegrationTests {
         assertThat(body.get("amountPaidXof").asLong()).isEqualTo(500);
     }
 
+    // ---------------------------------------------------------------- enregistrement
+
+    @Test
+    void theReceiptIsRecordedWhenTheRideIsPaidWithoutAnyReading() throws Exception {
+        UUID ride = appRide(100);
+        payCash(ride, 400, null);
+
+        await().atMost(Duration.ofSeconds(20))
+                .untilAsserted(() -> assertThat(receiptRows(ride)).isEqualTo(1));
+        assertThat(jdbc.queryForObject(
+                        "SELECT announced_price_xof || ' ' || discount_xof || ' ' || amount_paid_xof || ' '"
+                                + " || payment_method FROM fidju.payment_receipts WHERE ride_id = ?",
+                        String.class,
+                        ride))
+                .isEqualTo("500 100 400 CASH");
+    }
+
+    /** Événement pas encore traité (ici : course déjà PAYEE, sans événement) : la lecture crée le reçu. */
+    @Test
+    void readingBeforeTheEventCreatesTheReceiptOnce() throws Exception {
+        UUID ride = appRide(0);
+        markPaidWithoutEvent(ride);
+
+        JsonNode first = read(receipt(ride, passengerToken()).andExpect(status().isOk()));
+        receiptService.createIfPaid(ride);
+        receiptService.createIfPaid(ride);
+        JsonNode second = read(receipt(ride, passengerToken()).andExpect(status().isOk()));
+
+        assertThat(second).isEqualTo(first);
+        assertThat(receiptRows(ride)).isEqualTo(1);
+    }
+
+    /** La lecture arrive pendant que la création par l'événement n'est pas validée : un seul reçu, le premier. */
+    @Test
+    void aReadingConcurrentWithTheEventGetsTheSameReceipt() throws Exception {
+        UUID ride = appRide(0);
+        markPaidWithoutEvent(ride);
+        CompletableFuture<JsonNode> reading = new CompletableFuture<>();
+
+        Instant issuedAt = transactions.execute(transaction -> {
+            receiptService.createIfPaid(ride);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    reading.complete(read(receipt(ride, passengerToken()).andExpect(status().isOk())));
+                } catch (Exception | AssertionError e) {
+                    reading.completeExceptionally(e);
+                }
+            });
+            // La lecture attend la validation de la première insertion.
+            assertThatThrownBy(() -> reading.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            return jdbc.queryForObject(
+                            "SELECT issued_at FROM fidju.payment_receipts WHERE ride_id = ?",
+                            OffsetDateTime.class,
+                            ride)
+                    .toInstant();
+        });
+
+        assertThat(Instant.parse(reading.get(20, TimeUnit.SECONDS).get("issuedAt").asText()))
+                .isEqualTo(issuedAt);
+        assertThat(receiptRows(ride)).isEqualTo(1);
+    }
+
+    @Test
+    void refusedReadingsRecordNothing() throws Exception {
+        UUID unpaid = appRide(0);
+        receipt(unpaid, passengerToken()).andExpect(status().isConflict());
+        receiptService.createIfPaid(unpaid);
+        UUID paid = appRide(0);
+        markPaidWithoutEvent(paid);
+        receipt(paid, TestTokens.tokenFor("PASSENGER").subject(UUID.randomUUID().toString()).bearer())
+                .andExpect(status().isNotFound());
+
+        assertThat(receiptRows(unpaid)).isZero();
+        assertThat(receiptRows(paid)).isZero();
+    }
+
+    @Test
+    void theApplicationRoleCanOnlyReadAndAddReceipts() {
+        for (String privilege : new String[] {"SELECT", "INSERT"}) {
+            assertThat(hasPrivilege(privilege)).as(privilege).isTrue();
+        }
+        for (String privilege : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
+            assertThat(hasPrivilege(privilege)).as(privilege).isFalse();
+        }
+    }
+
     // ---------------------------------------------------------------- outils
+
+    private boolean hasPrivilege(String privilege) {
+        return jdbc.queryForObject(
+                "SELECT has_table_privilege('fidju_app', 'fidju.payment_receipts', ?)", Boolean.class, privilege);
+    }
+
+    private int receiptRows(UUID ride) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM fidju.payment_receipts WHERE ride_id = ?", Integer.class, ride);
+    }
+
+    /** Montant dû entièrement réglé sans paiement ni événement : la course seule passe à {@code PAYEE}. */
+    private void markPaidWithoutEvent(UUID ride) {
+        jdbc.update(
+                "UPDATE fidju.rides SET status = 'PAYEE', final_price_xof = amount_due_xof, paid_at = now()"
+                        + " WHERE id = ?",
+                ride);
+    }
 
     /** Course d'origine {@code APP} {@code TERMINEE} du passager, prix annoncé 500 XOF. */
     private UUID appRide(long discount) {

@@ -3,20 +3,20 @@ package sn.fidju.payment;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import sn.fidju.ride.RideQueries.ReceiptRide;
-import sn.fidju.ride.RideQueries.Settlement;
 
 /**
- * Reçu d'une course payée (schéma {@code Receipt} du contrat, L1-PAY-04), calculé à la lecture : aucune table de reçus.
+ * Reçu d'une course payée (schéma {@code Receipt} du contrat, L1-PAY-04), composé du reçu enregistré
+ * ({@link StoredReceipt} : montants, mode, heures de paiement et d'émission) et de la course (heures et libellés, lus
+ * à chaque fois : {@code null} après anonymisation).
  *
  * <p>Choix faits faute de règle écrite (questions ouvertes, à confirmer) :
  *
  * <ul>
  *   <li>{@code receiptNumber} : identifiant de la course (unique, attribué par le serveur, stable) ; le format du numéro
  *       reste à fixer ;
- *   <li>{@code issuedAt} : heure du paiement, stable d'une lecture à l'autre ;
+ *   <li>{@code issuedAt} : enregistrement du reçu, stable d'une lecture à l'autre ;
  *   <li>course à montant dû nul, sans paiement : mode prévu à la commande, 0 payé ;
  *   <li>{@code vehicle} et {@code driverFirstName}, facultatifs au contrat, sont absents : la story ne les demande pas.
  * </ul>
@@ -49,32 +49,25 @@ record PaymentReceiptView(
 
     static final String CURRENCY = "XOF";
 
-    /**
-     * Reçu de la course réglée.
-     *
-     * @param payment paiement qui a réglé la course, {@code null} pour une course à montant dû nul
-     */
-    static PaymentReceiptView of(ReceiptRide ride, StoredPayment payment) {
-        Settlement settlement = Objects.requireNonNull(ride.settlement(), "Course PAYEE sans heure de paiement.");
-        PaymentMethod method =
-                payment != null ? payment.method() : PaymentMethod.valueOf(ride.paymentMethod());
+    /** Reçu enregistré, complété par les heures et les libellés de la course. */
+    static PaymentReceiptView of(ReceiptRide ride, StoredReceipt receipt) {
         return new PaymentReceiptView(
-                ride.rideId().toString(),
-                ride.rideId(),
-                settlement.paidAt(),
+                receipt.rideId().toString(),
+                receipt.rideId(),
+                receipt.issuedAt(),
                 ride.startedAt(),
                 ride.completedAt(),
-                settlement.paidAt(),
+                receipt.paidAt(),
                 ride.pickupLabel(),
                 ride.dropoffLabel(),
-                ride.announcedPriceXof(),
+                receipt.announcedPriceXof(),
                 null,
-                ride.discountXof(),
-                settlement.amountPaidXof(),
+                receipt.discountXof(),
+                receipt.amountPaidXof(),
                 0L,
                 List.of(),
                 CURRENCY,
-                method,
+                receipt.method(),
                 null);
     }
 
