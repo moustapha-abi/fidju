@@ -8,14 +8,19 @@ Maquettes (prototype, parcours 10, proposition 72 du README de design), 360 × 8
 | `02-confirmation-*.png` | Confirmation |
 | `03-envoi-en-cours-*.png` | Envoi en cours, boutons inactifs |
 | `04-sans-reseau-*.png` | Sans réseau : refus (variante, question 3) |
-| `05-erreur-serveur-*.png` | Erreur du serveur : compte actif, réessayer |
+| `05-erreur-serveur-*.png` | Erreur du serveur au premier envoi : compte actif, réessayer |
 | `06-reponse-non-recue-*.png` | Réponse non reçue : non confirmée, renvoi |
+| `06-reponse-non-recue-puis-erreur-*.png` | Renvoi après une réponse non reçue, puis erreur du serveur : toujours non confirmée |
 | `07-refus-course-en-cours-*.png` | Refus, course en cours (variante, question 2) |
 | `08-refus-course-non-payee-*.png` | Refus, course non payée (variante, question 2) |
 | `09-compte-supprime-*.png` | Résultat « Compte supprimé » |
 | `10-retour-connexion-*.png` | Retour à la connexion |
 
 Suffixes : `-100`, `-130`, `-200` (taille de texte, simulée) ; `-bas` : même écran défilé jusqu’en bas.
+
+## Réponse non reçue : règle d'affichage
+
+Après un envoi resté sans réponse, l'écran n'affirme plus que le compte reste actif, et le second bouton reste « Retour à mon compte », pendant le renvoi compris. Seule une réponse du serveur lève le doute : acceptation, ou refus pour une course en cours ou non payée. Une erreur du serveur (`p.sup.erreurDoute`), une coupure du réseau (`p.sup.incertainHl`) ou un aller-retour par « Compte » ne le lèvent pas.
 
 ## Libellés (fichier de traduction `fr`)
 
@@ -42,6 +47,7 @@ Suffixes : `-100`, `-130`, `-200` (taille de texte, simulée) ; `-bas` : même �
 | `p.sup.envoi` | Suppression en cours… |
 | `p.sup.horsLigne` | Pas de réseau&nbsp;: la suppression n’est pas possible. Votre compte reste actif. |
 | `p.sup.erreur` | La suppression n’a pas abouti. Votre compte reste actif. |
+| `p.sup.erreurDoute` | Erreur du serveur&nbsp;: la suppression n’est pas confirmée. Votre compte est peut-être déjà fermé. Réessayez. |
 | `p.sup.incertain` | Pas de réponse&nbsp;: la suppression n’est pas confirmée. Touchez «&nbsp;Réessayer la suppression&nbsp;». |
 | `p.sup.incertainHl` | Pas de réseau&nbsp;: la suppression n’est pas confirmée. Réessayez au retour du réseau. |
 | `p.sup.reessayer` | Réessayer la suppression |

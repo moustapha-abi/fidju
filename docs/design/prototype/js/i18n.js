@@ -1048,6 +1048,7 @@ window.I18N = {
     'p.sup.envoi': 'Suppression en cours…',
     'p.sup.horsLigne': 'Pas de réseau\u00a0: la suppression n’est pas possible. Votre compte reste actif.',
     'p.sup.erreur': 'La suppression n’a pas abouti. Votre compte reste actif.',
+    'p.sup.erreurDoute': 'Erreur du serveur\u00a0: la suppression n’est pas confirmée. Votre compte est peut-être déjà fermé. Réessayez.',
     'p.sup.incertain': 'Pas de réponse\u00a0: la suppression n’est pas confirmée. Touchez «\u00a0Réessayer la suppression\u00a0».',
     'p.sup.incertainHl': 'Pas de réseau\u00a0: la suppression n’est pas confirmée. Réessayez au retour du réseau.',
     'p.sup.reessayer': 'Réessayer la suppression',

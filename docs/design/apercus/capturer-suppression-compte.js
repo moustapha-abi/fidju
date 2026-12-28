@@ -27,6 +27,7 @@ const APP = [
   { f: '04-sans-reseau', hash: 'p10/sc-confirmer', horsLigne: true, grand: true },
   { f: '05-erreur-serveur', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.erreur, grand: true },
   { f: '06-reponse-non-recue', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.incertain },
+  { f: '06-reponse-non-recue-puis-erreur', hash: 'p10/sc-confirmer', clics: [...ENVOI, VAR(V.incertain), ...ENVOI], variante: V.erreur, grand: true },
   { f: '07-refus-course-en-cours', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.course, grand: true },
   { f: '08-refus-course-non-payee', hash: 'p10/sc-confirmer', clics: ENVOI, variante: V.impaye },
   { f: '09-compte-supprime', hash: 'p10/sc-confirmer', clics: ENVOI, evt: true, grand: true },

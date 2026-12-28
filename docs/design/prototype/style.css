@@ -1519,3 +1519,4 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .p-sup .a-fixer, .p-sup-fait .a-fixer { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .sup-table td, .sup-table th { white-space: nowrap; }
 .sup-table td small { white-space: normal; }
+.sup-table .sup-ref { display: block; width: max-content; max-width: 124px; white-space: normal; overflow-wrap: anywhere; }

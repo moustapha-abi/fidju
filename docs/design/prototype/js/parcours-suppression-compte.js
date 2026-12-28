@@ -5,7 +5,9 @@
   var A = window.ACTS_EXT;
   function online() { return window.FIDJU.etat.online; }
 
-  A.supOuvrir = function (v, d) { if (d.supEtat !== 'incertain') d.supEtat = null; };
+  /* supDoute : un envoi est resté sans réponse. Seule une réponse du serveur (acceptation ou refus motivé) le lève ;
+     ni un renvoi en cours, ni une erreur du serveur, ni le retour à « Compte » */
+  A.supOuvrir = function (v, d) { d.supEtat = d.supDoute ? 'incertain' : null; };
   A.supAnnuler = function () {};
   A.supConfirmer = function (v, d) {
     if (!online()) return false;
@@ -38,7 +40,7 @@
     for (k in plus) o[k] = plus[k];
     return o;
   }
-  var NET = { supEtat: null };
+  var NET = { supEtat: null, supDoute: false };
 
   window.PARCOURS.push({
     id: 'p10', num: 10, titre: 'Suppression du compte passager', acteur: 'Passager', appareils: ['tel'],
@@ -58,7 +60,7 @@
         { evt: { label: 'Le serveur accepte la demande', go: 'sc-fait', set: NET },
           variantes: [
             { label: 'Erreur du serveur', go: 'sc-confirmer', set: { supEtat: 'erreur' }, erreur: true },
-            { label: 'Réponse non reçue (délai ou coupure)', go: 'sc-confirmer', set: { supEtat: 'incertain' }, erreur: true },
+            { label: 'Réponse non reçue (délai ou coupure)', go: 'sc-confirmer', set: { supEtat: 'incertain', supDoute: true }, erreur: true },
             { label: 'Refus : course en cours', go: 'sc-course', set: NET, erreur: true },
             { label: 'Refus : course non payée', go: 'sc-impaye', set: NET, erreur: true }
           ] }),
@@ -72,6 +74,15 @@
   var NEUF = { boRecherche: null, boVolet: false, boEtat: null, boRef: '', boCoche: false, boRole: null, boListe: null, supLancee: false, boRecue: false };
   function avec(o) { var r = {}, k; for (k in NEUF) r[k] = NEUF[k]; for (k in o) r[k] = o[k]; return r; }
   var SAISIE = { boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true };
+  /* Étapes qui suivent le volet : la référence saisie est gardée ; ouvertes directement, elles montrent celle de démonstration */
+  function suite(o) {
+    return function (d) {
+      var ref = d.boRef || SAISIE.boRef, r = avec(o), k;
+      for (k in r) d[k] = r[k];
+      d.boRef = ref;
+    };
+  }
+  function auVolet(boEtat) { return suite({ boRecherche: 'trouve', boVolet: true, boCoche: true, boEtat: boEtat }); }
 
   window.PARCOURS.push({
     id: 'p11', num: 11, titre: 'Demande de suppression reçue par courriel', acteur: 'Support client ou administrateur', appareils: ['bo'],
@@ -96,17 +107,17 @@
           { label: 'Erreur du serveur', go: 'sb-erreur', erreur: true },
           { label: 'Réponse non reçue', go: 'sb-incertain', erreur: true }
         ] }),
-      'sb-envoi': e('bo', 'bo_sup', 'Lancement en cours', '', { set: avec({ boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true, boEtat: 'envoi' }), evt: { label: 'Le serveur accepte', go: 'sb-lancee' } }),
-      'sb-lancee': e('bo', 'bo_sup', 'Suppression lancée', 'La ligne passe à « Compte désactivé » et le numéro est masqué. Les effets sont ceux d’une suppression depuis l’app.', { set: avec({ supLancee: true }) }),
+      'sb-envoi': e('bo', 'bo_sup', 'Lancement en cours', '', { set: auVolet('envoi'), evt: { label: 'Le serveur accepte', go: 'sb-lancee' } }),
+      'sb-lancee': e('bo', 'bo_sup', 'Suppression lancée', 'La ligne passe à « Compte désactivé » et le numéro est masqué. Les effets sont ceux d’une suppression depuis l’app.', { set: suite({ supLancee: true }) }),
       'sb-invalide': e('bo', 'bo_sup', 'Numéro incomplet', '', { set: avec({ boRecherche: 'invalide' }) }),
       'sb-aucun': e('bo', 'bo_sup', 'Aucun compte', 'La réponse au demandeur ne doit pas dépendre de l’existence du compte (question ouverte 6).', { set: avec({ boRecherche: 'aucun' }) }),
       'sb-recue': e('bo', 'bo_sup', 'Demande reçue', 'État « Reçue » : le numéro complet reste affiché tant que la demande n’est pas traitée.', { set: avec({ boRecue: true }) }),
       'sb-vide': e('bo', 'bo_sup', 'Liste vide', '', { set: avec({ boListe: 'vide' }) }),
       'sb-panne': e('bo', 'bo_sup', 'Liste en échec', '', { set: avec({ boListe: 'erreur' }) }),
       'sb-refus': e('bo', 'bo_sup', 'Accès refusé', 'Tout autre rôle que support et administrateur reçoit un refus.', { set: avec({ boRole: 'operateur' }) }),
-      'sb-course': e('bo', 'bo_sup', 'Refus : course active', 'Même règle que dans l’app (question ouverte 2).', { set: avec({ boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true, boEtat: 'course' }) }),
-      'sb-erreur': e('bo', 'bo_sup', 'Erreur du serveur', '', { set: avec({ boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true, boEtat: 'erreur' }) }),
-      'sb-incertain': e('bo', 'bo_sup', 'Réponse non reçue', '', { set: avec({ boRecherche: 'trouve', boVolet: true, boRef: 'DEMO-SUP-0004', boCoche: true, boEtat: 'incertain' }) })
+      'sb-course': e('bo', 'bo_sup', 'Refus : course active', 'Même règle que dans l’app (question ouverte 2).', { set: auVolet('course') }),
+      'sb-erreur': e('bo', 'bo_sup', 'Erreur du serveur', '', { set: auVolet('erreur') }),
+      'sb-incertain': e('bo', 'bo_sup', 'Réponse non reçue', '', { set: auVolet('incertain') })
     }
   });
 })();

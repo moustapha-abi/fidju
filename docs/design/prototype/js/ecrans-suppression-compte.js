@@ -20,18 +20,19 @@
 
   function ligne(icone, texte) { return '<li>' + ic(icone, 22) + '<span>' + texte + '</span></li>'; }
 
-  /* Confirmation et ses états : envoi, sans réseau, erreur du serveur (compte actif), réponse non reçue (question ouverte 3) */
+  /* Confirmation et ses états : envoi, sans réseau, erreur du serveur, réponse non reçue (question ouverte 3).
+     Tant qu'un envoi reste sans réponse (supDoute), l'écran n'affirme pas que le compte est actif. */
   function confirmation(c, d) {
     var etat = d.supEtat || null;
     var envoi = etat === 'envoi';
-    var incertain = etat === 'incertain';
+    var doute = !!d.supDoute || etat === 'incertain';
     var inactif = envoi || !c.online;
     var msg = '';
     if (envoi) msg = '<p class="msg msg-info grand" role="status"><span class="disque-noir">' + ui.spinner(20, true) + '</span><span>' + c.t('p.sup.envoi') + '</span></p>';
-    else if (!c.online) msg = '<p class="msg msg-hl" role="status">' + ic('horsreseau', 22) + '<span>' + c.t(incertain ? 'p.sup.incertainHl' : 'p.sup.horsLigne') + '</span></p>';
-    else if (etat === 'erreur') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t('p.sup.erreur') + '</span></p>';
-    else if (incertain) msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t('p.sup.incertain') + '</span></p>';
-    var libelle = etat === 'erreur' || incertain ? 'p.sup.reessayer' : 'p.sup.confirmer';
+    else if (!c.online) msg = '<p class="msg msg-hl" role="status">' + ic('horsreseau', 22) + '<span>' + c.t(doute ? 'p.sup.incertainHl' : 'p.sup.horsLigne') + '</span></p>';
+    else if (etat === 'erreur') msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t(doute ? 'p.sup.erreurDoute' : 'p.sup.erreur') + '</span></p>';
+    else if (doute) msg = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t('p.sup.incertain') + '</span></p>';
+    var libelle = etat === 'erreur' || doute ? 'p.sup.reessayer' : 'p.sup.confirmer';
     var contenu = '<h1 class="titre-page">' + c.t('p.sup.titre') + '</h1>' +
       '<h2 class="sous-titre">' + c.t('p.sup.supprime') + '</h2><ul class="sup-liste">' +
       ligne('telephone', c.t('p.sup.supprimeNumero')) + ligne('compte', c.t('p.sup.supprimeNom')) + ligne('courses', c.t('p.sup.supprimeCourses')) + '</ul>' +
@@ -42,7 +43,7 @@
       '<div class="sup-defwrap"><div class="sup-defile" data-defile>' + contenu + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
       '<div class="sup-fixe">' + msg +
       '<button type="button" class="btn btn-n sup-oui" data-act="supConfirmer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + (libelle === 'p.sup.confirmer' ? ic('corbeille', 22) : ic('actualiser', 22)) + c.t(libelle) + '</button>' +
-      '<button type="button" class="btn btn-s" data-act="supAnnuler" data-go="sc-compte"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t(incertain ? 'p.sup.retourCompte' : 'p.sup.annuler') + '</button>' +
+      '<button type="button" class="btn btn-s" data-act="supAnnuler" data-go="sc-compte"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t(doute ? 'p.sup.retourCompte' : 'p.sup.annuler') + '</button>' +
       '</div></div>';
   }
   E.p_sup_confirmer = confirmation;
@@ -92,7 +93,7 @@
       { le: '19/10/2026 · 11:05', canal: 'courriel', ref: 'DEMO-SUP-0002', num: masque('08'), etat: 'desactive', des: '19/10/2026 · 11:05', eff: null },
       { le: '02/10/2026 · 14:30', canal: 'courriel', ref: 'DEMO-SUP-0001', num: null, etat: 'efface', des: '02/10/2026 · 14:30', eff: '09/10/2026 · 02:00' }
     ];
-    if (d.supLancee) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: 'DEMO-SUP-0004', num: masque('12'), etat: 'desactive', des: '23/10/2026 · 10:24', eff: null, neuf: true });
+    if (d.supLancee) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: d.boRef || 'DEMO-SUP-0004', num: masque('12'), etat: 'desactive', des: '23/10/2026 · 10:24', eff: null, neuf: true });
     else if (d.boRecue) l.unshift({ le: '23/10/2026 · 10:24', canal: 'courriel', ref: 'DEMO-SUP-0004', num: NUMERO, etat: 'recue', des: null, eff: null, neuf: true });
     return l;
   }
@@ -106,7 +107,7 @@
       var cols = ['recue', 'canal', 'reference', 'numero', 'etat', 'desactive', 'efface'];
       corps = '<table class="bo-table sup-table"><thead><tr>' + cols.map(function (k) { return '<th scope="col">' + c.t('bo.sup.col.' + k) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         lignes(c, d).map(function (l) {
-          return '<tr class="' + (l.neuf ? 'nouv' : '') + '"><td>' + l.le + '</td><td>' + c.t('bo.sup.canal.' + l.canal) + '</td><td>' + (l.ref || '—') + '</td>' +
+          return '<tr class="' + (l.neuf ? 'nouv' : '') + '"><td>' + l.le + '</td><td>' + c.t('bo.sup.canal.' + l.canal) + '</td><td>' + (l.ref ? '<span class="sup-ref">' + ui.esc(l.ref) + '</span>' : '—') + '</td>' +
             '<td>' + (l.num || c.t('bo.sup.numeroEfface')) + '</td><td><span class="badge ' + BADGES[l.etat] + '">' + c.t('bo.sup.etat.' + l.etat) + '</span>' + (l.note ? '<small>' + l.note + '</small>' : '') + '</td>' +
             '<td>' + (l.des || '—') + '</td><td>' + (l.eff || '—') + '</td></tr>';
         }).join('') + '</tbody></table>';
