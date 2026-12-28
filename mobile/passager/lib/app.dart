@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app_router.dart';
 import 'features/auth/session_end_login.dart';
 import 'features/auth/session_opening.dart';
+import 'features/push/push_registration.dart';
 import 'features/receipt/receipt_controller.dart';
 import 'features/ride/tracking/ride_recovery.dart';
 import 'l10n/generated/app_localizations.dart';
@@ -24,6 +25,9 @@ class PassagerApp extends ConsumerWidget {
     // numéro ouvert quand elle prend fin (L1-ACC-01, ADR 0086).
     ref.watch(sessionOpeningProvider);
     ref.watch(sessionEndLoginProvider);
+    // Jeton push de l'installation enregistré pour la session ouverte (L1-NOT-01). Sans
+    // effet sans configuration Firebase.
+    ref.watch(pushRegistrationProvider);
     // Reçu gardé en mémoire effacé dès que le compte s'en va (L1-PAY-04).
     ref.watch(receiptSessionGuardProvider);
     return MaterialApp.router(

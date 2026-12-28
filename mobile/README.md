@@ -30,6 +30,8 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
 | chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service de premier plan `GeolocatorLocationService` retiré du manifeste fusionné ; activité `WebViewActivity` de `url_launcher_android` retirée du manifeste fusionné (mode kiosque) ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
+| passager | `android/app/src/main/AndroidManifest.xml` | permission `POST_NOTIFICATIONS` ; `firebase_messaging_auto_init_enabled` = `false` (jeton push créé seulement à la demande de l'app, L1-NOT-01) |
+| passager | `ios/Runner/Info.plist` | `FirebaseMessagingAutoInitEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
 Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Mode kiosque du chauffeur : lot 1 (l'orientation portrait est demandée au démarrage par `main.dart`).

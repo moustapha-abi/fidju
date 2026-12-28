@@ -183,6 +183,34 @@ if [ "$app" = passager ]; then
       'tools:node="remove" />'
   fi
 
+  # Notifications push (L1-NOT-01) : autorisation Android 13+, et jeton FCM créé seulement
+  # quand l'app le demande (après la connexion), jamais au démarrage. Aucun fichier de
+  # configuration Firebase : les valeurs arrivent par --dart-define.
+  if ! grep -q 'android.permission.POST_NOTIFICATIONS' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(    <uses-permission android:name="android\.permission\.ACCESS_COARSE_LOCATION"/>\n)' \
+      '${1}    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n' \
+      '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>'
+  fi
+  if ! grep -q 'firebase_messaging_auto_init_enabled' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(        <!-- Don.t delete the meta-data below)' \
+      '        <meta-data\n            android:name="firebase_messaging_auto_init_enabled"\n            android:value="false" />\n${1}' \
+      'android:name="firebase_messaging_auto_init_enabled"'
+  fi
+  if ! grep -q 'FirebaseMessagingAutoInitEnabled' "$dir/ios/Runner/Info.plist"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$dir/ios/Runner/Info.plist" \
+      '(\t<key>FlutterDeepLinkingEnabled</key>)' \
+      '\t<key>FirebaseMessagingAutoInitEnabled</key>\n\t<false/>\n${1}' \
+      '<key>FirebaseMessagingAutoInitEnabled</key>\n\t<false/>'
+  fi
+
   # iOS : le moteur de la carte garde son cache (maplibre_native.db) dans le dossier
   # Application Support de l'app (getApplicationSupportDirectory de path_provider) ; comme
   # l'emplacement exact ne peut pas être confirmé sans exécution, tout le dossier est exclu
