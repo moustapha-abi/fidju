@@ -64,7 +64,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-9])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-9]\d?)(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
