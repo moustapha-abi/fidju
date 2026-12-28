@@ -231,6 +231,21 @@ class ApiOperation {
     path: '/api/v1/safety/ratings',
   );
 
+  /// Enregistre ou renouvelle le jeton push de l'installation (L1-NOT-01). Porte
+  /// `Idempotency-Key`. Chemin à paramètre : `installationId`.
+  static const ApiOperation registerPushDevice = ApiOperation(
+    operationId: 'registerPushDevice',
+    method: 'PUT',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
+  /// Retire l'installation du compte connecté (déconnexion). Porte `Idempotency-Key`.
+  static const ApiOperation unregisterPushDevice = ApiOperation(
+    operationId: 'unregisterPushDevice',
+    method: 'DELETE',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -262,6 +277,8 @@ class ApiOperation {
     declareWaveQrPayment,
     reportRideIssue,
     rateRide,
+    registerPushDevice,
+    unregisterPushDevice,
   ];
 
   @override

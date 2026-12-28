@@ -31,6 +31,17 @@ final Provider<SessionEnder> sessionEnderProvider = Provider<SessionEnder>(
 final Provider<List<UserScopeListener>> userScopeListenersProvider =
     Provider<List<UserScopeListener>>((Ref ref) => const <UserScopeListener>[]);
 
+/// Étapes d'une déconnexion volontaire qui ont encore besoin du jeton d'accès (retrait
+/// du jeton push, L1-NOT-01). [SessionController.signOut] les exécute **avant**
+/// d'effacer les jetons. Au mieux : une erreur ou un dépassement de
+/// [sessionClosingTimeout] n'empêche jamais la déconnexion. Elles ne sont pas exécutées
+/// quand la session prend fin sans action de l'utilisateur.
+final Provider<List<Future<void> Function()>> sessionClosingStepsProvider =
+    Provider<List<Future<void> Function()>>((Ref ref) => const <Future<void> Function()>[]);
+
+/// Temps laissé à l'ensemble des étapes de [sessionClosingStepsProvider].
+const Duration sessionClosingTimeout = Duration(seconds: 10);
+
 /// Horloge de la session (UTC ou locale : seule la différence compte).
 final Provider<DateTime Function()> sessionClockProvider = Provider<DateTime Function()>(
   (Ref ref) => DateTime.now,
@@ -226,7 +237,28 @@ class SessionController extends AsyncNotifier<SessionState> {
     });
   }
 
-  /// Déconnexion volontaire. Dans l'ordre : les jetons sont effacés de
+  /// Exécute les étapes qui précèdent l'effacement des jetons. Hors de la file des
+  /// transitions : un renouvellement refusé pendant l'une d'elles peut terminer la session
+  /// sans se bloquer sur la déconnexion en cours.
+  Future<void> _runClosingSteps() async {
+    if (_tokens == null) return;
+    final List<Future<void> Function()> steps = ref.read(sessionClosingStepsProvider);
+    if (steps.isEmpty) return;
+    Future<void> runAll() async {
+      for (final Future<void> Function() step in steps) {
+        try {
+          await step();
+        } on Object {
+          // Au mieux : aucune étape n'empêche la déconnexion.
+        }
+      }
+    }
+
+    await runAll().timeout(sessionClosingTimeout, onTimeout: () {});
+  }
+
+  /// Déconnexion volontaire. Les étapes de [sessionClosingStepsProvider] passent
+  /// d'abord, sous la session encore ouverte. Puis, dans l'ordre : les jetons sont effacés de
   /// l'appareil, puis la fin de session est demandée à Keycloak (au mieux, jamais
   /// mise en file), puis les écouteurs sont prévenus d'un changement d'utilisateur.
   /// Une connexion lancée pendant ce temps attend la fin de ces étapes.
@@ -235,6 +267,7 @@ class SessionController extends AsyncNotifier<SessionState> {
   /// échoue, après avoir terminé les autres étapes.
   Future<void> signOut() async {
     await future;
+    await _runClosingSteps();
     await _exclusive(() async {
       final SessionTokens? previous = _tokens;
       _epoch++;
