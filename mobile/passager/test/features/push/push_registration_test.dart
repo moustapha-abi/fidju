@@ -183,6 +183,20 @@ void main() {
       expect(push.ids.value, isNull);
     });
 
+    test('refusée : un nouveau jeton ne déclenche aucun PUT', () async {
+      final PushRig push = newRig();
+      push.source.permission = PushPermission.denied;
+      push.prompts.asked = true;
+      await push.start();
+
+      push.source.current = secondToken;
+      push.source.refreshes.add(secondToken);
+      await settle();
+
+      expect(push.core.puts, isEmpty);
+      expect(push.ids.value, isNull);
+    });
+
     test('déjà accordée : aucune demande, un PUT', () async {
       final PushRig push = newRig();
       push.source.permission = PushPermission.granted;
