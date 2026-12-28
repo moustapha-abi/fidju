@@ -311,13 +311,14 @@ class PaymentReceiptApiIntegrationTests {
 
     @Test
     void refusedReadingsRecordNothing() throws Exception {
-        UUID unpaid = appRide(0);
-        receipt(unpaid, passengerToken()).andExpect(status().isConflict());
-        receiptService.createIfPaid(unpaid);
+        // Une seule course ouverte par passager (rides_open_passenger_uk) : la course payée d'abord.
         UUID paid = appRide(0);
         markPaidWithoutEvent(paid);
         receipt(paid, TestTokens.tokenFor("PASSENGER").subject(UUID.randomUUID().toString()).bearer())
                 .andExpect(status().isNotFound());
+        UUID unpaid = appRide(0);
+        receipt(unpaid, passengerToken()).andExpect(status().isConflict());
+        receiptService.createIfPaid(unpaid);
 
         assertThat(receiptRows(unpaid)).isZero();
         assertThat(receiptRows(paid)).isZero();
