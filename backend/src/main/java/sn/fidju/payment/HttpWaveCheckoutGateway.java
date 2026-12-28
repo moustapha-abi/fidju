@@ -36,7 +36,7 @@ final class HttpWaveCheckoutGateway implements WaveCheckoutGateway {
 
     static final String SESSIONS_PATH = "/v1/checkout/sessions";
 
-    /** Longueurs des colonnes {@code provider_reference} et {@code checkout_url} (V59). */
+    /** Longueurs des colonnes {@code provider_reference} et {@code checkout_url} (V63). */
     private static final int MAX_ID_LENGTH = 100;
 
     private static final int MAX_URL_LENGTH = 2048;
