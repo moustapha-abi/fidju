@@ -4,8 +4,9 @@
  * À FAIRE VALIDER PAR LE TITULAIRE COMME N'APPARTENANT À PERSONNE (catalogue, section 5, point 6). Tant que cette
  * validation n'est pas donnée, ces numéros ne servent que sur la pile de développement, où aucun SMS réel ne part :
  * en local, le fournisseur de SMS est `fake` ; dans la CI (`.github/workflows/e2e.yml`), le cœur utilise l'adaptateur
- * LAfricaMobile pointé vers une adresse locale, que le scénario de connexion du passager n'écoute qu'à partir de son
- * `beforeAll` (bouchon `outils/faux-sms.ts`) : avant, un SMS d'un autre scénario échoue (connexion refusée). Ils ne doivent jamais être utilisés en recette avec un fournisseur réel.
+ * LAfricaMobile pointé vers une adresse locale, que seuls les scénarios des SMS du client (G2-3) et de connexion du
+ * passager écoutent, le temps de leur passage (bouchon `outils/faux-sms.ts`) : en dehors, un SMS échoue (connexion
+ * refusée). Ils ne doivent jamais être utilisés en recette avec un fournisseur réel.
  *
  * Format du contrat (`PhoneNumber`) : `^\+221[0-9]{9}$`. Les neuf chiffres suivant l'indicatif commencent par 0, ce qui
  * n'est pas un début de numéro d'abonné sénégalais (mobiles en 7, fixes en 3) : les numéros ne correspondent à aucune
@@ -21,6 +22,12 @@ export const NUMEROS_FICTIFS: readonly string[] = [
   '+221000000007',
   '+221000000008',
 ];
+
+/**
+ * Numéro fictif tenu HORS de la liste fermée des envois de SMS (`FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS` du workflow) :
+ * il sert à constater le refus de la politique d'envoi (ADR 0062, décision 4 ; G2-3.3). Mêmes réserves que ci-dessus.
+ */
+export const NUMERO_HORS_LISTE_FICTIF = '+221000000099';
 
 /** Motif du contrat pour un numéro (`PhoneNumber`). */
 export const MOTIF_NUMERO = /^\+221[0-9]{9}$/;
@@ -49,8 +56,8 @@ export const NUMEROS_CHAUFFEURS_FICTIFS: readonly string[] = ['+221000000101', '
  * (`FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS`, ADR 0062, décision 4). Dans la CI, cette liste contient les cent numéros
  * ci-dessous (`+2210000030` suivi de `00` à `99`, construits de la même façon par `.github/workflows/e2e.yml` ; un test
  * des utilitaires vérifie l'accord) ET les numéros fictifs des autres scénarios ci-dessus (clients et chauffeurs). Ces
- * derniers n'y changent rien au résultat : le bouchon ne tourne que pendant le scénario de connexion (le dernier joué),
- * donc un éventuel SMS d'un autre scénario part vers une adresse locale sans écoute, échoue, et cet échec reste sans
+ * derniers n'y changent rien au résultat de la connexion : le bouchon ne tourne que pendant les scénarios qui lisent des
+ * SMS, donc un SMS d'un autre scénario part vers une adresse locale sans écoute, échoue, et cet échec reste sans
  * effet sur la course (un SMS en échec n'est pas retenté, `backend/README.md`). Aucun numéro réel n'y figure.
  *
  * Même convention que les numéros ci-dessus : les neuf chiffres après l'indicatif commencent par 0, aucune ligne attribuée.

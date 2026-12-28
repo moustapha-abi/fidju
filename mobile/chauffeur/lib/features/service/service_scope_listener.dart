@@ -18,6 +18,7 @@ import '../report/report_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'day_counters.dart';
+import 'planning/planning_controller.dart';
 import 'service_controller.dart';
 import 'service_to_settle_store.dart';
 
@@ -94,6 +95,8 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(lostReportProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
       ..invalidate(queueControllerProvider)
+      // Planning gardé en mémoire (dernière version reçue) : le chauffeur suivant ne le voit pas.
+      ..invalidate(planningControllerProvider)
       // Rappel d'un encaissement en file : course et montant du compte d'avant, en mémoire.
       ..invalidate(queuedCashReminderProvider);
     // `invalidate` ne reconstruit le contrôleur qu'à la lecture suivante : une réponse
@@ -109,5 +112,6 @@ class ServiceScopeListener implements UserScopeListener {
     if (_ref.exists(cancelControllerProvider)) _ref.read(cancelControllerProvider);
     if (_ref.exists(reportControllerProvider)) _ref.read(reportControllerProvider);
     if (_ref.exists(queueControllerProvider)) _ref.read(queueControllerProvider);
+    if (_ref.exists(planningControllerProvider)) _ref.read(planningControllerProvider);
   }
 }

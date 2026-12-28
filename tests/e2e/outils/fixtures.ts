@@ -11,11 +11,15 @@ import {
   clientApiChauffeur,
   jetonChauffeur,
   preparerChauffeurUneFois,
+  CHAUFFEUR_DE_TEST,
+  SECOND_CHAUFFEUR_DE_TEST,
+  type FicheChauffeur,
   type IdentiteChauffeur,
   type PreparationChauffeur,
 } from './chauffeur';
 import { lireConfig } from './config';
 import { jetonDe, type CompteTest } from './jetons';
+import { jetonSecondPassager, preparerSecondPassagerUneFois, SECOND_PASSAGER } from './second-passager';
 import { SessionStomp } from './stomp';
 import { destinationDeSecours, preparerDecor, type DecorCourse } from './zone';
 import { numeroFictif } from '../donnees/numeros-fictifs';
@@ -35,6 +39,12 @@ export interface SceneChauffeur {
   api: ClientApi;
   /** Service ouvert par `openShift` au début du test, fermé en fin de test. */
   service: Service;
+}
+
+/** Second passager de test : client HTTP et sessions STOMP à son nom. */
+export interface SceneSecondPassager {
+  api: ClientApi;
+  ouvrirStomp: () => Promise<SessionStomp>;
 }
 
 export interface Scene {
@@ -62,8 +72,23 @@ export interface Scene {
    * service resté ouvert.
    */
   chauffeurHorsService: () => Promise<{ identite: IdentiteChauffeur; api: ClientApi }>;
+  /**
+   * Second chauffeur de test (`SECOND_CHAUFFEUR_DE_TEST`), préparé et mis en service comme le premier : deux tricycles
+   * en service en même temps. Son service est fermé en fin de test.
+   */
+  secondChauffeur: () => Promise<SceneChauffeur>;
+  /** Session STOMP au nom du second chauffeur de test. */
+  ouvrirStompSecondChauffeur: () => Promise<SessionStomp>;
+  /** Second passager de test (`outils/second-passager.ts`), à côté de `passager-test`. */
+  secondPassager: () => Promise<SceneSecondPassager>;
   /** Garde une course pour l'annuler en fin de test (création faite hors de `creerCourse`). */
   suivre: (rideId: string) => void;
+}
+
+interface EtatChauffeur {
+  preparation: PreparationChauffeur;
+  api: ClientApi;
+  enService?: SceneChauffeur;
 }
 
 interface FixturesTest {
@@ -92,11 +117,10 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     const config = lireConfig();
     const operateur = new ClientApi('operateur-test', config);
     const courses = new Set<string>();
-    const sessions: Array<{ compte: CompteTest | 'chauffeur'; session: SessionStomp }> = [];
-    let chauffeurEnService: SceneChauffeur | undefined;
-    let preparation: PreparationChauffeur | undefined;
-    let horsService: ClientApi | undefined;
-    const autresClients = new Map<CompteTest, ClientApi>();
+    const sessions: Array<{ compte: string; session: SessionStomp }> = [];
+    /** Un état par chauffeur de test utilisé, dans l'ordre de première utilisation. */
+    const chauffeurs = new Map<string, EtatChauffeur>();
+    const autresClients = new Map<string, ClientApi>();
 
     const fermerServiceRestant = async (api: ClientApi): Promise<void> => {
       const reste = await api.lireServiceCourant();
@@ -104,6 +128,45 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
         expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
       }
+    };
+
+    const preparer = async (fiche: FicheChauffeur): Promise<EtatChauffeur> => {
+      const preparation = await preparerChauffeurUneFois(config, fiche);
+      let etat = chauffeurs.get(fiche.matricule);
+      if (!etat) {
+        etat = { preparation, api: clientApiChauffeur(preparation.identite, config) };
+        chauffeurs.set(fiche.matricule, etat);
+      }
+      return etat;
+    };
+
+    const mettreEnService = async (fiche: FicheChauffeur): Promise<SceneChauffeur> => {
+      const etat = await preparer(fiche);
+      if (etat.enService) {
+        return etat.enService;
+      }
+      const { identite } = etat.preparation;
+      const { api } = etat;
+
+      // Un service resté ouvert par un essai interrompu : on le ferme avant d'en ouvrir un autre.
+      await fermerServiceRestant(api);
+
+      // Kilométrage de départ : le dernier relevé du véhicule (`openShift` refuse un kilométrage inférieur).
+      const vehicules = await new ClientApi('gestionnaire-test', config).listerVehicules();
+      const vehicule = vehicules.find((v) => v.id === identite.vehicleId);
+      expect(vehicule, 'le véhicule du chauffeur de test doit exister').toBeDefined();
+      const ouverture = await api.ouvrirService(vehicule?.odometerKm ?? 0);
+      expect(ouverture.statut, `openShift : ${JSON.stringify(ouverture.corps)}`).toBe(201);
+      etat.enService = { identite, api, service: ouverture.corps };
+      return etat.enService;
+    };
+
+    const stompChauffeur = async (fiche: FicheChauffeur, compte: string): Promise<SessionStomp> => {
+      const etat = await preparer(fiche);
+      const jeton = await jetonChauffeur(etat.preparation.identite, config);
+      const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
+      sessions.push({ compte, session });
+      return session;
     };
 
     const scene: Scene = {
@@ -145,32 +208,29 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         return { estimation: estimationReponse.corps, corps, cle, course: reponse.corps };
       },
       chauffeurHorsService: async () => {
-        preparation = await preparerChauffeurUneFois(config);
-        const { identite } = preparation;
-        const api = clientApiChauffeur(identite, config);
-        horsService = api;
-        await fermerServiceRestant(api);
-        return { identite, api };
+        const etat = await preparer(CHAUFFEUR_DE_TEST);
+        await fermerServiceRestant(etat.api);
+        return { identite: etat.preparation.identite, api: etat.api };
       },
-      chauffeur: async () => {
-        if (chauffeurEnService) {
-          return chauffeurEnService;
+      chauffeur: () => mettreEnService(CHAUFFEUR_DE_TEST),
+      secondChauffeur: () => mettreEnService(SECOND_CHAUFFEUR_DE_TEST),
+      ouvrirStompSecondChauffeur: () => stompChauffeur(SECOND_CHAUFFEUR_DE_TEST, 'second chauffeur'),
+      secondPassager: async () => {
+        await preparerSecondPassagerUneFois(config);
+        const compte = SECOND_PASSAGER.username;
+        let api = autresClients.get(compte);
+        if (!api) {
+          api = new ClientApi(compte, config, () => jetonSecondPassager(config));
+          autresClients.set(compte, api);
         }
-        preparation = await preparerChauffeurUneFois(config);
-        const { identite } = preparation;
-        const api = clientApiChauffeur(identite, config);
-
-        // Un service resté ouvert par un essai interrompu : on le ferme avant d'en ouvrir un autre.
-        await fermerServiceRestant(api);
-
-        // Kilométrage de départ : le dernier relevé du véhicule (`openShift` refuse un kilométrage inférieur).
-        const vehicules = await new ClientApi('gestionnaire-test', config).listerVehicules();
-        const vehicule = vehicules.find((v) => v.id === identite.vehicleId);
-        expect(vehicule, 'le véhicule du chauffeur de test doit exister').toBeDefined();
-        const ouverture = await api.ouvrirService(vehicule?.odometerKm ?? 0);
-        expect(ouverture.statut, `openShift : ${JSON.stringify(ouverture.corps)}`).toBe(201);
-        chauffeurEnService = { identite, api, service: ouverture.corps };
-        return chauffeurEnService;
+        return {
+          api,
+          ouvrirStomp: async () => {
+            const session = await SessionStomp.ouvrir(await jetonSecondPassager(config), { wsUrl: config.wsUrl });
+            sessions.push({ compte, session });
+            return session;
+          },
+        };
       },
       ouvrirStomp: async (compte) => {
         const jeton = await jetonDe(compte, config);
@@ -178,13 +238,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         sessions.push({ compte, session });
         return session;
       },
-      ouvrirStompChauffeur: async () => {
-        preparation = await preparerChauffeurUneFois(config);
-        const jeton = await jetonChauffeur(preparation.identite, config);
-        const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
-        sessions.push({ compte: 'chauffeur', session });
-        return session;
-      },
+      ouvrirStompChauffeur: () => stompChauffeur(CHAUFFEUR_DE_TEST, 'chauffeur'),
     };
 
     await use(scene);
@@ -194,22 +248,24 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       try {
         // Une course EN_COURSE (active pour le chauffeur, `hasActiveRide`) n'est pas annulable par l'opérateur : le
         // chauffeur la termine, puis encaisse les espèces, sinon il resterait indisponible (DRIVER_NOT_AVAILABLE).
-        if (chauffeurEnService) {
-          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId, decorPartage);
+        for (const { enService } of chauffeurs.values()) {
+          // Seul le chauffeur attribué peut terminer et encaisser ; l'appel des autres est refusé sans effet.
+          if (enService) {
+            await sortirDeLEtatActif(enService.api, operateur, rideId, decorPartage);
+          }
         }
         await operateur.annulerCourse(rideId, 'Nettoyage du scénario e2e');
       } catch {
         // Nettoyage au mieux : une course déjà annulée répond 409, une panne réseau ne doit pas masquer le verdict.
       }
     }
-    if (chauffeurEnService) {
-      try {
-        await chauffeurEnService.api.fermerService(
-          chauffeurEnService.service.id,
-          chauffeurEnService.service.startOdometerKm,
-        );
-      } catch {
-        // Au mieux : un service resté ouvert est fermé au prochain appel de `scene.chauffeur()`.
+    for (const { enService } of chauffeurs.values()) {
+      if (enService) {
+        try {
+          await enService.api.fermerService(enService.service.id, enService.service.startOdometerKm);
+        } catch {
+          // Au mieux : un service resté ouvert est fermé à la prochaine mise en service de ce chauffeur.
+        }
       }
     }
     for (const { session } of sessions) {
@@ -226,13 +282,14 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         contentType: 'application/json',
       });
     }
-    const journalChauffeur = chauffeurEnService?.api ?? horsService;
-    if (journalChauffeur && preparation) {
-      await testInfo.attach('JRN-API (chauffeur)', {
-        body: JSON.stringify(journalChauffeur.journal, null, 2),
+    for (const [matricule, { api, preparation }] of chauffeurs) {
+      // Le nom des pièces du premier chauffeur ne change pas ; le second porte son nom.
+      const suffixe = matricule === SECOND_CHAUFFEUR_DE_TEST.matricule ? 'second chauffeur' : undefined;
+      await testInfo.attach(`JRN-API (${suffixe ?? 'chauffeur'})`, {
+        body: JSON.stringify(api.journal, null, 2),
         contentType: 'application/json',
       });
-      await testInfo.attach('PREPARATION-P2', {
+      await testInfo.attach(suffixe ? `PREPARATION-P2 (${suffixe})` : 'PREPARATION-P2', {
         body: JSON.stringify(
           { identite: preparation.identite, traces: preparation.traces, journal: preparation.journal },
           null,
