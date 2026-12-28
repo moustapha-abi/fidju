@@ -73,10 +73,10 @@
     return '<div class="bandeau-hl" role="status">' + ic('horsreseau', 22) + '<span>' + c.t(cle || 'commun.horsLigne', vars) + '</span></div>';
   };
 
-  ui.nav = function (c, actif) {
+  ui.nav = function (c, actif, liens) {
     var items = [['accueil', 'p.nav.accueil'], ['courses', 'p.nav.courses'], ['portefeuille', 'p.nav.paiement'], ['compte', 'p.nav.compte']];
     return '<nav class="nav-tel">' + items.map(function (it) {
-      return '<button type="button" class="' + (it[0] === actif ? 'on' : '') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' +
+      return '<button type="button" class="' + (it[0] === actif ? 'on' : '') + '"' + (liens && liens[it[0]] ? ' data-go="' + liens[it[0]] + '"' : ' data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"') + (it[0] === actif ? ' aria-current="page"' : '') + '>' +
         '<span class="nav-ic">' + ic(it[0], 24) + '</span><span>' + c.t(it[1]) + '</span></button>';
     }).join('') + '</nav>';
   };

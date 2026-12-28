@@ -30,7 +30,7 @@
       (opts.retour ? '<button type="button" class="pastille" data-go="' + opts.retour + '">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button>'
         : LOGO_P) +
       '<span class="p-entete-d">' +
-      (opts.retour ? '' : '<button type="button" class="avatar-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
+      (opts.retour ? '' : '<button type="button" class="avatar-btn" ' + (opts.compte ? 'data-go="' + opts.compte + '"' : 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"') + ' aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
       '</span></div>';
   }
 
@@ -49,7 +49,7 @@
   E.p_accueil = function (c, d) {
     var tri = [{ x: 650, y: 430 }, { x: 560, y: 560 }, { x: 380, y: 600 }];
     return carte({ w: 390, h: 844, vue: window.carte.centre(470, 487, 0.66, 390, 844, 175, 265), moi: {}, tricycles: tri, reperes: ['marche<'] }) +
-      ui.barreTel(c, 'carte') + entete(c) +
+      ui.barreTel(c, 'carte') + entete(c, { compte: d.lienCompte }) +
       '<div class="p-bandeau-dispo"><span class="point-vert"></span>' + c.t('p.accueil.dispo', { n: 3 }) + '</div>' +
       ui.horsLigne(c, 'p.hl.accueil') +
       '<section class="volet volet-accueil">' +
@@ -62,7 +62,7 @@
       '<button type="button" class="repere" data-act="dest" data-v="gare" data-go="prix">' + ic('gare', 20) + '<span>' + c.t('p.rep.gare') + '</span></button>' +
       '<button type="button" class="repere" data-act="dest" data-v="hopital" data-go="prix">' + ic('hopital', 20) + '<span>' + c.t('p.rep.hopital') + '</span></button>' +
       '<button type="button" class="repere" data-act="dest" data-v="maison" data-go="prix">' + ic('maison', 20) + '<span>' + c.t('p.rep.maison') + '</span></button>' +
-      '</div></section>' + ui.nav(c, 'accueil');
+      '</div></section>' + ui.nav(c, 'accueil', d.lienCompte ? { compte: d.lienCompte } : null);
   };
 
   /* Écran 1 (variante) — recherche d'une destination */
