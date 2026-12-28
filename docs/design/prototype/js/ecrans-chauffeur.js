@@ -109,22 +109,33 @@
       '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div></div><div class="chf-actions">' + actions + '</div></div></div>';
   }
 
-  /* Planning du chauffeur — L1-DRV-04 */
-  E.c_planning = function (c, d) {
+  /* Liste du planning — L1-DRV-04, reprise sur l'accueil « Hors service » */
+  function planning(c, d) {
     var lignes = [
       ['d.pl.auj', '07:00 – 15:00', 'd.pl.ceTricycle', true],
       ['d.pl.dem', '07:00 – 15:00', 'd.pl.ceTricycle', false],
       ['d.pl.sam', '', 'd.pl.repos', false]
     ];
-    var corps = '<h1 class="chf-h1">' + c.t('d.pl.titre') + '</h1>' +
+    return '<h2 class="chf-h2 chf-pl-titre">' + c.t('d.pl.titre') + '</h2>' +
       (c.online ? '' : '<p class="chf-sous">' + c.t('d.pl.hl') + '</p>') +
       '<ul class="chf-pl">' + lignes.map(function (l) {
         return '<li class="' + (l[3] ? 'on' : '') + (l[1] ? '' : ' repos') + '"><div><small>' + c.t(l[0]) + '</small><b>' + (l[1] || c.t(l[2])) + '</b></div>' + (l[1] ? '<span>' + c.t(l[2], { n: '02' }) + '</span>' : '') + '</li>';
       }).join('') + '</ul>';
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.pl.commencer') + '</button>' +
-      '<button type="button" class="btn btn-s tab-btn2" data-go="connexion">' + c.t('d.pl.pasMoi') + '</button>';
-    return ecranChf(c, d, corps, actions);
-  };
+  }
+
+  /* Chauffeur dont la session est ouverte (issue #837). Trois options à trancher : A prénom, B prénom et initiale du nom (recommandée),
+     C matricule. d.idInconnu : le téléphone n'a encore rien lu, aucune ligne et aucun texte de remplacement. */
+  function connecte(c, d) {
+    if (d.idInconnu) return '';
+    var aff = d.idAff || 'B';
+    var prenom = d.idLong ? 'Mamadou Lamine' : 'Modou';
+    var texte = aff === 'C' ? c.t('d.hs.connecteMatricule', { nom: '<b>DEMO-002</b>' })
+      : c.t('d.hs.connecte', { nom: '<b>' + prenom + (aff === 'B' ? '\u00a0D.' : '') + '</b>' });
+    return '<p class="chf-connecte">' + ic('compte', 24) + '<span>' + texte + '</span></p>';
+  }
+
+  /* Le « planning » du parcours 4 est l'accueil « Hors service » de l'app, qui porte le planning */
+  E.c_planning = function (c, d) { return E.c_hors_service(c, d); };
 
   /* Contrôle rapide du véhicule avant service (parcours 4) */
   E.c_controle = function (c, d) {
@@ -839,25 +850,37 @@
     return ecranChf(c, dd, corps, actions);
   };
 
-  /* Accueil « Hors service » de l'app (serviceOffDuty) : carte grise « Hors service », rappel de position (ADR 0065, point 2), consigne,
-     « Prendre mon service » en geste principal. Démarrage sans réseau (d.hsIncertain, README 63) : le service n'a pas pu être lu,
-     donc le véhicule est inconnu (en-tête vide), la phrase de lecture impossible est écrite au-dessus des boutons et « Actualiser »
-     est offert en secondaire. Ouvrir son service reste possible : l'ouverture est alors gardée sur le téléphone (ADR 0014, point 4). */
+  /* Accueil « Hors service » de l'app (serviceOffDuty) : carte grise « Hors service », rappel de position (ADR 0065, point 2), planning,
+     chauffeur connecté juste au-dessus des boutons (issue #837, zone fixe : visible sans défiler), « Prendre mon service » en geste
+     principal, « Ce n'est pas moi » en secondaire. Démarrage sans réseau (d.hsIncertain, README 63) : le service n'a pas pu être lu,
+     donc le véhicule est inconnu (en-tête vide), le titre est neutre et « Actualiser » remplace « Ce n'est pas moi ». */
   E.c_hors_service = function (c, d) {
     var inc = !!d.hsIncertain, neutre = inc && !d.hsA;
     var dd = { hlCourt: true, vehiculeInconnu: inc, tri: d.tri };
-    /* Service non lu, option B (README 63, choix 2, recommandée) : titre neutre, ni « Hors service » ni « en service », sans rappel de
-       position ; la phrase de l'app (serviceLoadFailedText) suffit, sans la consigne d'ouverture. Option A (d.hsA) : accueil actuel. */
+    /* Option A de la proposition 63 (d.hsA) : ancien accueil affirmé, gardé comme trace de la comparaison, sans les ajouts */
+    var ancien = inc && !neutre;
     var corps = neutre
       ? '<div class="hs-carte">' + ic('info', 32) + '<h1 class="chf-h1">' + c.t('d.hs.titreNeutre') + '</h1></div>' +
-        '<p class="chf-texte">' + c.t('d.hs.illisible') + '</p>'
+        '<p class="chf-texte">' + c.t('d.hs.illisible') + '</p>' + planning(c, d)
       : '<div class="hs-carte">' + ic('arret', 32) + '<h1 class="chf-h1">' + c.t('d.st.horsService') + '</h1></div>' +
         '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p>' +
-        '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>';
-    var actions = (inc && !neutre ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : '') +
+        (ancien ? '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>' : planning(c, d));
+    var actions = (ancien ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : connecte(c, d)) +
       '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.hs.prendre') + '</button>' +
-      (inc ? '<button type="button" class="btn btn-s tab-btn2" data-go="hs-lecture">' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>' : '');
+      (inc ? '<button type="button" class="btn btn-s tab-btn2" data-go="hs-lecture">' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>'
+        : '<button type="button" class="btn btn-s tab-btn2" data-go="pas-moi">' + c.t('d.pl.pasMoi') + '</button>');
     return ecranChfDefile(c, dd, corps, actions, true);
+  };
+
+  /* Confirmation de « Ce n'est pas moi » : fenêtre de l'app sur l'accueil, avec le même libellé « Connecté » (issue #837).
+     « Annuler » est le geste principal ; les actions pas encore envoyées sont annoncées (issue #587). */
+  E.c_pas_moi = function (c, d) {
+    return E.c_hors_service(c, d) + '<div class="voile"></div>' +
+      '<div class="chf-dlg" role="dialog" aria-modal="true" aria-labelledby="pm-titre"><h2 id="pm-titre">' + c.t('d.pm.titre') + '</h2>' +
+      connecte(c, d) + '<p>' + c.t('d.pm.texte') + '</p>' +
+      (d.idAttente ? '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.pm.attente') + '</span></p>' : '') +
+      '<button type="button" class="btn btn-p tab-btn" data-go="planning">' + c.t('commun.annuler') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="connexion">' + ic('sortie', 24) + c.t('d.pm.deco') + '</button></div>';
   };
 
   /* « Lecture de votre service… » (serviceLoading) : écran de l'app pendant la lecture du service ; sans réseau, il revient à l'accueil. */
