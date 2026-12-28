@@ -643,7 +643,7 @@ Type `RIDE_ASSIGNED` :
 ### 3.7 `/topic/alerts/driver-records` — alertes du dossier chauffeur
 
 - **Abonnés autorisés** : `FLEET_MANAGER`, `ADMIN`.
-- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `DRIVER_LICENSE_EXPIRING` (L1-DRV-03), même format qu'en section 3.3. L'alerte est créée quand la date d'expiration du permis entre dans le préavis `licenseExpiryNoticeDays` ; elle se ferme (`RESOLVED`) à l'enregistrement d'un permis dont l'expiration sort du préavis.
+- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `DRIVER_LICENSE_EXPIRING` (L1-DRV-03), même format qu'en section 3.3. L'alerte est créée quand la date d'expiration du permis entre dans le préavis `licenseExpiryNoticeDays` (préavis jamais saisi, `getDriverSettings` à `404 DRIVER_SETTINGS_NOT_SET` : effet non décidé, question ouverte 121 de `docs/api/README.md`, contrat 3.32.0) ; elle se ferme (`RESOLVED`) à l'enregistrement d'un permis dont l'expiration sort du préavis.
 - **Contenu** : `driver`, `driverDocumentId` et `dueDate` (date d'expiration du permis) ; ni fichier, ni numéro de permis. `vehicle`, `position` et `rideId` valent `null`.
 - **Pourquoi une destination à part** : le courtier en mémoire ne filtre pas un même sujet selon le rôle de l'abonné. Le dossier chauffeur est réservé au gestionnaire de flotte et à l'administrateur ; ses alertes passent donc par une destination réservée à ces rôles.
 

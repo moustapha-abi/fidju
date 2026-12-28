@@ -737,6 +737,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .tiroir-pied { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--gris-200); }
 .champ.champ-bo { height: 48px; font-size: 15px; border-radius: 12px; }
 .champ.champ-bo.zone { height: auto; }
+.champ.champ-bo.bloque { background: var(--gris-50); }
 .aide-champ { font-size: 12.5px; color: var(--gris-600); margin-top: 6px; line-height: 1.45; }
 .tarif-bo { margin-top: 16px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: var(--jaune-clair); box-shadow: inset 0 0 0 1.5px var(--jaune); }
 .tarif-bo small { display: block; font-size: 12.5px; color: var(--gris-600); font-weight: 600; }
@@ -1527,6 +1528,52 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .pr-case .boite { width: 24px; height: 24px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--noir); display: flex; align-items: center; justify-content: center; }
 .fsb-vcorps > * { flex: none; }
 .pr-voir { min-width: 48px; justify-content: center; }
+/* Suppression du compte passager (L1-ACC-03, proposition 78) */
+.a-fixer { background: var(--jaune-clair); color: var(--noir); border: 1.5px dashed var(--noir); border-radius: 6px; padding: 0 4px; font-weight: 700; }
+.p-compte { padding-bottom: 100px; }
+.compte-fiche { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--r-m); background: var(--gris-50); }
+.compte-fiche small { display: block; font-size: 13px; font-weight: 600; color: var(--gris-600); }
+.compte-fiche b { display: block; font-size: 17px; }
+.compte-ligne { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 8px 16px; border-radius: var(--r-m); box-shadow: inset 0 0 0 1.5px var(--gris-300); font-size: 17px; font-weight: 600; text-align: left; flex: none; }
+.compte-ligne span { flex: 1; }
+.p-sup { padding-bottom: 20px; gap: 10px; }
+.p-sup .sup-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.p-sup .sup-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
+.p-sup .sup-defile > * { flex: none; }
+.p-sup .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
+.sup-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sup-liste li { display: flex; align-items: flex-start; gap: 12px; font-size: 15.5px; line-height: 1.4; }
+.sup-liste .ic { flex: none; }
+.sup-liste.sup-suite { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--gris-200); }
+.sup-fixe { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.sup-fixe .btn-s { margin-top: 6px; }
+.p-sup .btn, .p-sup-refus .btn, .p-sup-fait .btn, .p-sup-connexion .btn { flex: none; gap: 8px; }
+.p-sup-refus .texte, .p-sup-fait .texte { max-width: 310px; }
+.p-sup-connexion .sup-logo { align-self: flex-start; height: 32px; width: auto; flex: none; }
+.p-sup-connexion .lbl { margin: 8px 0 -6px; }
+.p-sup-connexion .champ { flex: none; }
+.sup-bo { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; padding: 1px; }
+.sup-bo > * { flex: none; }
+.sup-bo .lbl { margin-top: 8px; }
+.sup-aide { font-size: 13.5px; line-height: 1.5; color: var(--gris-800); margin: 0; }
+.sup-rech { display: flex; gap: 10px; }
+.sup-rech .champ { width: 320px; }
+.sup-bo .msg { margin-top: 10px; }
+.sup-trouve { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding: 10px 14px; border-radius: 14px; background: var(--gris-50); }
+.sup-trouve > div { flex: 1; }
+.sup-trouve b, .sup-trouve span { display: block; }
+.sup-table { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.sup-table td { vertical-align: top; }
+.sup-table small { display: block; font-size: 12px; color: var(--gris-600); margin-top: 3px; }
+.sup-relire { margin-top: 10px; }
+.sup-case { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; margin-top: 12px; text-align: left; font-size: 14.5px; font-weight: 600; }
+.sup-case .boite { width: 24px; height: 24px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--noir); display: flex; align-items: center; justify-content: center; }
+.sup-pied .btn { white-space: nowrap; }
+.p-sup-refus .titre-page, .p-sup-fait .titre-page { text-wrap: balance; }
+.p-sup .a-fixer, .p-sup-fait .a-fixer { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sup-table td, .sup-table th { white-space: nowrap; }
+.sup-table td small { white-space: normal; }
+.sup-table .sup-ref { display: block; width: max-content; max-width: 124px; white-space: normal; overflow-wrap: anywhere; }
 
 /* Paiement Wave en ligne (L1-PAY-02) : centrage qui ne coupe rien quand le texte est agrandi */
 .p-wave { justify-content: safe center; }
