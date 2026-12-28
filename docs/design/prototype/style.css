@@ -1485,3 +1485,17 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .p-noter.avec-recu .lien-ligne { min-height: 48px; }
 .p-wave .bandeau-hl { text-align: left; align-self: stretch; }
 .p-wave .btn + .lien, .p-wave .lien + .lien { margin-top: -4px; }
+
+/* ---------- Chauffeur connecté et confirmation « Ce n'est pas moi » (issue #837, proposition 72) ---------- */
+.chf-connecte { display: flex; align-items: flex-start; gap: 10px; padding: 0 2px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--noir); overflow-wrap: anywhere; }
+.chf-connecte .ic { flex: none; }
+.chf-connecte b { font-weight: 800; }
+.chf-pl-titre { flex: none; font-size: 22px; }
+.chf-dlg { position: absolute; left: 40px; right: 40px; top: 50%; transform: translateY(-50%); z-index: 61; max-height: calc(100% - 48px); overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 24px; background: var(--blanc); color: var(--noir); }
+.chf-dlg > * { flex: none; }
+.chf-dlg h2 { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.chf-dlg p { font-size: 17px; line-height: 1.4; }
+.chf-dlg .chf-raison { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.chf-dlg .chf-raison .ic { flex: none; }
+.chf-dlg .tab-btn { height: auto; min-height: 72px; padding-block: 8px; margin-top: 4px; }
+.chf-dlg .tab-btn2 { height: auto; min-height: 64px; padding-block: 6px; margin-top: -4px; }
