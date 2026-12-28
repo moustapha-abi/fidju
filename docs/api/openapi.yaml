@@ -695,9 +695,11 @@ tags:
       - son **dernier** paiement mobile est un paiement Wave en ligne (`Payment.method` à `WAVE`,
         `Payment.channel` à `ONLINE_CHECKOUT`) `PENDING` ;
       - la session du fournisseur n'est pas expirée : heure du serveur antérieure à
-        `Payment.expiresAt`, même si le paiement n'est pas encore passé `EXPIRED`. Une session sans
-        expiration connue (`expiresAt` à `null`) ne cesse d'être en attente que par l'une des fins
-        ci-dessous (question 125 de `docs/api/README.md`).
+        `Payment.expiresAt`, même si le paiement n'est pas encore passé `EXPIRED`. Cette expiration
+        est toujours renseignée sur un paiement Wave en ligne : celle de Wave, ou, quand Wave n'en
+        donne pas, celle que fixe le cœur (question 125 de `docs/api/README.md`, option A, tranchée
+        le 28 décembre 2026 ; ADR 0096, décision 6 ; voir `initiateMobileMoneyPayment`). L'attente
+        est donc toujours bornée.
 
       Sans délai d'attente, l'attente commence à l'initiation, pas à la fin de la course : tant que
       le passager n'a lancé aucun paiement en ligne, la course prévue en espèces ne bloque pas la
@@ -5339,7 +5341,13 @@ paths:
         `409 WAVE_PAYMENT_PENDING`) jusqu'à sa fin ou à l'expiration de sa session (`expiresAt`),
         voir « Paiement Wave en ligne sur une course prévue en espèces » dans la description du tag
         `payment` ; l'encaissement en espèces et la déclaration par le QR fixe du marchand
-        l'annulent. Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
+        l'annulent. **Expiration toujours renseignée** (question 125 de `docs/api/README.md`,
+        option A, tranchée le 28 décembre 2026 ; ADR 0096, décision 6 ; depuis 3.34.0) : la
+        réponse `201` d'un paiement Wave en ligne porte toujours `expiresAt`, non `null`. C'est
+        l'expiration donnée par Wave à la création de la session, si elle est présente et lisible ;
+        sinon, l'heure du serveur à la création de la session plus une durée par défaut, réglage
+        technique du cœur (30 minutes, durée par défaut d'une session documentée par Wave), qui
+        n'est pas un paramètre d'administration. Le faux fournisseur suit la même règle. Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
         fixé par le serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et
         renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
         fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
@@ -10315,7 +10323,14 @@ components:
         expiresAt:
           type: [string, 'null']
           format: date-time
-          description: Expiration de la session du fournisseur.
+          description: |
+            Expiration de la session du fournisseur. **Toujours renseignée** sur un paiement Wave en
+            ligne (`method` à `WAVE`, `channel` à `ONLINE_CHECKOUT`), depuis 3.34.0 (question 125 de
+            `docs/api/README.md`, option A ; ADR 0096, décision 6) : l'expiration donnée par Wave, ou,
+            quand Wave n'en donne pas, l'heure du serveur à la création de la session plus la durée
+            par défaut du cœur (voir `initiateMobileMoneyPayment`). `null` pour un paiement sans
+            session du fournisseur (espèces, déclaration par le QR fixe du marchand) ; Orange Money
+            (lot 2) n'est pas couvert par cette règle.
         failureReason:
           type: [string, 'null']
           description: Motif lisible d'échec, sans donnée sensible.
