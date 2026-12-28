@@ -91,15 +91,14 @@
     dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; d.promoAvis = null; d.promoRefusCmd = false; },
     'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; d.promoAvis = null; },
     /* Code promotionnel (L1-PRC-02, proposition 74). Sans réseau, rien n'est vérifié. Sans compte, rien n'est envoyé au cœur
-       (ADR 0063, décision 9). Les codes reconnus ci-dessous sont des exemples fictifs. */
+       (ADR 0063, décision 9). La vérification simulée est dans parcours-codes-promo.js (PROMO_VERIFIER). */
     'promo-appliquer': function (v, d) {
       var code = val('code-promo').trim().toUpperCase();
       d.promoValeur = code; d.promoErreur = null; d.promoAvis = null; d.promoRefusCmd = false;
       if (!code) d.promoErreur = 'p.prix.promoVide';
       else if (!S.online) d.promoErreur = 'p.prix.promoHl';
       else if (d.visiteur) d.promoAvis = 'visiteur';
-      else if (code === 'BIENVENUE') { d.promo = 'BIENVENUE'; d.promoSaisie = false; }
-      else d.promoAvis = { 'DEMO-EPUISE': 'epuise', 'DEMO-DEJA': 'deja' }[code] || 'invalide';
+      else window.PROMO_VERIFIER(d, code);
       return false;
     },
     'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; d.promoPrixMaj = false; },

@@ -18,6 +18,26 @@
     return o;
   }
 
+  /* Vérification simulée d'un code, comme le ferait le cœur. Les codes reconnus sont des exemples fictifs */
+  window.PROMO_VERIFIER = function (d, code) {
+    if (code === 'BIENVENUE') { d.promo = code; d.promoSaisie = false; }
+    else d.promoAvis = { 'DEMO-EPUISE': 'epuise', 'DEMO-DEJA': 'deja' }[code] || 'invalide';
+  };
+
+  /* Après la connexion. Au clic (depuis un écran « visiteur ») : le code saisi est gardé puis vérifié.
+     Ouverte seule par son adresse : valeurs d'exemple */
+  var exemple = etat({ promo: 'BIENVENUE', promoSaisie: false, promoPrixMaj: true });
+  function apresConnexion(d) {
+    if (!d.visiteur) return exemple(d);
+    /* Choix B et C : rien n'a été saisi avant la connexion */
+    var code = d.promoPlace === 'A' ? String(d.promoValeur || '').trim().toUpperCase() : '';
+    etat({ promoPlace: d.promoPlace, promoSaisie: d.promoPlace !== 'C', promoValeur: code })(d);
+    if (!code) return;
+    if (window.FIDJU && !window.FIDJU.etat.online) d.promoErreur = 'p.prix.promoHl';
+    else window.PROMO_VERIFIER(d, code);
+    d.promoPrixMaj = !!d.promo;
+  }
+
   /* L'écran principal ne garde rien des variantes « visiteur », « vérification » et « refus à la commande » */
   p1.etapes.prix.set = function (d) { d.visiteur = false; d.promoVerif = false; d.promoRefusCmd = false; d.promoPrixMaj = false; d.promoAvis = null; };
 
@@ -40,7 +60,8 @@
   p1e['promo-visiteur-saisie'] = e('Visiteur sans compte : saisie', 'Même champ que pour un passager connecté.', { visiteur: true });
   p1e['promo-visiteur-b'] = e('Choix B : invitation sans champ', 'La ligne ouvre directement l\'invitation : rien n\'est saisi avant la connexion. Écart avec le critère « quand il saisit un code ».', { visiteur: true, promoPlace: 'B' });
   p1e['promo-visiteur-c'] = e('Choix C : aucune ligne avant la connexion', 'Le code n\'apparaît qu\'après la connexion. Écart avec le critère « quand il saisit un code ».', { visiteur: true, promoPlace: 'C', promoSaisie: false });
-  p1e['promo-apres-connexion'] = e('Après la connexion : code vérifié', 'L\'app redemande le prix avec le compte et le code gardé à l\'écran. Le montant change : rien n\'est commandé sans un nouvel appui sur « Commander ».', { promo: 'BIENVENUE', promoSaisie: false, promoPrixMaj: true });
+  p1e['promo-apres-connexion'] = e('Après la connexion : code vérifié', 'L\'app redemande le prix avec le compte et le code gardé à l\'écran : réduction si le code est accepté, sinon le refus correspondant. Rien n\'est commandé sans un nouvel appui sur « Commander ».', {});
+  p1e['promo-apres-connexion'].set = apresConnexion;
   p1e['promo-verif'] = e('Vérification du code', 'L\'app attend la réponse du cœur ; « Commander » est inactif pendant ce temps.', { promoVerif: true },
     { evt: { label: 'Le cœur accepte le code', go: 'promo-ok' } });
   p1e['promo-ok'] = e('Code valide', 'Réduction et montant dû affichés avant la commande (critère de la story). Le prix annoncé reste 500 FCFA.', { promo: 'BIENVENUE', promoSaisie: false });
@@ -215,6 +236,8 @@
   /* Saisie : gardée dans l'état sans refaire le rendu (le champ garde le focus) */
   document.addEventListener('input', function (ev) {
     var el = ev.target;
+    /* Code saisi par le passager : gardé même sans appui sur « Appliquer » (« Commander » ouvre aussi la connexion) */
+    if (el && el.id === 'code-promo') { window.FIDJU.etat.d.promoValeur = el.value; return; }
     if (!el || !el.hasAttribute || !el.hasAttribute('data-pr')) return;
     var d = window.FIDJU.etat.d;
     d.prf = d.prf || {}; d.prf[el.getAttribute('data-pr')] = el.value;

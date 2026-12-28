@@ -187,6 +187,12 @@ function controle(selecteur) {
     await pas('.pn-bloc .var:has-text("visiteur sans compte")', 'p1/promo-visiteur');
     await pas('[data-go="promo-apres-connexion"]', 'p1/promo-apres-connexion');
     await pas('.volet-pied .btn-p', 'p1/recherche');
+    // Code refusé saisi avant la connexion : il reste refusé après
+    await page.goto(PROTOTYPE + '#p1/promo-visiteur-saisie'); await page.reload();
+    await page.fill('#code-promo', 'DEMO-EPUISE');
+    await pas('[data-act="promo-appliquer"]'); await pas('.pr-cnx', 'p1/promo-apres-connexion');
+    await page.waitForSelector('.pr-avis:has-text("nombre total")');
+    if (await page.$('.promo-ok')) throw new Error('code épuisé : une réduction est affichée après la connexion');
     await page.goto(PROTOTYPE + '#p13/prl-liste'); await page.reload();
     await pas('[data-act="prNouveau"]', 'p13/prl-creation');
     await page.fill('#pr-code', 'demo-noel'); await page.fill('#pr-val', '100'); await page.fill('#pr-debut', '01/11/2026 00:00');
