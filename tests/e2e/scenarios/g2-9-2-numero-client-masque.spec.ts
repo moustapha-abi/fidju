@@ -214,8 +214,10 @@ test.describe('Critère 3 — numéro du client vu par le chauffeur', () => {
   // - contrat, description de `getRide`, schéma `PassengerSummary` et `websocket.md` 3.4 : numéro visible du chauffeur de
   //   `ACCEPTEE` à `TERMINEE` ;
   // - ADR 0019 (conséquences) et contrat, `acceptDispatchOffer` : de `ACCEPTEE` à `SUR_PLACE` seulement.
-  // Le cœur suit l'ADR 0019 (`RideRules.driverSeesCustomerPhone`). Le corps du test attend la lecture de `getRide` : il
-  // échouerait aujourd'hui. À réécrire ou à activer quand le contrat et l'ADR diront la même chose.
+  // Le cœur suit l'ADR 0019 (`RideRules.driverSeesCustomerPhone`). L'alignement du contrat sur l'ADR est suivi par
+  // l'issue #26 (constat B9 : numéro du client visible du chauffeur jusqu'à `SUR_PLACE`).
+  // Le corps du test suit la lecture du contrat (`getRide`) : il ne doit pas être activé tel quel avant cet alignement,
+  // car l'ADR prime. Après l'alignement, il est à réécrire pour attendre le numéro absent dans ces deux états.
   test.fixme('G2-3.6 (EN_COURSE, TERMINEE) · numéro rendu au chauffeur selon getRide ; le cœur suit l\'ADR 0019 et le masque [contrat en désaccord avec l\'ADR 0019]', async ({
     scene,
   }) => {
