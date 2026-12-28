@@ -299,13 +299,14 @@ Les valeurs ne passent jamais par une variable d'environnement : le cœur les li
 
 ### Limites des codes SMS et paiement Wave par QR (L1-ACC-01, #671 ; #634)
 
-Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_PROVIDER`. Ces valeurs n'ont pas à être mises dans `.env`, et un fichier `.env` ou une variable du shell ne peut pas les changer : pour les modifier, il faut une pull request.
+Quatre réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_PROVIDER`. Ces valeurs n'ont pas à être mises dans `.env`, et un fichier `.env` ou une variable du shell ne peut pas les changer : pour les modifier, il faut une pull request.
 
 | Variable | Valeur | Décision |
 | --- | --- | --- |
 | `FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT` | `60` | ADR 0090 |
 | `FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW` | `15m` | ADR 0090 |
 | `FIDJU_PAYMENT_WAVE_QR_ENABLED` | `false` | ADR 0089 |
+| `FIDJU_PRICING_ESTIMATE_VALIDITY` | `10m` | décision du titulaire du 28 décembre 2026, #117 |
 
 - **Connexion du passager : `requestOtp` et `verifyOtp` s'ouvrent ensemble, ou restent fermées ensemble** (choix de configuration de la recette, pour qu'aucun SMS ne parte pour un code que rien ne vérifie ; la question 91 du contrat reste ouverte). La décision est prise par `coeur/demarrer.sh` à **chaque démarrage** du cœur, sur trois fichiers du serveur, tous requis : la clé de signature du ticket bien formée, le secret du client `fidju-backend` posé (administration des comptes sur le vrai Keycloak, ADR 0090) et l'**interrupteur d'ouverture** `passenger_login_open` contenant exactement `OUVERT`. Cet interrupteur est créé vide par `deployer.sh` et n'est écrit que par le geste du titulaire (`generer-cle-ticket.sh`, une fois la clé acceptée par Keycloak) : **une clé déjà présente sur le serveur n'ouvre rien, même après un déploiement.** Aucune variable, aucun `.env`.
 
@@ -328,7 +329,7 @@ Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_P
   - **Contre-épreuve**, dans la même étape : avec une copie du Caddyfile qui déclare `trusted_proxies static private_ranges` (la panne que les garde-fous ci-dessus interdisent), le même client n'est plus jamais refusé (aucun `429` sur 21 et 61 appels) ; l'essai échoue si cette panne passait inaperçue. `infra/scripts/tester-essayer-adresse-client-recette.sh` joue en plus la logique de l'essai contre un faux serveur : il doit réussir quand l'adresse comptée est celle de la connexion, et échouer quand le compteur suit `X-Forwarded-For`, `X-Real-IP` ou `Forwarded`, ou que tous les clients partagent un compteur.
   - **Non prouvé par la CI.** L'essai joint le frontal par l'adresse de son conteneur, sur le réseau Docker, et non par le port 443 publié de l'hôte. Il ne prouve donc pas : (1) que Docker publie le port 443 du serveur en conservant l'adresse source des clients venus d'Internet. Avec la traduction d'adresses d'iptables, Docker la conserve d'ordinaire ; un `docker-proxy` en espace utilisateur ou un autre mécanisme de publication la remplacerait par celle de la passerelle du pont (`172.x.0.1`) : tous les clients seraient comptés ensemble, et le 21e appel de la recette entière serait refusé ; (2) le comportement en IPv6 : le frontal publie en IPv4 seulement (`0.0.0.0`), l'essai n'essaie aucune connexion IPv6 (voir la consigne sur l'enregistrement AAAA ci-dessus) ; (3) que le réseau `fidju-recette_public` du serveur est dans la plage que le cœur croit : la valve de Tomcat ne lit `X-Forwarded-For` que d'un proxy du réseau privé (liste par défaut) ; hors de cette liste, l'en-tête serait ignoré et tous les clients comptés sous l'adresse du frontal (même symptôme que (1)) ; (4) les adresses réelles des opérateurs mobiles de Ziguinchor (plusieurs abonnés peuvent partager une adresse, voir plus haut).
   - **Vérification sur le serveur, lecture seule** (avant d'ouvrir la connexion du passager). La CI vérifie déjà le format réel du journal de Caddy : l'essai fait une requête `GET /actuator/health?preuve=<mot>` et exige que la ligne du journal portant ce mot ait pour `remote_ip` l'adresse source attendue (sans jamais l'écrire). Sur le serveur, une personne dont on connaît l'adresse publique ouvre `https://<domaine>/actuator/health?preuve=<mot>` (un mot choisi pour l'occasion, par exemple `essai1218`) depuis le réseau mobile de son téléphone, pas depuis le serveur : un appel de la machine elle-même passe par le `docker-proxy` de l'hôte et montrerait la passerelle sans que ce soit une anomalie. Puis, sur le serveur, avec le compte qui lance Docker : `sudo -u deploy docker logs --tail 200 fidju-recette-frontal-1 2>&1 | grep -F 'preuve=<mot>' | grep -o '"remote_ip":"[^"]*"'`. Le mot isole cet appel de ceux des robots et de `verifier.sh`. Une sortie vide ne veut rien dire de bon : le mot est mal écrit, la requête n'est pas arrivée, la ligne est sortie des 200 dernières, ou `docker logs` a échoué (le `2>&1` met son erreur dans le filtre : relancer sans le filtre pour la lire, par exemple « permission denied » si `sudo -u deploy` manque). Attendu : l'adresse publique de la personne. Si c'est une adresse du pont Docker (`172.16.0.0/12`, `10.`, `192.168.`), ne pas ouvrir la connexion et le signaler dans #671. **Ne jamais écrire l'adresse dans #671 ni ailleurs** (donnée personnelle) : écrire seulement « conforme » ou « non conforme ». Pour le point (3) : `sudo -u deploy docker network inspect fidju-recette_public --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` doit donner une plage de `172.16.0.0/12`, `10.0.0.0/8` ou `192.168.0.0/16`.
-- **Contrôles en CI** : `infra/scripts/controler-reglages-coeur-recette.sh` (jobs « Pile de recette » et « Client du cœur en recette ») lit le rendu de `docker compose config` et `coeur/demarrer.sh` ; il échoue si une des trois valeurs de `compose.yaml` manque ou change, si une limite de `requestOtp`, l'adresse de Keycloak ou la clé du ticket est posée par `compose.yaml` au lieu de `demarrer.sh`, s'il existe un second interrupteur, si la clé n'est pas montée en secret sous le bon nom, si l'émetteur ou l'audience du ticket diffèrent de ceux de Keycloak, si le point d'entrée du service `coeur` n'est plus `/opt/fidju/demarrer.sh` (la clé montée par configtree serait lue sans ses vérifications), si `demarrer.sh` ne transmet pas exactement les limites de l'ADR 0078 une seule fois, ou si le Caddyfile déclare des proxys de confiance ou réécrit `X-Forwarded-For` ; `tester-controler-reglages-coeur-recette.sh` prouve ces échecs. `tester-coeur-ticket-demarrer.sh` joue le vrai `demarrer.sh` dans tous les états de la clé et de l'annuaire ; `tester-generer-cle-ticket.sh` joue le script du geste (fichier vide, écriture sur place, ordre Keycloak puis cœur, interrupteur vidé après une fin FERMÉE, un cœur malade, une ligne absente, une panne de Keycloak ou une interruption, puis secret `fidju-backend` posé : toujours fermé). Le job « Client du cœur en recette » fait la preuve avec le vrai cœur et le vrai Keycloak, clé jetable : `401` sur les deux routes sans clé, avec une clé posée mais sans interrupteur, avec une clé mal formée, avec le faux annuaire et après le geste d'urgence ; ni `401` ni réponse vide sur les deux une fois la clé posée, avec des corps invalides (aucun code généré, aucun SMS, aucun appel à LAfricaMobile).
+- **Contrôles en CI** : `infra/scripts/controler-reglages-coeur-recette.sh` (jobs « Pile de recette » et « Client du cœur en recette ») lit le rendu de `docker compose config` et `coeur/demarrer.sh` ; il échoue si une des quatre valeurs de `compose.yaml` manque ou change, si une limite de `requestOtp`, l'adresse de Keycloak ou la clé du ticket est posée par `compose.yaml` au lieu de `demarrer.sh`, s'il existe un second interrupteur, si la clé n'est pas montée en secret sous le bon nom, si l'émetteur ou l'audience du ticket diffèrent de ceux de Keycloak, si le point d'entrée du service `coeur` n'est plus `/opt/fidju/demarrer.sh` (la clé montée par configtree serait lue sans ses vérifications), si `demarrer.sh` ne transmet pas exactement les limites de l'ADR 0078 une seule fois, ou si le Caddyfile déclare des proxys de confiance ou réécrit `X-Forwarded-For` ; `tester-controler-reglages-coeur-recette.sh` prouve ces échecs. `tester-coeur-ticket-demarrer.sh` joue le vrai `demarrer.sh` dans tous les états de la clé et de l'annuaire ; `tester-generer-cle-ticket.sh` joue le script du geste (fichier vide, écriture sur place, ordre Keycloak puis cœur, interrupteur vidé après une fin FERMÉE, un cœur malade, une ligne absente, une panne de Keycloak ou une interruption, puis secret `fidju-backend` posé : toujours fermé). Le job « Client du cœur en recette » fait la preuve avec le vrai cœur et le vrai Keycloak, clé jetable : `401` sur les deux routes sans clé, avec une clé posée mais sans interrupteur, avec une clé mal formée, avec le faux annuaire et après le geste d'urgence ; ni `401` ni réponse vide sur les deux une fois la clé posée, avec des corps invalides (aucun code généré, aucun SMS, aucun appel à LAfricaMobile).
 
 ## PostgreSQL (R16)
 
@@ -503,6 +504,43 @@ Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « S
 **Option A, à faire avant l'une ou l'autre de ces deux étapes** (revue PR #75, C34) : le workflow n'envoie plus d'archive, il transmet le commit et les empreintes des images ; le répartiteur, propriété de root, récupère `main` depuis GitHub avec un accès en lecture seule propre au serveur, vérifie que le commit appartient à `main`, extrait `infra/recette` et `infra/osrm` de ce commit et lance le `deployer.sh` de cet arbre ; le `.env` est réduit à des valeurs contrôlées (images `ghcr.io/moustapha-abi/…@sha256:…`, dossier des secrets fixé sur le serveur). Elle s'accompagnera de :
 
 - **R43** : borner la taille de l'archive après décompression, et non plus seulement avant (somme des tailles lue dans la liste de l'archive avant l'extraction, ou extraction sous `ulimit -f`). Aujourd'hui, 5 Mo compressés peuvent donner quelques gigaoctets sur le disque de PostgreSQL ; c'est sans objet tant que le porteur de la clé a la main sur le serveur.
+
+## Collecte des mesures (issue #832, partie A)
+
+**État : le cœur sait envoyer ses mesures, la recette ne les collecte pas encore.** L'envoi est désactivé par défaut et `compose.yaml` ne l'active pas : aucun collecteur n'est posé.
+
+**Choix : envoi OTLP, pas de port de gestion.** Le cœur pousse ses mesures toutes les minutes vers un collecteur du réseau Docker. Il n'ouvre ni port ni route de plus : `/actuator/health` ne bouge pas, et le `Caddyfile` ne change pas. L'autre voie (`management.server.port` et `prometheus`) déplacerait aussi la santé sur le nouveau port (frontal, contrôle du conteneur, `verifier.sh`) et demanderait d'ouvrir `prometheus` dans la sécurité du cœur, donc de modifier son code.
+
+**Ce qui part** : les seules mesures de préfixe `fidju.` (`management.metrics.enable` dans `application.yml`), dont les quatre de l'anonymisation (`docs/conception/anonymisation-courses.md` §5.5) et les agrégats des codes SMS (`fidju.account.otp.*`). Aucune ne porte de donnée d'une course ou d'une personne. `fidju.ride.anonymization.failures` n'existe qu'après un premier échec.
+
+**Reste à faire pour collecter en recette** (pull request suivante), sous réserve de l'ADR sur la chaîne de collecte (à proposer par `architecte`) : le collecteur et le branchement de Prometheus décrits ici ne sont pas acquis.
+
+1. Ajouter à `compose.yaml` un service `collecte` (distribution `otel/opentelemetry-collector`, version et empreinte `@sha256` épinglées), sans `ports`, sur un réseau `collecte` marqué `internal: true` que seuls `coeur` et `collecte` rejoignent. Le frontal n'y est pas.
+2. Lui donner cette configuration (les mesures s'écrivent dans son journal, `docker compose logs collecte`, borné comme les autres) :
+
+   ```yaml
+   receivers:
+     otlp:
+       protocols:
+         http:
+           endpoint: 0.0.0.0:4318
+   exporters:
+     debug:
+       verbosity: detailed
+   service:
+     pipelines:
+       metrics:
+         receivers: [otlp]
+         exporters: [debug]
+   ```
+
+3. Ajouter au service `coeur` : `MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"` et `MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://collecte:4318/v1/metrics`.
+
+**Réglages de l'envoi** : toujours poser `MANAGEMENT_OTLP_METRICS_EXPORT_URL` en clair dans `compose.yaml`, et ne poser aucune variable `OTEL_*` sur le service `coeur` (Micrometer les lit pour l'adresse, les en-têtes et les attributs).
+
+**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé. Ils attendent la validation du titulaire (#832). Les règles se poseront avec Prometheus. Si l'ADR retient le collecteur, il remplacera ou doublera l'exportateur `debug` par un exportateur que Prometheus lit sur le réseau `collecte`, où les noms deviennent `fidju_ride_anonymization_*`. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur.
+
+**En développement** : le cœur lancé sur le poste n'envoie rien. Pour l'essayer contre un collecteur local, poser les deux variables de l'étape 3 avec son adresse.
 
 ## Vérifier
 

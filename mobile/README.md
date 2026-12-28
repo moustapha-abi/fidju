@@ -8,7 +8,7 @@
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
-État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` seul (ADR 0057), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
+État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` seul (ADR 0057), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`, et `.github/workflows/mobile-ios.yml` pour la compilation iOS.
 
 ## Prérequis
 
@@ -30,6 +30,8 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
 | chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service de premier plan `GeolocatorLocationService` retiré du manifeste fusionné ; activité `WebViewActivity` de `url_launcher_android` retirée du manifeste fusionné (mode kiosque) ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
+| passager | `android/app/src/main/AndroidManifest.xml` | permission `POST_NOTIFICATIONS` ; `firebase_messaging_auto_init_enabled` = `false` (jeton push créé seulement à la demande de l'app, L1-NOT-01) |
+| passager | `ios/Runner/Info.plist` | `FirebaseMessagingAutoInitEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
 Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Mode kiosque du chauffeur : lot 1 (l'orientation portrait est demandée au démarrage par `main.dart`).
@@ -45,7 +47,9 @@ Le workflow `.github/workflows/mobile.yml` vérifie :
 - **dossiers complets** (chaque app) : dans une copie du dépôt, la commande `flutter create` de la section suivante n'ajoute ni ne modifie aucun fichier suivi (hors `pubspec.lock`) ;
 - **contenu conforme** (chaque app) : une génération neuve, réglages volontaires appliqués, est identique aux fichiers committés sous `android/`, `ios/` et `.metadata` ; en cas d'écart, le journal affiche le diff et le contenu attendu ;
 - **`pubspec.lock`** (les trois paquets) : présent dans le dépôt et inchangé par `flutter pub get` ; les dépendances sont installées avec `flutter pub get --enforce-lockfile` ;
-- **compilations** : APK de débogage des deux apps (Linux) et `flutter build ios --debug --no-codesign` pour le passager (macOS, minutes décomptées 10 fois). Lancé à la main (`workflow_dispatch`), le workflow ne compile pour iOS que si l'entrée « ios » est cochée.
+- **compilations** : APK de débogage des deux apps (Linux).
+
+La compilation iOS du passager (`flutter build ios --debug --no-codesign`, macOS, minutes décomptées 10 fois) est dans un workflow à part, `.github/workflows/mobile-ios.yml` (« Mobile iOS », contrôle `passager (iOS)`, issue #641). `apk-recette.yml` publie les APK quand « Mobile » réussit en entier : un job macOS annulé ou en attente ne bloque donc plus cette publication. Un échec ou une annulation de la compilation iOS reste visible dans « Mobile iOS », sur le même commit.
 
 #### Quels paquets la CI vérifie (coût des minutes Actions)
 
@@ -63,13 +67,19 @@ Le workflow `mobile.yml` pesait environ 86 % des minutes Actions (passager 13 mi
 | Captures `<date>-backoffice-*` et Markdown hors de `mobile/` | ignorés |
 | Autres fichiers hors de `mobile/` (contrat d'API, logo, autres captures) | `shared`, `passager`, `chauffeur` (par prudence) |
 
-Sur push vers `main` et en `workflow_dispatch`, les trois paquets sont toujours vérifiés (l'APK de recette en dépend). Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
+Sur push vers `main` et en `workflow_dispatch` de « Mobile », les trois paquets sont toujours vérifiés (l'APK de recette en dépend). Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
 
 Limite connue : des tests de `shared` lisent aussi `docs/api/openapi.yaml`, `docs/design/logo/` et `site/fonts/OFL.txt`, qui sont hors de `mobile/`. Le workflow ne se déclenche pas sur ces fichiers (filtre `paths` inchangé) ; ils sont vérifiés à la prochaine exécution sur `main` ou à la main.
 
-**Compilation iOS sur une pull request** : seulement si la PR porte l'étiquette `ci-ios` **et** touche `mobile/passager/` (hors Markdown), `mobile/shared/` ou `.github/workflows/mobile.yml`. Sans l'étiquette, la compilation iOS est sautée. Poser l'étiquette avant la dernière poussée évite une exécution de plus : poser `ci-ios` relance la CI de la PR (analyse et tests des paquets touchés, puis iOS), et l'exécution en cours est remplacée. Toute autre étiquette ne relance rien. Sur push vers `main`, la compilation iOS reste systématique.
+**Compilation iOS** (workflow « Mobile iOS ») :
 
-**Exécutions remplacées** : une nouvelle poussée annule l'exécution précédente de la même branche ou de la même PR. Sur `main`, l'exécution suivante vérifie toujours les trois paquets, l'APK de recette et iOS. Une exécution manuelle et une poussée ne s'annulent pas entre elles.
+- **Pull request** : seulement si elle porte l'étiquette `ci-ios` **et** touche `mobile/passager/` ou `mobile/shared/` (hors Markdown), `.github/workflows/mobile.yml` ou `.github/workflows/mobile-ios.yml`. Sans l'étiquette, le contrôle `passager (iOS)` est sauté. Poser `ci-ios` après coup lance seulement « Mobile iOS » : « Mobile » n'est pas relancé. Toute autre étiquette ne lance ni n'annule aucune compilation.
+- **Push vers `main`** : toujours, dès que `mobile/`, `mobile.yml` ou `mobile-ios.yml` change.
+- **À la main** : `gh workflow run mobile-ios.yml --ref <branche>`, ou onglet *Actions*, workflow « Mobile iOS », bouton *Run workflow* (possible une fois le fichier présent sur `main`). « Mobile » n'a plus d'entrée `ios` et ne compile jamais pour iOS.
+
+La compilation n'attend pas l'analyse ni les tests de « Mobile » : elle tourne en parallèle. La version de Flutter de `mobile-ios.yml` doit être celle de `mobile.yml`, sinon le job échoue. La sortie `ios=` de `choisir-paquets.sh` n'est plus lue par aucun workflow : les conditions ci-dessus viennent des filtres `paths` de `mobile-ios.yml`. Elle reste produite et vérifiée par `tester-choisir-paquets.sh`.
+
+**Exécutions remplacées** : dans chacun des deux workflows, une nouvelle poussée qui le déclenche annule son exécution précédente de la même branche ou de la même PR. Sur `main`, l'exécution suivante de « Mobile » vérifie toujours les trois paquets et l'APK de recette, et celle de « Mobile iOS » compile iOS. Une exécution manuelle et une poussée ne s'annulent pas entre elles.
 
 En local, avec Flutter 3.47.7, depuis la racine du dépôt (dossiers complets : dernier commit ; contenu conforme : arbre de travail, modifications non committées comprises) :
 
@@ -80,7 +90,7 @@ mobile/scripts/verifier-dossiers-plateforme.sh chauffeur android
 
 ### Régénérer après une montée de version de Flutter
 
-1. Changer la version dans `.github/workflows/mobile.yml` et dans ce fichier.
+1. Changer la version dans `.github/workflows/mobile.yml`, `.github/workflows/mobile-ios.yml` (les deux ensemble) et dans ce fichier.
 2. Pour chaque app, supprimer les dossiers générés, les recréer avec la nouvelle version et réappliquer les réglages :
 
    ```sh
@@ -246,7 +256,7 @@ Règles :
 - **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
 - **`captures-tests`** : pour les écrans réels (golden tests, vraies polices et icônes), sans émulateur ; c'est l'action à utiliser quand l'écran n'est pas l'accueil `/`. Aucun fichier `*_captures_test.dart` : l'action réussit et le dit, sans rien committer. Un test en échec fait échouer l'action sans rien committer. Tout fichier modifié hors de `docs/design/captures/**/*.png` (un test qui écrit ailleurs, par exemple) fait aussi échouer l'étape sans rien committer. Un test de capture écrit donc son PNG sous `docs/design/captures/` (chemin relatif dans le test) et s'exécute sans option (`FIDJU_CAPTURE` absent) comme simple test de rendu dans la CI normale.
 - Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux tâches qui poussent.
-- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
+- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>` (qui ne compile pas pour iOS : ajouter `gh workflow run mobile-ios.yml --ref <branche>` au besoin), puis demander `@codex review` sur le nouveau commit de tête.
 - Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
 
 ## Client d'API (`mobile/shared/lib/src/api/`)
@@ -394,7 +404,7 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Carte** : paquet `maplibre` 0.4 (MapLibre Native), fond de tuiles PMTiles auto-hébergé `ziguinchor.pmtiles` lu par plages HTTP, glyphes auto-hébergés, aucun service tiers ni clé. Style versionné dans `shared/assets/map/fidju-carte.json` (sans adresse en dur ni sprite), produit par `scripts/generer-style-carte.mjs` (à lancer depuis `backoffice/` après `npm ci`). Attribution « © les contributeurs d'OpenStreetMap » toujours visible, lien vers `openstreetmap.org/copyright` ouvert dans le navigateur.
 - **Origine des tuiles** : `--dart-define=FIDJU_MAP_BASE_URL=<adresse>` facultative ; sans elle, l'adresse de l'API suivie de `/carte`. Mêmes règles que `FIDJU_API_BASE_URL` : https obligatoire hors debug (`http` admis en debug vers un hôte local seulement), refus au démarrage sinon (`MapConfig`). En développement, pour voir la carte avec un cœur lancé seul : `--dart-define=FIDJU_MAP_BASE_URL=https://recette.fidju.sn/carte`.
 - **Localisation** : paquet `geolocator` derrière l'interface `LocationReader` de `shared/`. Lecture ponctuelle (ouverture de l'écran, bouton « Ma position »), jamais de flux ni de lecture en arrière-plan. L'autorisation n'est demandée au système qu'après l'explication en français. Réglages natifs dans `scripts/appliquer-reglages-plateforme.sh` : `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION`, service de premier plan du plugin retiré (Android) ; `NSLocationWhenInUseUsageDescription` seule (iOS).
-- **Construction iOS** : passer `BYPASS_PERMISSION_LOCATION_ALWAYS=1` dans l'environnement (`BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios …`), sans quoi l'appel `requestAlwaysAuthorization` du plugin reste compilé (ADR 0068). Les workflows `mobile.yml`, `mobile-captures.yml` et `mobile-outillage.yml` restent à adapter par `devops`.
+- **Construction iOS** : passer `BYPASS_PERMISSION_LOCATION_ALWAYS=1` dans l'environnement (`BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios …`), sans quoi l'appel `requestAlwaysAuthorization` du plugin reste compilé (ADR 0068). Les workflows `mobile-ios.yml`, `mobile-captures.yml` et `mobile-outillage.yml` restent à adapter par `devops`.
 - **Position** : en mémoire seulement ; jamais journalisée, jamais écrite sur l'appareil par l'app, envoyée seulement dans le corps de `createPriceEstimate` (écran du prix), et nulle part ailleurs pour l'instant (ADR 0068, point 6). Aucune coordonnée dans une adresse ni un paramètre de route.
 - **Cache de la carte** : le moteur (MapLibre Native) garde dans son cache ambiant les tuiles déjà vues, donc les zones regardées, dans `maplibre_native.db` du dossier de support de l'app (`getApplicationSupportDirectory` de `path_provider`, vérifié dans le code du paquet `maplibre` 0.4.0 ; le fichier lui-même n'a pas été observé sur un appareil). Ces données sont publiques mais révèlent les lieux regardés : le cache est exclu des sauvegardes. Android : `allowBackup="false"`, `data_extraction_rules.xml` (cloud-backup et device-transfer) et `backup_rules.xml` (Android 8 à 11) excluent toutes les données de l'app, jetons du stockage sécurisé compris (ADR 0014, point 7) ; iOS : `AppDelegate.swift` pose `isExcludedFromBackup` sur le dossier Application Support à chaque lancement, avant la carte (le dossier entier, faute de pouvoir confirmer l'emplacement du fichier sans exécution ; il contient aussi les repères enregistrés, eux aussi à ne pas sauvegarder). Le marqueur de premier lancement de l'app passager (`fidju_first_launch.v1`, L1-ACC-04, ADR 0066) est dans ce même dossier et dépend de cette exclusion : ne pas la retirer sans revoir L1-ACC-04, sinon une restauration pourrait ramener le marqueur sans effacer une session héritée. Réglages dans `scripts/appliquer-reglages-plateforme.sh`.
 - **Taille du cache : écart à trancher.** L'ADR 0068 (décision 4) demande un cache « borné », mais aucune taille maximale n'est fixée et aucune mesure n'a pu être faite (ADR 0068, option 4 A : « fixée par l'agent `mobile` après mesure de l'essai »). Le paquet l'expose : `(await OfflineManager.createInstance()).setMaximumAmbientCacheSize(bytes: …)` (`maplibre_platform_interface`, présent dans `maplibre` 0.4.0). Il n'est pas appelé : `departure_map.dart`, et de même `ride_approach_map.dart` dans l'app chauffeur (même moteur, même cache des tuiles vues autour de la prise en charge, exclu des sauvegardes), laissent la limite par défaut du moteur, sans valeur choisie ici. Question au product owner : quelle taille maximale, ou valide-t-il une valeur proposée après mesure de l'essai sur appareil ?
@@ -516,3 +526,14 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 ## Police
 
 La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec un repli sur Roboto puis la police du système ; les fichiers de la police ne sont pas encore embarqués.
+
+## Passager : reçu de paiement (L1-PAY-04, partie 1)
+
+`passager/lib/features/receipt/`. L'écran « Course payée » porte le lien « Voir mon reçu » ; le reçu s'ouvre par-dessus, la note en cours reste en place.
+
+- **Lecture** : `getRideReceipt`, appel direct, sans file locale. Le dernier reçu lu reste en mémoire tant que l'app tourne et que le même compte est connecté (consultable sans réseau) ; il n'est jamais écrit sur l'appareil. `receiptSessionGuardProvider`, regardé par `app.dart`, l'efface à la déconnexion, à la fin de session ou au changement de compte.
+- **Montant dû** : prix annoncé moins réduction, affiché seulement pour un paiement en espèces dont le montant payé diffère (ADR 0023).
+- **Référence** : paiement mobile seulement, quand le cœur la sert (aucune pour le QR fixe).
+- **Pas encore fait** : envoi par SMS, accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
+- **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, par l'action `captures-tests`.
+

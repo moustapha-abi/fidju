@@ -119,7 +119,7 @@ export async function attendreStatutCourse(
  * Libère le passager de test : une course restée ouverte par un essai interrompu l'empêcherait de commander
  * (`409 PASSENGER_RIDE_ALREADY_OPEN`). Chaque course ouverte qu'il lit est annulée par l'opérateur, au mieux : une
  * course `EN_COURSE` ou `TERMINEE` ne s'annule pas. Si le client du chauffeur de test est donné, une telle course
- * (attribuée au chauffeur de test, en espèces) est menée à `PAYEE` : fin de course si besoin, puis encaissement du
+ * (attribuée au chauffeur de test, quel que soit le mode prévu) est menée à `PAYEE` : fin de course si besoin, puis encaissement du
  * montant dû. Sans lui, l'erreur est ignorée (le test qui commande le dira).
  */
 export async function libererPassager(
@@ -148,7 +148,8 @@ export async function libererPassager(
         }
         due = fin.corps.amountDueXof;
       }
-      if (course.paymentMethod === 'CASH' && due > 0) {
+      // Les espèces sont aussi le repli d'une course prévue en Wave (contrat, recordCashPayment, ADR 0009).
+      if (due > 0) {
         await chauffeur.encaisserEspeces(course.id, due);
       }
     }

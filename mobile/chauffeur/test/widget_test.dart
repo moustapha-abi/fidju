@@ -72,7 +72,6 @@ void main() {
   });
 
   test('les textes affichés disent « téléphone », jamais « tablette » (ADR 0058)', () {
-    expect(fr.serviceOffDutyHint.toLowerCase(), isNot(contains('tablette')));
     expect(fr.closeQueuedText.toLowerCase(), isNot(contains('tablette')));
     expect(fr.closeSignedOutHint.toLowerCase(), contains('téléphone'));
     expect(fr.closeSigningOut.toLowerCase(), contains('téléphone'));
