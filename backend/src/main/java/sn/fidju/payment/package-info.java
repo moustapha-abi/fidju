@@ -76,7 +76,12 @@
  *
  * <p>Pas encore : annulation du paiement mobile {@code PENDING} par un encaissement en espèces (L1-PAY-02 : aucun
  * paiement mobile n'est encore créé ; la déclaration par le QR fixe, elle, l'annule déjà), paiement Wave en ligne,
- * webhooks, remboursements, reçus.
+ * webhooks, remboursements, envoi du reçu par SMS.
+ *
+ * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
+ * {@code getRideReceipt}, {@code PaymentReceiptService}), calculé à la lecture, sans table propre : données de la course
+ * lues par {@link sn.fidju.ride.RideQueries#findReceiptRide}, mode du paiement qui l'a réglée lu dans la table
+ * {@code payments}. Le passager lit le reçu de ses courses, l'opérateur et le support tous les reçus. Aucune migration.
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou
