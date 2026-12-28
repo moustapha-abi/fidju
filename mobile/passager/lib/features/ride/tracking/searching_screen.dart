@@ -15,6 +15,7 @@ import '../../cancel/cancel_route.dart';
 import '../../rating/rate_controller.dart';
 import '../../rating/rate_state.dart';
 import '../../rating/rate_view.dart';
+import '../../receipt/receipt_screen.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
@@ -37,7 +38,7 @@ import 'tracking_route.dart';
 ///   et carte du chauffeur (maquette `p_suivi`), avec le bouton Alerte (ADR 0024) ;
 /// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
 /// - `PAYEE` : « Course payée » et la note de la course (L1-SAF-02, `RateRideView`, maquette
-///   `p_payee`) ;
+///   `p_payee`), avec l'accès au reçu (L1-PAY-04, `ReceiptScreen`) ;
 /// - `ANNULEE` : message de fin (maquette `p_annulee`).
 ///
 /// L'annulation est offerte avant la prise en charge (L1-RID-04, ADR 0084) :
@@ -135,7 +136,11 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
         (ride != null &&
             ride.stage == TrackingStage.paid &&
             tracking.issue != TrackingIssue.notFound)) {
-      return RateRideView(key: const ValueKey<String>('tracking-paid'), onBackHome: backHome);
+      return RateRideView(
+        key: const ValueKey<String>('tracking-paid'),
+        onBackHome: backHome,
+        receiptLink: ride == null ? null : ReceiptLink(rideId: ride.id),
+      );
     }
 
     final bool pinAlert =

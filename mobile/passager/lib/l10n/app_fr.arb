@@ -1319,5 +1319,133 @@
   "rateResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré.",
   "@rateResentOther": {
     "description": "Refus `400` ou autre reçu au renvoi."
+  },
+  "receiptOpen": "Voir mon reçu",
+  "@receiptOpen": {
+    "description": "Lien de l'écran « Course payée » vers le reçu (L1-PAY-04)."
+  },
+  "receiptTitle": "Reçu",
+  "@receiptTitle": {
+    "description": "Titre de l'écran du reçu."
+  },
+  "receiptPaidBanner": "Course payée, merci !",
+  "@receiptPaidBanner": {
+    "description": "Bandeau de succès en tête du reçu (maquette p_recu)."
+  },
+  "receiptNumber": "Reçu · {number}",
+  "@receiptNumber": {
+    "description": "Numéro du reçu attribué par le serveur.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptDate": "Date",
+  "@receiptDate": {
+    "description": "Date et heure du paiement, à l'heure de Dakar."
+  },
+  "receiptPickup": "Départ",
+  "@receiptPickup": {
+    "description": "Repère de départ sur le reçu."
+  },
+  "receiptDropoff": "Arrivée",
+  "@receiptDropoff": {
+    "description": "Repère d'arrivée sur le reçu."
+  },
+  "receiptAnnouncedPrice": "Prix annoncé",
+  "@receiptAnnouncedPrice": {
+    "description": "Prix annoncé avant réduction."
+  },
+  "receiptDiscount": "Réduction",
+  "@receiptDiscount": {
+    "description": "Réduction sans code connu."
+  },
+  "receiptDiscountCode": "Réduction ({code})",
+  "@receiptDiscountCode": {
+    "description": "Réduction d'un code promotionnel.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptDiscountValue": "−{amount}",
+  "@receiptDiscountValue": {
+    "description": "Montant de la réduction, précédé du signe moins.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptAmountDue": "Montant dû",
+  "@receiptAmountDue": {
+    "description": "Seulement quand les espèces payées diffèrent du montant dû (ADR 0023). Ne jamais suggérer un solde à payer."
+  },
+  "receiptAmountPaid": "Montant payé",
+  "@receiptAmountPaid": {
+    "description": "Montant payé, montant principal du reçu."
+  },
+  "receiptMethod": "Paiement",
+  "@receiptMethod": {
+    "description": "Mode de paiement."
+  },
+  "receiptReference": "Référence",
+  "@receiptReference": {
+    "description": "Référence de transaction d'un paiement mobile."
+  },
+  "receiptRefundedOn": "Remboursé le {date}",
+  "@receiptRefundedOn": {
+    "description": "Ligne d'un remboursement ; {date} au format JJ/MM/AAAA, heure de Dakar.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptLoading": "Chargement du reçu…",
+  "@receiptLoading": {
+    "description": "Lecture du reçu en cours."
+  },
+  "receiptOffline": "Pas de réseau : le reçu ne peut pas être chargé. Vérifiez votre connexion, puis réessayez.",
+  "@receiptOffline": {
+    "description": "Aucun reçu en mémoire et le serveur est injoignable."
+  },
+  "receiptOfflineKept": "Pas de réseau : voici le reçu déjà chargé.",
+  "@receiptOfflineKept": {
+    "description": "Reçu gardé en mémoire, affiché sans réseau."
+  },
+  "receiptStale": "Le reçu n’a pas pu être actualisé : voici le reçu déjà chargé.",
+  "@receiptStale": {
+    "description": "Reçu gardé en mémoire, erreur du serveur à la relecture."
+  },
+  "receiptUnavailable": "Le reçu ne peut pas être chargé pour le moment. Réessayez dans un instant.",
+  "@receiptUnavailable": {
+    "description": "Erreur du serveur, sans reçu en mémoire."
+  },
+  "receiptSessionEnded": "Votre session a pris fin. Le reçu ne peut pas être affiché.",
+  "@receiptSessionEnded": {
+    "description": "Refus 401 ou déconnexion."
+  },
+  "receiptForbidden": "Votre compte ne peut pas consulter ce reçu.",
+  "@receiptForbidden": {
+    "description": "Refus 403."
+  },
+  "receiptNotFound": "Ce reçu est introuvable.",
+  "@receiptNotFound": {
+    "description": "Refus 404."
+  },
+  "receiptNotPaid": "Le reçu de cette course n’est pas encore disponible.",
+  "@receiptNotPaid": {
+    "description": "Refus 409 RIDE_NOT_PAID."
+  },
+  "receiptRetry": "Réessayer",
+  "@receiptRetry": {
+    "description": "Relance la lecture du reçu."
+  },
+  "receiptBack": "Retour",
+  "@receiptBack": {
+    "description": "Ferme le reçu et revient à l'écran précédent."
   }
 }
