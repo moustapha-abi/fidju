@@ -80,8 +80,10 @@ Pas dans le dépôt (les fichiers `.p12` y sont ignorés par `.gitignore`, mais 
 L'empreinte est un identifiant **public** de la clé : elle permet à GitHub de vérifier qu'on utilise la bonne, sans révéler la clé.
 
 ```sh
-keytool -list -v -keystore ~/fidju-cle-recette/fidju-recette.p12 -alias fidju-recette
+keytool -J-Duser.language=en -list -v -keystore ~/fidju-cle-recette/fidju-recette.p12 -alias fidju-recette
 ```
+
+L'option `-J-Duser.language=en` affiche la sortie en anglais, quelle que soit la langue du Mac : en français, `keytool` écrit `SHA 256:`, avec une espace, et une recherche ou un filtre sur `SHA256:` ne trouve rien.
 
 Saisir le mot de passe quand il est demandé. La sortie est longue : chercher la ligne qui commence par `SHA256:` (sous « Certificate fingerprints »). Elle ressemble à `SHA256: 5B:BB:66:...:68` : 32 groupes de deux caractères séparés par des deux-points. Copier la partie après `SHA256: ` (les deux-points sont acceptés, les majuscules aussi). Ne pas confondre avec l'empreinte du **fichier APK** affichée sur la page de téléchargement : ce sont deux choses différentes.
 

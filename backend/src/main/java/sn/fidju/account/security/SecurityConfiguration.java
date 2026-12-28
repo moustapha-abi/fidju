@@ -143,6 +143,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : en plus, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de
  *       la même façon ({@code TABLET} refusé) ;
+ *   <li>{@code GET /api/v1/rides/{rideId}/receipt} ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04) : en plus,
+ *       l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou {@code SUPPORT}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
  *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
  *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
@@ -435,6 +437,17 @@ class SecurityConfiguration {
     };
 
     /**
+     * Dossier chauffeur ({@code uploadDriverDocument}, {@code listDriverDocuments}, {@code getDriverDocument} et
+     * sous-chemins à venir, L1-DRV-03) : {@code x-roles: [FLEET_MANAGER, ADMIN]}.
+     */
+    static final String[] DRIVER_DOCUMENT_PATHS = {
+        "/api/v1/drivers/*/documents", "/api/v1/drivers/*/documents/**"
+    };
+
+    /** {@code x-roles} des routes du dossier chauffeur. */
+    static final String[] DRIVER_DOCUMENT_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /**
      * Encaissement en espèces ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : {@code x-roles: [DRIVER]}.
      * Les autres routes du tag ({@code /api/v1/payments/{paymentId}}, {@code /api/v1/payments/mobile-money}…) ont leurs
      * propres rôles et ne sont pas couvertes ici.
@@ -473,6 +486,12 @@ class SecurityConfiguration {
         Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
         Role.SUPPORT.name(), Role.ADMIN.name()
     };
+
+    /** Reçu d'une course payée ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04). */
+    static final String RIDE_RECEIPT_PATH = "/api/v1/rides/*/receipt";
+
+    /** {@code x-roles} de {@code getRideReceipt}. */
+    static final String[] RECEIPT_READ_ROLES = {Role.PASSENGER.name(), Role.OPERATOR.name(), Role.SUPPORT.name()};
 
     /**
      * Fermeture d'un service par le gestionnaire ({@code closeShiftByManager}, ADR 0021, contrat 3.27.0) :
@@ -646,6 +665,10 @@ class SecurityConfiguration {
                         // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
                         // soit la méthode (même principe que C57).
                         .requestMatchers(DRIVER_LIST_PATH).hasAnyRole(DRIVER_LIST_ROLES)
+                        // Dossier chauffeur (x-roles [FLEET_MANAGER, ADMIN]) : refus au filtre de PASSENGER, DRIVER,
+                        // OPERATOR, SUPPORT et TABLET, avant toute lecture du fichier envoyé (multipart gardé en
+                        // mémoire), de l'en-tête Idempotency-Key ou des paramètres (même principe que C57).
+                        .requestMatchers(DRIVER_DOCUMENT_PATHS).hasAnyRole(DRIVER_DOCUMENT_ROLES)
                         // Encaissement en espèces (recordCashPayment, x-roles [DRIVER]) : refus au filtre des autres
                         // rôles, TABLET compris, avant toute lecture de l'en-tête Idempotency-Key ou du corps (même
                         // principe que C57).
@@ -662,6 +685,9 @@ class SecurityConfiguration {
                         // des paramètres ; placé après les chemins littéraux du tag.
                         .requestMatchers(HttpMethod.GET, PAYMENT_PATH).hasAnyRole(PAYMENT_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDE_PAYMENTS_PATH).hasAnyRole(PAYMENT_READ_ROLES)
+                        // Reçu (getRideReceipt, x-roles [PASSENGER, OPERATOR, SUPPORT]) : refus au filtre de DRIVER,
+                        // FLEET_MANAGER, ADMIN et TABLET.
+                        .requestMatchers(HttpMethod.GET, RIDE_RECEIPT_PATH).hasAnyRole(RECEIPT_READ_ROLES)
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise

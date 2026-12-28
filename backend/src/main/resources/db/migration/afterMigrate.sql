@@ -404,3 +404,28 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Reçus des courses payées (L1-PAY-04, V61). Un reçu émis est écrit une fois et ne change plus : fidju_app garde SELECT
+-- et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe ; la
+-- suppression d'une course supprime son reçu par la clé étrangère ON DELETE CASCADE, exécutée sous le propriétaire de
+-- la table, sans droit DELETE de fidju_app. Le retrait dépend de l'existence de la table, absente d'une base migrée
+-- jusqu'à une version antérieure à V61.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_receipts') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_receipts FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal du dossier chauffeur (L1-DRV-03, V62) : en ajout seul. Aucune purge n'existe (durée de conservation non
+-- fixée) ; une purge future rendra DELETE à fidju_app dans la même pull request.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V62.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".driver_document_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".driver_document_access_traces FROM fidju_app;
+    END IF;
+END
+$$;

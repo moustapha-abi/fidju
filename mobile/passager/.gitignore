@@ -42,3 +42,8 @@ app.*.map.json
 
 # Aperçu des widgets
 .widget_preview/
+
+# Configuration Firebase : jamais dans le dépôt (valeurs par --dart-define).
+firebase.defines.json
+google-services.json
+GoogleService-Info.plist
