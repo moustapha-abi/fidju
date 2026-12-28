@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.30.0
+  version: 3.33.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -212,7 +212,7 @@ info:
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
     même si son jeton n'a pas encore expiré. Il en va de même d'un compte passager dont la
-    suppression est demandée (L1-ACC-03, depuis 3.30.0), du moment où la demande est enregistrée
+    suppression est demandée (L1-ACC-03, depuis 3.33.0), du moment où la demande est enregistrée
     jusqu'à l'effacement ; après l'effacement, ses jetons reçoivent `401 UNAUTHENTICATED`. Seule
     exception : le renvoi de la demande de suppression avec la même clé d'idempotence
     (`requestMyAccountDeletion`), qui reçoit la réponse mémorisée.
@@ -415,7 +415,7 @@ tags:
       **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
       directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
 
-      **Suppression du compte passager** (L1-ACC-03, depuis 3.30.0). Depuis l'app :
+      **Suppression du compte passager** (L1-ACC-03, depuis 3.33.0). Depuis l'app :
       `getAccountDeletionTerms` (durées affichées avant la confirmation), puis
       `requestMyAccountDeletion`. Hors de l'app, sur demande par courriel à `contact@fidju.sn`
       (D6 bis, ADR 0052) : `lookUpPassengerAccount`, puis `createAccountDeletionRequest`, par le
@@ -423,8 +423,9 @@ tags:
       `getAccountDeletionRequest`. Dans les deux cas, le compte est désactivé aussitôt (jetons
       refusés, sessions Keycloak et STOMP fermées, jetons de notification supprimés, liens de
       partage arrêtés), puis ses données sont effacées à l'échéance du délai de traitement,
-      paramètre de configuration du cœur sans valeur fixée. Règles ouvertes : questions 110 à 119
-      de `docs/api/README.md`.
+      paramètre de configuration du cœur sans valeur fixée. Questions 110 à 119 de
+      `docs/api/README.md` : 110 (option C), 111, 112, 113, 114 et 116 (option A) tranchées le
+      28 décembre 2026 ; 115, 117, 118 et 119 restent ouvertes.
   - name: fleet
     description: |
       Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule, relevés de
@@ -1008,10 +1009,10 @@ paths:
       summary: Lire les délais affichés avant la suppression du compte
       description: |
         Rend les durées que l'écran de confirmation de « Supprimer mon compte » affiche au
-        passager (L1-ACC-03, depuis 3.30.0) : délai de traitement entre la désactivation et
+        passager (L1-ACC-03, depuis 3.33.0) : délai de traitement entre la désactivation et
         l'effacement, durée de conservation des pièces comptables. Les deux sont des paramètres de
         configuration du cœur ; le contrat n'en fixe aucune valeur (questions 4 et 8 de L1-ACC-03 ;
-        question 112 de `docs/api/README.md`). Un paramètre non réglé vaut `null` : l'app n'affiche
+        question 112 de `docs/api/README.md`, option A, tranchée le 28 décembre 2026). Un paramètre non réglé vaut `null` : l'app n'affiche
         alors aucune durée inventée (texte de repli à proposer par l'agent `design`).
 
         Lecture seule, sans effet : aucune demande n'est créée. Les textes affichés restent dans le
@@ -1035,7 +1036,7 @@ paths:
       summary: Supprimer son compte passager
       description: |
         Le passager demande la suppression définitive de son compte depuis l'app (L1-ACC-03,
-        depuis 3.30.0 ; règle 5.1.1(v) de l'App Store, exigence de suppression de compte de Google
+        depuis 3.33.0 ; règle 5.1.1(v) de l'App Store, exigence de suppression de compte de Google
         Play). Aucun corps de requête. Mêmes effets qu'une demande enregistrée au back-office
         (`createAccountDeletionRequest`) ; seuls le canal (`APP`) et l'auteur (le passager) changent.
 
@@ -1078,23 +1079,36 @@ paths:
 
         **Pendant le délai de traitement**, le compte reste désactivé : `verifyOtp` avec le même
         numéro applique la règle existante du compte passager désactivé (`403 ACCOUNT_DISABLED`).
-        Aucune route du contrat ne réactive le compte ni n'annule la demande. Le retour du passager
-        sur sa demande est **à décider** (question 4 de L1-ACC-03 ; question 113 de
-        `docs/api/README.md`).
+        Aucune route du contrat ne réactive le compte ni n'annule la demande. Le passager ne revient
+        pas sur sa demande (question 4 de L1-ACC-03 ; question 113 de
+        `docs/api/README.md`, option A, tranchée le 28 décembre 2026).
 
-        **Refus pour une course ouverte** (proposition de la question 2 de L1-ACC-03, **choix
-        ouvert**, question 110 de `docs/api/README.md`). Rien n'est enregistré et le compte reste
-        actif :
+        **Refus pour une course qui bloque la suppression** (question 2 de L1-ACC-03 ; question
+        110 de `docs/api/README.md`, option C, tranchée le 28 décembre 2026 par le product owner
+        titulaire). Rien n'est enregistré et le compte reste actif :
 
         - course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`,
           `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ;
-        - course du passager terminée et non payée (`TERMINEE`), sans course active :
-          `409 ACCOUNT_DELETION_RIDE_UNPAID`.
+        - sans course active, course du passager terminée et non payée (`TERMINEE`) qui figure
+          encore dans « Courses non payées » (`listUnpaidRides`), c'est-à-dire terminée depuis au
+          plus `unpaidRideListingDays` jours (`getPaymentSettings` ; même borne, évaluée à
+          l'heure du serveur avec la valeur en vigueur), et dont le blocage n'est pas levé (levée
+          du blocage d'une course impayée, ADR 0075) : `409 ACCOUNT_DELETION_RIDE_UNPAID`.
+
+        Une course `TERMINEE` sortie de « Courses non payées », ou dont le blocage est levé, ne
+        bloque pas la suppression. La dette n'est pas effacée : le paiement en attente et la pièce
+        comptable restent dans le module `payment`, et le paiement d'une telle course reste
+        possible comme aujourd'hui. Ce n'est pas la règle de la « course ouverte » de
+        `createPassengerRide` (ADR 0069 et 0071), qui ne change pas : une course `TERMINEE` y reste
+        ouverte au-delà de la durée de séjour dans la liste. **Levée** : l'ADR 0075 en fixe le
+        principe (course restée `TERMINEE` avec une marque de levée), mais le contrat ne porte pas
+        encore l'opération de levée (liste fermée des motifs attendue du titulaire) ; jusqu'à son
+        ajout, aucune course n'est levée et seule la durée de séjour dans la liste s'applique.
 
         L'app traduit chaque code en français, avec sa raison (fichier de traduction `fr`). Les
         deux codes sont des refus métier mémorisés avec la clé (point 2 de la section
-        « Idempotence ») : une fois la course payée ou annulée, le passager confirme de nouveau,
-        avec une **nouvelle** clé.
+        « Idempotence ») : une fois la course payée ou annulée, sortie de la liste ou son blocage
+        levé, le passager confirme de nouveau, avec une **nouvelle** clé.
 
         **Autres refus** : demande déjà enregistrée pour ce compte, reçue en même temps sous une
         autre clé ou au back-office : `409 ACCOUNT_DELETION_IN_PROGRESS`. Une erreur `5xx` n'a
@@ -1110,8 +1124,8 @@ paths:
         opération, reçoivent `403 ACCOUNT_DISABLED`. La réponse ne contient aucun secret et suit
         la règle générale de mémorisation.
 
-        **Sans réseau** (proposition de la question 3 de L1-ACC-03, **choix ouvert**,
-        question 111 de `docs/api/README.md`) : l'opération ne passe pas par la file locale. L'app
+        **Sans réseau** (question 3 de L1-ACC-03 ; question 111 de `docs/api/README.md`,
+        option A, tranchée le 28 décembre 2026) : l'opération ne passe pas par la file locale. L'app
         ne l'envoie qu'en ligne, garde la clé en mémoire le temps des renvois de la même tentative
         (comme `requestOtp`), et n'affiche « Compte supprimé » qu'après une réponse `202`, première
         ou rejouée. Sur `401` puis renouvellement refusé, ou sur `403 ACCOUNT_DISABLED` après un
@@ -1122,8 +1136,8 @@ paths:
         file locale du compte, affiche « Compte supprimé » avec l'échéance (`erasureDueAt`, ou le
         texte de repli si elle vaut `null`), puis revient à l'écran de connexion.
 
-        **Nouvelle vérification par code SMS avant la confirmation** : aucune en 3.30.0 (question 5
-        de L1-ACC-03, **choix ouvert**, question 114 de `docs/api/README.md`).
+        **Nouvelle vérification par code SMS avant la confirmation** : aucune (question 5 de
+        L1-ACC-03 ; question 114 de `docs/api/README.md`, option A, tranchée le 28 décembre 2026).
 
         **Journal d'audit** : demande, désactivation, effacement, échec et reprise, avec l'heure,
         le canal, l'auteur (le passager), l'identifiant interne du compte et le résultat ; jamais
@@ -1343,8 +1357,8 @@ paths:
 
         Un compte passager dont la suppression est demandée (`requestMyAccountDeletion`,
         `createAccountDeletionRequest`) n'est pas réactivé par cette route :
-        `409 ACCOUNT_DELETION_IN_PROGRESS` (depuis 3.30.0). Le retour sur une demande de
-        suppression est à décider (question 113 de `docs/api/README.md`).
+        `409 ACCOUNT_DELETION_IN_PROGRESS` (depuis 3.33.0). Aucun retour sur une demande de
+        suppression (question 113 de `docs/api/README.md`, option A).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1371,7 +1385,7 @@ paths:
       description: |
         Le support ou l'administrateur retrouve le compte passager visé par une demande de
         suppression reçue hors de l'app, par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis,
-        ADR 0052 ; depuis 3.30.0). Lecture seule, sans effet sur le compte.
+        ADR 0052 ; depuis 3.33.0). Lecture seule, sans effet sur le compte.
 
         **Numéro dans le corps, jamais dans l'adresse** : la recherche est un `POST` pour que le
         numéro ne figure ni dans l'adresse de la requête ni dans le journal d'accès du frontal
@@ -1421,10 +1435,10 @@ paths:
       description: |
         Toutes les demandes de suppression, faites depuis l'app (`APP`) ou reçues hors de l'app et
         enregistrées au back-office (`EMAIL`), avec leur état et leurs dates (L1-ACC-03, depuis
-        3.30.0). Tri par `requestedAt` décroissant, puis par `id`.
+        3.33.0). Tri par `requestedAt` décroissant, puis par `id`.
 
         Le numéro n'est jamais rendu en entier (`phoneNumberMasked`, puis `null` après
-        l'effacement ; question 116 de `docs/api/README.md`) ; le contenu du courriel du demandeur et la réponse du support ne sont
+        l'effacement ; question 116 de `docs/api/README.md`, option A) ; le contenu du courriel du demandeur et la réponse du support ne sont
         jamais enregistrés dans le cœur : seuls le canal, la date de réception et la référence le
         sont.
       x-roles: [SUPPORT, ADMIN]
@@ -1470,10 +1484,10 @@ paths:
       summary: Lancer la suppression d'un compte passager demandée hors de l'app
       description: |
         Le support ou l'administrateur lance la suppression d'un compte passager après une demande
-        reçue par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis, ADR 0052 ; depuis 3.30.0). Le
+        reçue par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis, ADR 0052 ; depuis 3.33.0). Le
         compte est d'abord retrouvé par `lookUpPassengerAccount`, et la demande vérifiée comme
         venant du titulaire selon la procédure à venir (question 6 de L1-ACC-03, question 115 de
-        `docs/api/README.md`) ; le contrat n'en porte aucune trace en 3.30.0.
+        `docs/api/README.md`) ; le contrat n'en porte aucune trace en 3.33.0.
 
         **Effets** : ceux de `requestMyAccountDeletion` (désactivation immédiate dans le cœur, puis
         dans Keycloak avec la révocation des sessions, suppression des jetons de notification,
@@ -1488,9 +1502,10 @@ paths:
         **Refus** :
 
         - compte inconnu ou qui n'est pas un compte passager : `404 RESOURCE_NOT_FOUND` ;
-        - course ouverte : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ou
+        - course qui bloque la suppression : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ou
           `409 ACCOUNT_DELETION_RIDE_UNPAID`, même règle que `requestMyAccountDeletion`
-          (proposition de la question 2, **choix ouvert**, question 110 de `docs/api/README.md`) ;
+          (question 110 de `docs/api/README.md`, option C : une course impayée ne bloque que tant
+          qu'elle figure dans « Courses non payées » et que son blocage n'est pas levé) ;
         - demande déjà enregistrée et pas encore effacée pour ce compte :
           `409 ACCOUNT_DELETION_IN_PROGRESS` ;
         - `receivedAt` postérieure à l'heure du cœur : `400 VALIDATION_ERROR`.
@@ -1538,7 +1553,7 @@ paths:
       operationId: getAccountDeletionRequest
       summary: Consulter une demande de suppression de compte passager
       description: |
-        Une demande et son état, avec ses dates (L1-ACC-03, depuis 3.30.0). Mêmes règles que
+        Une demande et son état, avec ses dates (L1-ACC-03, depuis 3.33.0). Mêmes règles que
         `listAccountDeletionRequests` : numéro jamais rendu en entier, aucun contenu de message.
       x-roles: [SUPPORT, ADMIN]
       responses:
@@ -7153,9 +7168,9 @@ components:
         | `ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION` | 422 | Relevé saisi (`recordOdometerReading`, `recordedAt`) ou entretien (`recordMaintenance`, `performedAt`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
-        | `ACCOUNT_DELETION_IN_PROGRESS` | 409 | Suppression du compte passager déjà demandée et pas encore effacée : nouvelle demande refusée (`requestMyAccountDeletion` sous une autre clé, `createAccountDeletionRequest`) ; réactivation refusée (`activateUser`) (L1-ACC-03, depuis 3.30.0) |
-        | `ACCOUNT_DELETION_RIDE_IN_PROGRESS` | 409 | Suppression du compte refusée : une course du passager est dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, proposition de la question 2, depuis 3.30.0) |
-        | `ACCOUNT_DELETION_RIDE_UNPAID` | 409 | Suppression du compte refusée : une course du passager est terminée et pas encore payée (`TERMINEE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, proposition de la question 2, depuis 3.30.0) |
+        | `ACCOUNT_DELETION_IN_PROGRESS` | 409 | Suppression du compte passager déjà demandée et pas encore effacée : nouvelle demande refusée (`requestMyAccountDeletion` sous une autre clé, `createAccountDeletionRequest`) ; réactivation refusée (`activateUser`) (L1-ACC-03, depuis 3.33.0) |
+        | `ACCOUNT_DELETION_RIDE_IN_PROGRESS` | 409 | Suppression du compte refusée : une course du passager est dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, question 110 du README du contrat, option C, depuis 3.33.0) |
+        | `ACCOUNT_DELETION_RIDE_UNPAID` | 409 | Suppression du compte refusée : une course du passager est terminée et pas encore payée (`TERMINEE`), figure encore dans « Courses non payées » (`listUnpaidRides`, durée de séjour `unpaidRideListingDays`) et son blocage n'est pas levé (ADR 0075) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, question 110 du README du contrat, option C, depuis 3.33.0) |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
         | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
@@ -7694,7 +7709,7 @@ components:
       type: object
       description: |
         Durées affichées au passager avant la confirmation de la suppression de son compte
-        (`getAccountDeletionTerms`, L1-ACC-03, depuis 3.30.0). Paramètres de configuration du
+        (`getAccountDeletionTerms`, L1-ACC-03, depuis 3.33.0). Paramètres de configuration du
         cœur, sans valeur fixée par le contrat ; `null` tant qu'ils ne sont pas réglés.
       required: [processingDelayDays, accountingRecordsRetentionMonths]
       properties:
@@ -7718,7 +7733,7 @@ components:
     AccountDeletionChannel:
       type: string
       description: |
-        Canal de la demande de suppression (L1-ACC-03, depuis 3.30.0). `APP` : depuis l'app
+        Canal de la demande de suppression (L1-ACC-03, depuis 3.33.0). `APP` : depuis l'app
         passager (`requestMyAccountDeletion`) ; `EMAIL` : demande reçue par courriel à
         `contact@fidju.sn` et enregistrée au back-office (`createAccountDeletionRequest`, D6 bis,
         ADR 0052). Les clients tolèrent une valeur inconnue.
@@ -7726,7 +7741,7 @@ components:
     AccountDeletionStatus:
       type: string
       description: |
-        État d'une demande de suppression (L1-ACC-03, depuis 3.30.0) :
+        État d'une demande de suppression (L1-ACC-03, depuis 3.33.0) :
 
         - `RECEIVED` : demande enregistrée et compte inactif dans le cœur (ses jetons sont déjà
           refusés) ; la désactivation dans Keycloak et la révocation des sessions ne sont pas
@@ -7764,7 +7779,7 @@ components:
       type: object
       description: |
         Réponse au passager qui demande la suppression de son compte (`requestMyAccountDeletion`,
-        depuis 3.30.0). Rejouée à l'identique pour un renvoi avec la même clé.
+        depuis 3.33.0). Rejouée à l'identique pour un renvoi avec la même clé.
       required: [deletionRequestId, status, requestedAt, erasureDueAt]
       properties:
         deletionRequestId:
@@ -7786,7 +7801,7 @@ components:
             (`AccountDeletionTerms.processingDelayDays`). `null` si le délai n'est pas réglé.
     PassengerAccountLookup:
       type: object
-      description: Corps de `lookUpPassengerAccount` (depuis 3.30.0).
+      description: Corps de `lookUpPassengerAccount` (depuis 3.33.0).
       required: [phoneNumber]
       properties:
         phoneNumber:
@@ -7794,7 +7809,7 @@ components:
     PassengerAccountLookupResult:
       type: object
       description: |
-        Compte passager retrouvé par son numéro (`lookUpPassengerAccount`, depuis 3.30.0). Ni
+        Compte passager retrouvé par son numéro (`lookUpPassengerAccount`, depuis 3.33.0). Ni
         numéro, ni nom, ni langue, ni course.
       required: [userId, createdAt, enabled, deletionBlocker, activeDeletionRequestId]
       properties:
@@ -7811,9 +7826,11 @@ components:
           description: '`false` si le compte est désactivé, notamment par une demande de suppression en cours.'
         deletionBlocker:
           description: |
-            Raison qui ferait refuser la suppression maintenant (proposition de la question 2 de
-            L1-ACC-03) : `RIDE_IN_PROGRESS` (course dans un statut actif) ou `RIDE_UNPAID` (course
-            `TERMINEE` non payée) ; `null` si rien ne s'y oppose. Valeur lue à l'instant de la
+            Raison qui ferait refuser la suppression maintenant (question 110 du README du
+            contrat, option C) : `RIDE_IN_PROGRESS` (course dans un statut actif) ou `RIDE_UNPAID`
+            (course `TERMINEE` non payée, encore dans « Courses non payées » et dont le blocage
+            n'est pas levé, même règle que `requestMyAccountDeletion`) ; `null` si rien ne s'y
+            oppose. Valeur lue à l'instant de la
             recherche : `createAccountDeletionRequest` refait le contrôle.
           oneOf:
             - type: string
@@ -7825,7 +7842,7 @@ components:
           description: Demande de suppression enregistrée et pas encore effacée pour ce compte ; `null` s'il n'y en a pas.
     AccountDeletionRequestCreate:
       type: object
-      description: Corps de `createAccountDeletionRequest` (depuis 3.30.0).
+      description: Corps de `createAccountDeletionRequest` (depuis 3.33.0).
       required: [userId, channel, requestReference, receivedAt]
       properties:
         userId:
@@ -7854,7 +7871,7 @@ components:
     AccountDeletionRequest:
       type: object
       description: |
-        Demande de suppression d'un compte passager et son suivi (L1-ACC-03, depuis 3.30.0),
+        Demande de suppression d'un compte passager et son suivi (L1-ACC-03, depuis 3.33.0),
         vue du back-office (`SUPPORT`, `ADMIN`). Le numéro complet n'est jamais rendu ; le nom et
         le contenu du message du demandeur ne le sont jamais. La demande est gardée après
         l'effacement, sans numéro ni nom ; sa durée de conservation reste à fixer (question 118 de
