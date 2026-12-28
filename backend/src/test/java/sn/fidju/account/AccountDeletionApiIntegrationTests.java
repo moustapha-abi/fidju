@@ -17,7 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +39,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
@@ -134,7 +141,6 @@ class AccountDeletionApiIntegrationTests {
             jdbc.update("DELETE FROM fidju.ride_events WHERE ride_id = ?", ride);
             jdbc.update("DELETE FROM fidju.rides WHERE id = ?", ride);
         }
-        jdbc.update("DELETE FROM fidju.account_deletion_events");
         jdbc.update("DELETE FROM fidju.account_deletion_requests");
         jdbc.update("DELETE FROM fidju.account_idempotent_requests");
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", passenger);
@@ -235,7 +241,8 @@ class AccountDeletionApiIntegrationTests {
         assertThat(count("account_deletion_requests")).isZero();
         assertThat(events.stream(PassengerAccountDeactivated.class)).isEmpty();
         assertThat(jdbc.queryForList(
-                        "SELECT outcome || ':' || reason FROM fidju.account_deletion_events", String.class))
+                        "SELECT outcome || ':' || reason FROM fidju.account_deletion_events WHERE user_id = ?",
+                        String.class, passenger))
                 .containsExactly("REFUSED:ACCOUNT_DELETION_RIDE_IN_PROGRESS");
     }
 
@@ -275,7 +282,8 @@ class AccountDeletionApiIntegrationTests {
         assertThat(keycloak.logoutsOf(passenger)).isEqualTo(1);
         assertThat(jdbc.queryForList(
                         "SELECT outcome || ':' || retry FROM fidju.account_deletion_events"
-                                + " WHERE step = 'DEACTIVATION' ORDER BY occurred_at, id", String.class))
+                                + " WHERE user_id = ? AND step = 'DEACTIVATION' ORDER BY occurred_at, id",
+                        String.class, passenger))
                 .containsExactly("FAILED:false", "SUCCEEDED:true");
     }
 
@@ -283,8 +291,90 @@ class AccountDeletionApiIntegrationTests {
     void theJournalCannotBeRewritten() throws Exception {
         request(UUID.randomUUID()).andExpect(status().isAccepted());
 
-        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.account_deletion_events SET outcome = 'FAILED'"))
-                .hasMessageContaining("permission denied");
+        for (String rewrite : List.of(
+                "UPDATE fidju.account_deletion_events SET outcome = 'FAILED'",
+                "DELETE FROM fidju.account_deletion_events",
+                "TRUNCATE fidju.account_deletion_events")) {
+            assertThatThrownBy(() -> jdbc.execute(rewrite))
+                    .as(rewrite)
+                    .hasStackTraceContaining("permission denied");
+        }
+    }
+
+    @Test
+    void aRideOrderedOverHttpAfterTheRequestIs403AndNothingIsWritten() throws Exception {
+        request(UUID.randomUUID()).andExpect(status().isAccepted());
+        UUID key = UUID.randomUUID();
+        String order = "{\"priceEstimateId\":\"" + UUID.randomUUID() + "\","
+                + "\"pickup\":{\"point\":{\"lat\":0.2,\"lng\":0.1}},"
+                + "\"dropoff\":{\"point\":{\"lat\":0.4,\"lng\":0.3}},\"paymentMethod\":\"CASH\"}";
+
+        perform(post("/api/v1/rides")
+                        .header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(order))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.rides WHERE passenger_id = ?", Integer.class, passenger))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.ride_idempotent_requests WHERE idempotency_key = ?",
+                        Integer.class, key))
+                .isZero();
+    }
+
+    /** La commande tient le verrou partagé du compte : la demande l'attend, puis voit la course qu'elle a créée. */
+    @Test
+    void aRequestWaitsForTheOrderInProgressThenSeesItsRide() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch create = new CountDownLatch(1);
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> order = threads.submit(
+                    () -> new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+                        passengerLock.lockActive(passenger);
+                        locked.countDown();
+                        awaitSignal(create);
+                        ride("RECHERCHE", START);
+                    }));
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+            Future<MockHttpServletResponse> deletion =
+                    threads.submit(() -> request(UUID.randomUUID()).andReturn().getResponse());
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                                    + " AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF u'",
+                            Integer.class))
+                    .isEqualTo(1));
+            assertThat(deletion.isDone()).isFalse();
+
+            create.countDown();
+            order.get(10, TimeUnit.SECONDS);
+            MockHttpServletResponse response = deletion.get(10, TimeUnit.SECONDS);
+
+            assertThat(response.getStatus()).isEqualTo(409);
+            assertThat((String) JsonPath.read(response.getContentAsString(), "$.code"))
+                    .isEqualTo("ACCOUNT_DELETION_RIDE_IN_PROGRESS");
+            assertThat(enabled()).isTrue();
+            assertThat(count("account_deletion_requests")).isZero();
+        } finally {
+            create.countDown();
+            threads.shutdown();
+            assertThat(threads.awaitTermination(20, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private static void awaitSignal(CountDownLatch signal) {
+        try {
+            if (!signal.await(20, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Signal attendu non reçu.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

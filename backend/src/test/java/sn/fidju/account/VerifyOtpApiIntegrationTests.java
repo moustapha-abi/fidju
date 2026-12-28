@@ -425,7 +425,6 @@ class VerifyOtpApiIntegrationTests {
                                 + " AND serialized_event LIKE ?",
                         Integer.class, "%" + userId + "%"))
                 .isZero());
-        jdbc.update("DELETE FROM fidju.account_deletion_events");
         jdbc.update("DELETE FROM fidju.account_deletion_requests");
     }
 
