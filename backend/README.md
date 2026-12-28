@@ -343,7 +343,7 @@ Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007) et estimation du prix
 - **Réduction** : `discountAmountXof` (au moins 1) ou `discountPercent` (1 à 100), jamais les deux. Figée après le premier usage (`409 PROMO_CODE_NOT_EDITABLE`, colonne `first_used_at`).
 - **Période** : `validUntil`, exclue, strictement après `validFrom` ; dates à la milliseconde. Nombres d'usages absents : sans limite.
 - **Liste** : date de création décroissante ; `active` filtre l'indicateur (pas la période), `code` cherche le code exact.
-- **Journal** : chaque création et chaque modification effective écrit une ligne (`sub` de l'auteur, heure, état avant et après) dans la même transaction ; `fidju_app` ne peut ni la modifier ni la supprimer. Une demande sans changement n'écrit rien. Aucune route ne l'expose.
+- **Journal** : chaque création et chaque modification effective écrit une ligne (`sub` de l'auteur, heure, état avant et après) dans la même transaction ; `fidju_app` ne peut ni la modifier ni la supprimer. Sur `promo_codes`, `fidju_app` n'a `UPDATE` que sur les colonnes modifiables par `updatePromoCode` : ni le code, ni le type de réduction, ni l'auteur, ni les usages. Une demande sans changement n'écrit rien. Aucune route ne l'expose.
 - **`Idempotency-Key`** : facultatif ; envoyé, la réponse est mémorisée 24 heures et rejouée.
 - **Pas encore** : validation à la commande, table des usages, `listPromoCodeRedemptions`.
 

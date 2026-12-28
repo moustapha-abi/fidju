@@ -174,7 +174,7 @@ class PromoCodeApiIntegrationTests {
     void theDiscountOfAUsedCodeIsFrozenButTheRestIsNot() throws Exception {
         String id = create("FIGE");
         // Aucun code de cette partie n'enregistre d'usage : la date du premier usage est posée en SQL.
-        jdbc.update("UPDATE fidju.promo_codes SET first_used_at = now() WHERE id = ?::uuid", id);
+        TestDatabase.owner().update("UPDATE fidju.promo_codes SET first_used_at = now() WHERE id = ?::uuid", id);
 
         admin(json(patch(CODES + "/" + id), "{\"discountAmountXof\":200}"))
                 .andExpect(status().isConflict())
@@ -234,6 +234,26 @@ class PromoCodeApiIntegrationTests {
 
         assertThat(count("promo_codes")).isEqualTo(1);
         assertThat(count("promo_code_changes")).isEqualTo(1);
+    }
+
+    @Test
+    void anIdempotencyKeyThatIsNotAUuidIsRefused() throws Exception {
+        admin(json(post(CODES), body("CLE")).header("Idempotency-Key", "pas-un-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors[0].field").value("Idempotency-Key"));
+
+        assertThat(count("promo_codes")).isZero();
+    }
+
+    @Test
+    void theApplicationRoleCannotRewriteTheCodeOrItsUsages() throws Exception {
+        create("GARDE");
+
+        for (String assignment : List.of("code = 'AUTRE'", "first_used_at = NULL", "usage_count = 0")) {
+            assertThatThrownBy(() -> jdbc.update("UPDATE fidju.promo_codes SET " + assignment))
+                    .hasStackTraceContaining("permission denied");
+        }
     }
 
     @Test

@@ -45,6 +45,10 @@ final class FareCursor {
 
     /** Comme {@link #read(String)}, pour la liste {@code kind} : le curseur d'une autre liste est refusé. */
     static Key read(String kind, String cursor) {
+        // Les positions lues ci-dessous supposent un préfixe de la longueur de KIND.
+        if (kind.length() != KIND.length()) {
+            throw new IllegalArgumentException("Préfixe de curseur de " + KIND.length() + " caractères attendu.");
+        }
         if (cursor == null || cursor.isEmpty()) {
             return null;
         }
