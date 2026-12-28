@@ -1,9 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ClientApi, nouvelleCle, type Course, type Estimation, type Point } from '../outils/api';
-import { pause } from '../outils/attente';
+import { attendreJusqua, pause } from '../outils/attente';
 import { libererPassager } from '../outils/attribution';
 import { lireConfig } from '../outils/config';
 import { expect, test } from '../outils/fixtures';
+import {
+  adresseSourceTemoin,
+  chercherDansJournal,
+  envoiDepuis,
+  lireJournalDepuis,
+  pointTemoin,
+  tailleJournal,
+} from '../outils/journal-coeur';
+import { lieuHorsZone, pointDansUneZone, type DecorCourse } from '../outils/zone';
 import { numeroFictif } from '../donnees/numeros-fictifs';
 
 /**
@@ -20,15 +29,77 @@ import { numeroFictif } from '../donnees/numeros-fictifs';
  * autre scénario n'appelle le cœur sans compte sur ces deux opérations. Relancé moins d'une fenêtre après lui-même sur
  * le même cœur, le premier test peut recevoir `429`.
  *
- * Preuves : JRN-API (visiteur sans compte, passager, opérateur).
+ * **Journal du cœur** (section 6.21). Les appels anonymes dont on cherche la trace envoient des points témoins, que
+ * aucun appel avec jeton n'envoie, depuis une adresse de boucle locale témoin. Le journal est exigé en CI.
+ *
+ * Preuves : JRN-API (visiteur sans compte, passager, opérateur), JRN-CŒUR.
  */
 
 const ESTIMATIONS = '/api/v1/pricing/estimates';
 /** Borne de sécurité de la boucle : un seuil réglé plus haut ferait échouer le test avec un message. */
 const APPELS_AU_PLUS = 100;
 
-/** Client sans compte : aucun jeton, donc aucun en-tête `Authorization`. */
-const visiteurSansCompte = (): ClientApi => new ClientApi('visiteur sans compte', lireConfig(), async () => '');
+/** Client sans compte : aucun jeton, donc aucun en-tête `Authorization` ; `adresse` : adresse source témoin. */
+const visiteurSansCompte = (adresse?: string): ClientApi =>
+  new ClientApi('visiteur sans compte', lireConfig(), async () => '', adresse ? envoiDepuis(adresse) : fetch);
+
+/** Chemin du journal du cœur ; en CI, son absence fait échouer le test. */
+function journalDuCoeur(): string | undefined {
+  const journal = lireConfig().journalCoeur;
+  if (process.env['CI']) {
+    expect(journal, 'FIDJU_E2E_JOURNAL_COEUR est exigé en CI : le journal du cœur doit être relu').toBeTruthy();
+  }
+  return journal;
+}
+
+/** Départ et arrivée témoins, dans la zone de service, distincts des points envoyés avec un jeton. */
+function pointsTemoins(decor: DecorCourse): { pickup: Point; dropoff: Point } {
+  const dansLaZone = (point: Point): boolean => pointDansUneZone(point, decor.zones);
+  const exclus = [decor.depart.point, decor.arrivee.point];
+  const pickup = pointTemoin(decor.depart.point, dansLaZone, exclus);
+  return { pickup, dropoff: pointTemoin(decor.arrivee.point, dansLaZone, [...exclus, pickup]) };
+}
+
+/**
+ * Relit le journal écrit depuis `repere` : ni les points témoins ni l'adresse témoin. Témoin de lecture : une
+ * estimation avec jeton, faite après les appels anonymes, doit y figurer par son identifiant ; sans elle (autre
+ * fichier, niveau INFO coupé, écriture en retard), l'absence ne prouverait rien et le test échoue.
+ */
+async function verifierJournal(options: {
+  journal: string;
+  repere: number;
+  passager: ClientApi;
+  decor: DecorCourse;
+  points: Point[];
+  adresse: string;
+  nom: string;
+}): Promise<void> {
+  const { journal, repere, passager, decor, points, adresse, nom } = options;
+  const temoin = await passager.creerEstimation({ pickup: decor.depart.point, dropoff: decor.arrivee.point });
+  expect(temoin.statut, JSON.stringify(temoin.corps)).toBe(201);
+  const ecrit = await attendreJusqua('estimation avec jeton au journal du cœur (témoin de lecture)', () => {
+    const texte = lireJournalDepuis(journal, repere);
+    return texte.includes(temoin.corps.id) ? texte : undefined;
+  });
+  const constats = chercherDansJournal(ecrit, points, [adresse]);
+  await test.info().attach(`JRN-CŒUR (${nom})`, {
+    body: JSON.stringify(
+      {
+        pointsTemoins: points,
+        adresseTemoin: adresse,
+        lignesLues: ecrit.split('\n').length,
+        estimationTemoin: temoin.corps.id,
+        constats,
+      },
+      null,
+      2,
+    ),
+    contentType: 'application/json',
+  });
+  expect(constats, 'appel anonyme journalisé avec un point ou l\'adresse (lignes comptées depuis le début du test)').toEqual(
+    [],
+  );
+}
 
 interface EstimationRendue extends Estimation {
   promoCode?: string | null;
@@ -150,13 +221,109 @@ test.describe('Critère 2 — commande sans compte', () => {
     }
   });
 
+  test('G2-2.8 (journal du cœur) · sans compte : ni points ni adresse au journal, appel admis ou refusé [ADR 0063 décision 10, createPriceEstimate, « Appel sans compte »]', async ({
+    scene,
+  }, testInfo) => {
+    const journal = journalDuCoeur();
+    test.skip(!journal, 'non joué : FIDJU_E2E_JOURNAL_COEUR absent, le journal du cœur ne peut pas être relu');
+    const passager = scene.client('passager-test');
+    const { decor } = scene;
+    const adresse = adresseSourceTemoin();
+    const visiteur = visiteurSansCompte(adresse);
+    const points = pointsTemoins(decor);
+    const hors = lieuHorsZone(decor.zones);
+    expect(hors, 'un point hors de toute zone').toBeDefined();
+    const horsZone = pointTemoin(
+      (hors as { point: Point }).point,
+      (point) => !pointDansUneZone(point, decor.zones),
+      [decor.depart.point, decor.arrivee.point, points.pickup, points.dropoff],
+    );
+
+    try {
+      const repere = tailleJournal(journal as string);
+      /** Chaque appel doit atteindre le cœur avec la réponse attendue : un appel perdu ne prouverait rien. */
+      const attendre = async (
+        nom: string,
+        appel: Promise<{ statut: number; code: string | undefined; corps: unknown }>,
+        statut: number,
+        code?: string,
+      ): Promise<void> => {
+        const reponse = await appel;
+        expect(reponse.statut, `${nom} : ${JSON.stringify(reponse.corps)}`).toBe(statut);
+        expect(reponse.code, nom).toBe(code);
+      };
+
+      await attendre('repères', visiteur.get('/api/v1/places/landmarks', { limit: 100 }), 200);
+      const cle = nouvelleCle();
+      await attendre('estimation', visiteur.post(ESTIMATIONS, points, cle), 201);
+      await attendre('même clé', visiteur.post(ESTIMATIONS, points, cle), 201);
+      await attendre(
+        'arrivée hors zone',
+        visiteur.post(ESTIMATIONS, { pickup: points.pickup, dropoff: horsZone }),
+        422,
+        'OUTSIDE_SERVICE_AREA',
+      );
+      await attendre(
+        'numéro de client',
+        visiteur.post(ESTIMATIONS, { ...points, customerPhone: numeroFictif() }),
+        401,
+        'UNAUTHENTICATED',
+      );
+      await attendre(
+        'code promotionnel',
+        visiteur.post(ESTIMATIONS, { ...points, promoCode: 'E2EFICTIF' }),
+        401,
+        'UNAUTHENTICATED',
+      );
+      await attendre(
+        'corps illisible qui porte une coordonnée',
+        visiteur.post(ESTIMATIONS, {
+          pickup: points.pickup,
+          dropoff: { lat: points.dropoff.lat, lng: `${points.dropoff.lng}x` },
+        }),
+        400,
+        'VALIDATION_ERROR',
+      );
+      await attendre(
+        'commande sans jeton',
+        visiteur.creerCoursePassager({
+          priceEstimateId: nouvelleCle(),
+          pickup: { ...decor.depart, point: points.pickup, landmarkId: undefined },
+          dropoff: { ...decor.arrivee, point: points.dropoff, landmarkId: undefined },
+          paymentMethod: 'CASH',
+        }),
+        401,
+        'UNAUTHENTICATED',
+      );
+
+      await verifierJournal({
+        journal: journal as string,
+        repere,
+        passager,
+        decor,
+        points: [points.pickup, points.dropoff, horsZone],
+        adresse,
+        nom: 'appels sans compte',
+      });
+    } finally {
+      await testInfo.attach('JRN-API (visiteur sans compte)', {
+        body: JSON.stringify(visiteur.journal, null, 2),
+        contentType: 'application/json',
+      });
+    }
+  });
+
   test('G2-2.8 (limite de débit) · sans compte : 429 RATE_LIMITED avec Retry-After, le passager connecté n\'est pas touché, nouvel essai possible ensuite [L1-RID-01, ADR 0063, contrat createPriceEstimate]', async ({
     scene,
   }, testInfo) => {
     test.setTimeout(180_000);
     const passager = scene.client('passager-test');
-    const visiteur = visiteurSansCompte();
-    const points = { pickup: scene.decor.depart.point, dropoff: scene.decor.arrivee.point };
+    const journal = journalDuCoeur();
+    // Sans journal (poste local seulement), l'appel part de l'adresse habituelle.
+    const adresse = journal ? adresseSourceTemoin() : undefined;
+    const visiteur = visiteurSansCompte(adresse);
+    const points = pointsTemoins(scene.decor);
+    const repere = journal ? tailleJournal(journal) : 0;
 
     try {
       let refus: Awaited<ReturnType<ClientApi['post']>> | undefined;
@@ -179,7 +346,16 @@ test.describe('Critère 2 — commande sans compte', () => {
         description: `${admis} estimations admises avant le 429, Retry-After ${attente} s`,
       });
 
-      const connecte = await passager.creerEstimation(points);
+      // Témoin : depuis une autre adresse, l'appel est admis ; le cœur distingue donc bien l'adresse témoin.
+      if (adresse) {
+        const autreAdresse = await visiteurSansCompte(adresseSourceTemoin()).post(ESTIMATIONS, points);
+        expect(autreAdresse.statut, `autre adresse : ${JSON.stringify(autreAdresse.corps)}`).toBe(201);
+      }
+
+      const connecte = await passager.creerEstimation({
+        pickup: scene.decor.depart.point,
+        dropoff: scene.decor.arrivee.point,
+      });
       expect(connecte.statut, `avec un jeton, pendant la limite : ${JSON.stringify(connecte.corps)}`).toBe(201);
 
       // Les fenêtres du profil dev durent une minute ; au-delà, on ne fait pas attendre la CI.
@@ -187,6 +363,20 @@ test.describe('Critère 2 — commande sans compte', () => {
       await pause(attente * 1000 + 500);
       const nouvelEssai = await visiteur.post(ESTIMATIONS, points);
       expect(nouvelEssai.statut, JSON.stringify(nouvelEssai.corps)).toBe(201);
+
+      if (journal && adresse) {
+        await verifierJournal({
+          journal,
+          repere,
+          passager,
+          decor: scene.decor,
+          points: [points.pickup, points.dropoff],
+          adresse,
+          nom: 'limite de débit',
+        });
+      } else {
+        testInfo.annotations.push({ type: 'non joué', description: 'journal du cœur (FIDJU_E2E_JOURNAL_COEUR absent)' });
+      }
     } finally {
       await testInfo.attach('JRN-API (visiteur sans compte)', {
         body: JSON.stringify(visiteur.journal, null, 2),

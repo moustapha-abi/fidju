@@ -139,11 +139,13 @@ export class ClientApi {
    * @param compte nom du compte, tel qu'il figure au journal (jamais un jeton)
    * @param fournisseurJeton obtient le jeton ; par défaut, celui du compte de test par `fidju-dev-cli`. Le chauffeur de
    *     test passe ici son jeton d'un client `fidju-tablette-<tabletId>` (préalable P2).
+   * @param envoi envoi HTTP ; les scénarios du journal du cœur y passent une adresse source témoin
    */
   constructor(
     private readonly compte: string,
     private readonly config: Config = lireConfig(),
     private readonly fournisseurJeton: () => Promise<string> = () => jetonDe(compte as CompteTest, config),
+    private readonly envoi: typeof fetch = fetch,
   ) {}
 
   async requete<T = unknown>(
@@ -165,7 +167,7 @@ export class ClientApi {
       url += `?${parametres.toString()}`;
     }
 
-    const reponse = await fetch(url, {
+    const reponse = await this.envoi(url, {
       method: methode,
       headers: enTetes,
       body: options.corps === undefined ? undefined : JSON.stringify(options.corps),
