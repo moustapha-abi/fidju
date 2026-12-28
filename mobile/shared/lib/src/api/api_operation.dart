@@ -211,6 +211,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/payments/wave-qr',
   );
 
+  /// Planning du chauffeur connecté (`DRIVER`, L1-DRV-04) : page de créneaux triée par
+  /// début croissant, sans `from` à partir de l'heure courante. Lecture seule.
+  static const ApiOperation listMyPlannedShifts = ApiOperation(
+    operationId: 'listMyPlannedShifts',
+    method: 'GET',
+    path: '/api/v1/driver/planned-shifts',
+  );
+
   /// Signalement d'un problème après la course (`DRIVER` ou `PASSENGER`) : course `TERMINEE`,
   /// `PAYEE`, ou `ANNULEE` après attribution (sinon `409 RIDE_NOT_FINISHED`). La course est dans
   /// le corps (`rideId`), pas dans le chemin. Porte `Idempotency-Key`, obligatoire. L'app
@@ -229,6 +237,29 @@ class ApiOperation {
     operationId: 'rateRide',
     method: 'POST',
     path: '/api/v1/safety/ratings',
+  );
+
+  /// Enregistre ou renouvelle le jeton push de l'installation (L1-NOT-01). Porte
+  /// `Idempotency-Key`. Chemin à paramètre : `installationId`.
+  static const ApiOperation registerPushDevice = ApiOperation(
+    operationId: 'registerPushDevice',
+    method: 'PUT',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
+  /// Retire l'installation du compte connecté (déconnexion). Porte `Idempotency-Key`.
+  static const ApiOperation unregisterPushDevice = ApiOperation(
+    operationId: 'unregisterPushDevice',
+    method: 'DELETE',
+    path: '/api/v1/notifications/devices/{installationId}',
+  );
+
+  /// Reçu d'une course `PAYEE` (L1-PAY-04) : le passager ne voit que ceux de ses courses.
+  /// Lecture seule, chemin à paramètre ; course non payée : `409 RIDE_NOT_PAID`.
+  static const ApiOperation getRideReceipt = ApiOperation(
+    operationId: 'getRideReceipt',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}/receipt',
   );
 
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
@@ -260,8 +291,12 @@ class ApiOperation {
     declineDispatchOffer,
     recordCashPayment,
     declareWaveQrPayment,
+    listMyPlannedShifts,
     reportRideIssue,
     rateRide,
+    registerPushDevice,
+    unregisterPushDevice,
+    getRideReceipt,
   ];
 
   @override

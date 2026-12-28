@@ -2,6 +2,7 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -29,6 +30,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -111,7 +113,8 @@ class RideAnonymizationIntegrationTests {
                 transactionManager,
                 new RideAnonymizationProperties(Period.ofMonths(12), batchSize),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                environment);
+                environment,
+                new SimpleMeterRegistry());
     }
 
     // ---------------------------------------------------------------- démarrage et planification
@@ -574,6 +577,72 @@ class RideAnonymizationIntegrationTests {
         assertThat(isAnonymized(id)).isFalse();
         assertThat(phone(id)).isEqualTo(PHONE);
         assertThat(revision(id)).isEqualTo(2L);
+    }
+
+    @Test
+    void theFailedBatchIsRolledBackWholeAndTheNextPassResumesIt() {
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            ids.add(insert(LIMIT.minusSeconds(100 - i), "TERMINEE"));
+        }
+        JdbcTemplate owner = TestDatabase.owner();
+        // Contrainte temporaire : seule la troisième course, donc le second lot de deux, est refusée.
+        owner.execute("ALTER TABLE fidju.rides ADD CONSTRAINT rides_test_refuse_ck CHECK (anonymized_at IS NULL OR id <> '"
+                + ids.get(2) + "') NOT VALID");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> task(2).anonymize())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("rides_test_refuse_ck");
+
+            // Le premier lot reste acquis ; aucune course du lot refusé n'est touchée, pas même la quatrième.
+            assertThat(ids).extracting(this::isAnonymized).containsExactly(true, true, false, false);
+            assertThat(ids).extracting(this::revision).containsExactly(3L, 3L, 2L, 2L);
+            assertThat(ids.subList(2, 4)).extracting(this::phone).containsExactly(PHONE, PHONE);
+        } finally {
+            owner.execute("ALTER TABLE fidju.rides DROP CONSTRAINT rides_test_refuse_ck");
+        }
+
+        RideAnonymization.Outcome resumed = task(2).anonymize();
+
+        assertThat(resumed.rides()).isEqualTo(2);
+        assertThat(resumed.batches()).isEqualTo(1);
+        assertThat(ids).extracting(this::isAnonymized).containsOnly(true);
+        assertThat(ids).extracting(this::revision).containsOnly(3L);
+    }
+
+    // ------------------------------------------------------- réponses mémorisées : tables réelles du schéma
+
+    /**
+     * Modèle §5.6 : les tables sont lues dans le schéma migré, et non dans une liste tenue à la main. Une table de
+     * réponses mémorisées se reconnaît à sa colonne {@code response_body} ; chacune doit suivre le nom {@code
+     * <module>_idempotent_requests} et voir sa durée contrôlée au démarrage.
+     */
+    @Test
+    void everyMemorizedResponseTableOfTheSchemaIsCoveredByTheStartupCheck() {
+        List<String> tables = jdbc.queryForList(
+                "SELECT table_name FROM information_schema.columns"
+                        + " WHERE table_schema = 'fidju' AND column_name = 'response_body'",
+                String.class);
+
+        assertThat(tables).contains(
+                "ride_idempotent_requests",
+                "payment_idempotent_requests",
+                "pricing_idempotent_requests",
+                "safety_idempotent_requests");
+        assertThat(tables).allSatisfy(table -> {
+            assertThat(table).endsWith("_idempotent_requests");
+            String module = table.substring(0, table.length() - "_idempotent_requests".length());
+            assertThat(RideAnonymization.KNOWN_IDEMPOTENT_MODULES).contains(module);
+
+            String property = "fidju." + module + ".idempotent-responses.retention";
+            MockEnvironment tooLong = new MockEnvironment().withProperty(property, "366d");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> RideAnonymization.checkStartup(
+                            new RideAnonymizationProperties(Period.ofMonths(12), 500),
+                            NOW,
+                            RideAnonymization.idempotentRetentions(tooLong)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(property);
+        });
     }
 
     // ---------------------------------------------------------------- aides

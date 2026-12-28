@@ -17,6 +17,25 @@ Après chaque fusion sur `main` qui touche `mobile/` ou le workflow `mobile.yml`
 
 Ces deux APK ont les positions du chauffeur éteintes. L'APK d'essai qui les allume, réservé au téléphone de test, n'est jamais publié ici : `infra/docs/apk-chauffeur-essai-positions.md`.
 
+## Contrôle du manifeste de l'APK chauffeur
+
+Issue #804. Le téléphone du chauffeur est en mode kiosque (ADR 0055, 0056) : aucun lien ni navigateur. `infra/scripts/controler-manifeste-apk-chauffeur.py` lit le manifeste fusionné **dans l'APK construit** (`apkanalyzer manifest print`, outils en ligne de commande du SDK Android) et échoue s'il contient :
+
+- `io.flutter.plugins.urllauncher.WebViewActivity` (activité ou cible d'un alias) ;
+- une requête `<queries>` d'intention `android.intent.action.VIEW` sur le schéma `http` ou `https` ;
+- `android.support.customtabs.action.CustomTabsService` (requête, service ou filtre d'intention).
+
+Il échoue aussi s'il ne peut pas lire le manifeste de l'app chauffeur (outil absent, fichier illisible, autre paquet, activité principale absente). Manifeste conforme : le journal l'écrit.
+
+| Où (`mobile.yml`) | Quand | Effet d'un échec |
+| --- | --- | --- |
+| job `chauffeur` (analyse, tests, compilation) | pull request et `main`, si le paquet chauffeur est vérifié | la CI de la pull request est rouge |
+| job `apk-recette` | push sur `main` | l'APK chauffeur n'est pas déposé et aucune publication sur `/apk/` n'a lieu |
+
+Le contrôle porte sur les déclarations du manifeste, pas sur le code : il ne prouve pas que l'app n'ouvre aucun lien par un autre moyen. L'APK d'essai des positions n'y passe pas.
+
+En cas d'échec, le retrait se fait dans le manifeste de l'app (`mobile/chauffeur/`, `tools:node="remove"`, voir `mobile/scripts/appliquer-reglages-plateforme.sh`). Essai sans Flutter ni SDK : `infra/scripts/tester-controler-manifeste-apk-chauffeur.sh`.
+
 ## SMS et paiement en recette : état réel et état cible
 
 Ce n'est pas une garantie que le canal de diffusion apporte ; c'est à contrôler côté recette.
