@@ -272,6 +272,10 @@ void main() {
 
       await tester.tap(button(fr.servicePlanningNotMe));
       await tester.pumpAndSettle();
+      // La police de test, plus large qu'Outfit, rallonge les textes : la confirmation
+      // défile alors, et le second bouton peut être sous le bas de l'écran.
+      await tester.ensureVisible(inDialog(fr.serviceSignOut));
+      await tester.pumpAndSettle();
       await tester.tap(inDialog(fr.serviceSignOut));
       await tester.pumpAndSettle();
       expect(signOut.calls, 1);
