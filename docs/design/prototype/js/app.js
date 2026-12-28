@@ -64,7 +64,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-9])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-9]\d?)(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
@@ -446,7 +446,7 @@
     }).join(''); };
     /* Les sept parcours clés, puis les écrans complémentaires (parcours 8 et suivants), hors de la matrice des cinq écrans de référence */
     var cartes = cartesDe(P.filter(function (p) { return p.num <= 7; }));
-    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }));
+    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }).sort(function (a, b) { return a.num - b.num; }));
     var refs = window.PARCOURS_REF;
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
       P.filter(function (p) { return p.num <= 7; }).map(function (p) {

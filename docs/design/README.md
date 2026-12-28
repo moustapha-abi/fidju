@@ -15,6 +15,7 @@ Dossier de l'équipe design : prototype cliquable des parcours (story L0-05, iss
 | `apercus/capturer-alerte-gardee.js` | Captures du back-office à 1280 × 800 et au zoom 200 % (alerte de sécurité gardée sur le téléphone, parcours 6 et 9, proposition 69), avec contrôle des débordements, des zones tactiles et des contrastes (Playwright) |
 | `apercus/capturer-alerte-gardee-suites.js` | Captures du back-office à 1280 × 800 et au zoom 200 % (résumé du bandeau et carte du gestionnaire quand seule une alerte de sécurité est gardée, parcours 6 et 9, proposition 70), avec contrôle des textes attendus et interdits, des débordements, des zones tactiles et des contrastes (Playwright) |
 | `apercus/capturer-backoffice.js` | Captures du back-office à 1280 × 800 (fermeture d'un service oublié, parcours 8), avec contrôle des débordements, des zones tactiles et des contrastes (Playwright) |
+| `apercus/capturer-remboursement.js` | Captures du remboursement d'une course (parcours 12, proposition 73) : back-office à 1280 × 800 et zoom 200 %, reçu de l'app passager à 360 × 800, avec contrôle des débordements, des zones tactiles, des contrastes, de la police et du logo (Playwright) |
 
 Le site public `fidju.sn` (story L0-08, issue #81, ADR 0026 et 0029) vit hors de ce dossier, dans `site/` à la racine du dépôt : page de présentation (`index.html`), politique de confidentialité (`confidentialite.html`) et feuille de style commune (`style.css`). Il applique cette charte, sert la police Outfit depuis `site/fonts/` (licence OFL, `OFL.txt`) et ne charge aucune ressource tierce. Ses images (`site/images/`) sont le logo officiel décliné en WebP et deux aperçus de l'app passager rendus depuis le prototype (écran de commande à 500 FCFA, suivi du chauffeur), légendés « Aperçu de l'application passager, en préparation », avec les données fictives du prototype. Pour les régénérer : `python3 -I docs/design/logo/generer_declinaisons.py`, puis `node docs/design/apercus/capturer.js <dossier>` et `python3 -I docs/design/apercus/convertir.py <dossier>`. Le texte de la politique s'insère entre les marqueurs `TEXTE-POLITIQUE : DÉBUT` et `TEXTE-POLITIQUE : FIN` de `confidentialite.html`, à la place des blocs « Texte à insérer », en gardant les titres et leurs ancres ; le bandeau « Version de travail » est retiré à ce moment-là.
 
@@ -208,6 +209,30 @@ Le prototype a été joué par script (Playwright, Chromium) en local (`file://`
     - **Contrastes** (WCAG 2.1) : résumé noir `#141414` sur `#FCE9E7` 15,75 : 1 ; `#B42318` sur `#FCE9E7` 5,62 : 1 ; noir sur la carte `#FEF3CD` 16,59 : 1 ; `#6E5200` sur `#FEF3CD` 6,59 : 1 ; blanc sur noir 18,42 : 1. Zones tactiles de 48 px au moins.
     - **Question ouverte (rien n'est changé).** Au-delà de trois lignes, la phrase livrée « {n} alertes : faites défiler les alertes accusées pour les voir toutes » vaut aussi pour des alertes gardées prises en charge, qui ne sont pas « accusées » (capture 04). Proposition : « {n} alertes : faites défiler la liste du bas pour les voir toutes ».
     - **Non vérifié** : vrai back-office Angular, lecteur d'écran, ordre du focus, zoom réel du navigateur. Le zoom 200 % est simulé comme à la proposition 69, sur des états sans ligne d'alerte reçue.
+73. **Remboursement d'une course (L1-PAY-03, issue #813), maquettes avant le code.** **À valider par le product owner titulaire.** Aucune règle ni valeur nouvelle : montant, rôles, modes et refus sont ceux du contrat (`createRefund`, `listRefunds`, `getRideReceipt`). Prototype : parcours 12. Captures : `captures/2026-12-28-backoffice-remboursement-course/`.
+    - **Emplacement** : dans le volet de détail de la course existant. Chaque paiement réussi porte « Rembourser » ; la section « Remboursements » liste chaque tentative (la plus récente en tête). Le menu « Support » n'est pas redessiné : la liste générale (`listRefunds` sans course) n'est pas dans la story.
+    - **Par paiement** : le contrat rembourse un paiement. Une course payée en deux parts (ADR 0081) a deux boutons ; aucun ordre n'est imposé (ADR 0081, question 9, ouverte).
+    - **Montant** : total du paiement, en lecture seule (le contrat refuse le partiel). La variante B (montant saisi) est dessinée à part.
+    - **Mode** : choix seulement pour un paiement Wave en ligne, sans présélection. Espèces et Wave déclaré par QR : tracé à la main, sans choix. Le refus `REFUND_PROVIDER_NOT_SUPPORTED` propose de noter le remboursement à la main, motif gardé.
+    - **Champ « Comment le remboursement a été fait »** : un seul texte (`manualDetails`) pour le moyen, la personne et la référence ; qui et quand sont enregistrés par le serveur.
+    - **Confirmation** : toujours. « Demander le remboursement » (Wave) ou « Enregistrer le remboursement » (à la main : aucun argent ne part).
+    - **Reçu** : bloc « Remboursement » sous les lignes existantes, date et montant seuls ; le montant principal reste le montant payé. Hors ligne, le reçu dit sa date de lecture.
+    - **Réponse non reçue, 500** : « Renvoyer la même demande » avec la même clé d'idempotence, que le back-office envoie toujours (facultative au contrat). 502 : relire la course avant toute nouvelle demande.
+    - **Opérateur et gestionnaire** : ni bouton ni historique ; la ligne « Remboursé » vient des champs du paiement.
+    - **Manque au contrat (architecte)** : `getRide` et `listRides` n'ouvrent pas la course à `ADMIN`, et le menu « Courses » non plus. La story et `createRefund` donnent pourtant l'action à l'administrateur. L'écran « administrateur » montre le volet visé, pas le chemin pour y arriver.
+    - **Risque à examiner (architecte, conformité)** : un remboursement passé en échec faute de réponse de Wave libère la réservation ; si Wave l'a pourtant exécuté, une nouvelle tentative rembourse deux fois. La maquette demande de vérifier dans Wave avant de réessayer ; ce n'est pas une garantie technique.
+    - **Caisse** : la story laisse ouvert l'effet sur la caisse, le contrat dit déjà qu'un remboursement ne modifie pas la remise. La confirmation en espèces le dit ; à aligner avec la réponse du titulaire.
+    - **Questions ouvertes de la story** (rien n'est décidé ; recommandation de `design`) :
+
+      | Question | Options | Recommandation |
+      | --- | --- | --- |
+      | Partiel ou total | A total seulement ; B partiel jusqu'au montant payé | A pour le lot 1. Limite : un trop-perçu de quelques francs ne se corrige pas seul |
+      | Plafond ou double validation | A aucun, journal seul ; B second accord au-delà d'un montant à fixer | A |
+      | Information du passager | A reçu seul ; B un SMS quand le remboursement est effectué ; C SMS et notification | B : un passager sans app ne voit pas le reçu mis à jour |
+      | Espèces et caisse | A l'argent est rendu hors de la caisse du chauffeur, remise inchangée ; B le chauffeur le rend sur ses espèces, remise diminuée | A |
+      | Délai maximal | A aucun ; B un nombre de jours à fixer | A |
+
+    - **Non vérifié** : vrai back-office Angular et app Flutter, lecteur d'écran, ordre du focus, piège du focus dans le volet, messages en direct pendant que le volet est ouvert.
 
 ## Écarts avec les sources
 

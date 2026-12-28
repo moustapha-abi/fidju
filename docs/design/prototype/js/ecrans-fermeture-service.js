@@ -37,7 +37,8 @@
 
   /* Coque du back-office réel : menu noir de 264 px avec le logo sur plaque blanche, bandeau du haut, page, volet de 460 px */
   function coque(o) {
-    var r = ROLES[o.role || 'gestionnaire'];
+    /* o.r : rôle décrit par l'écran appelant (parcours 12, menus du support et de l'administrateur avec « Support ») */
+    var r = o.r || ROLES[o.role || 'gestionnaire'];
     var nav = r.nav.map(function (it) {
       var lien = o.liens && o.liens[it[0]];
       return '<li><button type="button" class="fsb-lien' + (it[0] === o.actif ? ' on' : '') + '"' + (it[0] === o.actif ? ' aria-current="page"' : '') +
