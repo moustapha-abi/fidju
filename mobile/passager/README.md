@@ -123,7 +123,7 @@ Captures des golden tests : `docs/design/captures/2026-12-18-passager-alerte-hor
 
 ## Notifications push (L1-NOT-01)
 
-L'app enregistre le jeton Firebase Cloud Messaging de l'installation après la connexion du passager (`registerPushDevice`), à chaque nouveau jeton, et le retire à la déconnexion (`unregisterPushDevice`). La réception des notifications n'est pas encore faite.
+L'app enregistre le jeton Firebase Cloud Messaging de l'installation après la connexion du passager (`registerPushDevice`) et à chaque nouveau jeton, seulement si les notifications sont autorisées. Elle le retire (`unregisterPushDevice`) à la déconnexion et quand l'autorisation est retirée. Si le cœur ferme la session, le jeton est invalidé sur le téléphone. L'autorisation n'est demandée que si elle ne l'a jamais été. La réception des notifications n'est pas encore faite.
 
 La configuration arrive par options de compilation. Copier `firebase.defines.example.json` en `firebase.defines.json` (ignoré par git), le remplir hors du dépôt, puis :
 

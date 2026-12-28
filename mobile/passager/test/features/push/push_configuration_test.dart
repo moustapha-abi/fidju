@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/push/firebase_push_token_source.dart';
 import 'package:passager/features/push/installation_id_store.dart';
+import 'package:passager/features/push/notification_prompt_store.dart';
 import 'package:passager/features/push/push_token_source.dart';
 
 import 'push_fakes.dart';
@@ -67,6 +69,23 @@ void main() {
       );
       expect(source, isA<DisabledPushTokenSource>());
     });
+  });
+
+  test('notifications autorisées seulement si « authorized » ou « provisional »', () {
+    expect(pushPermissionFrom(AuthorizationStatus.authorized), PushPermission.granted);
+    expect(pushPermissionFrom(AuthorizationStatus.provisional), PushPermission.granted);
+    expect(pushPermissionFrom(AuthorizationStatus.denied), PushPermission.denied);
+    expect(pushPermissionFrom(AuthorizationStatus.notDetermined), PushPermission.notDetermined);
+  });
+
+  test('la demande d’autorisation est retenue d’un lancement à l’autre', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('fidju_prompt');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final FileNotificationPromptStore store = FileNotificationPromptStore(() async => dir);
+
+    expect(await store.wasAsked(), isFalse);
+    await store.markAsked();
+    expect(await FileNotificationPromptStore(() async => dir).wasAsked(), isTrue);
   });
 
   group('identifiant d’installation', () {

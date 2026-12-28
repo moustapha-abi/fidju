@@ -25,8 +25,12 @@ SessionGrant _grant() => SessionGrant(
 void main() {
   final TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.ensureInitialized();
 
-  PushRig newRig({bool signedIn = true, PushTokenSource? source}) {
-    final PushRig push = PushRig(signedIn: signedIn, source: source);
+  PushRig newRig({
+    bool signedIn = true,
+    PushTokenSource? source,
+    Duration refreshLeft = const Duration(days: 20),
+  }) {
+    final PushRig push = PushRig(signedIn: signedIn, source: source, refreshLeft: refreshLeft);
     addTearDown(push.dispose);
     return push;
   }
@@ -162,6 +166,109 @@ void main() {
     });
   });
 
+  group('autorisation des notifications', () {
+    Future<void> resume() async {
+      await goToBackground(binding);
+      await backToForeground(binding);
+      await settle();
+    }
+
+    test('refusée à la demande : aucun PUT, aucun identifiant créé', () async {
+      final PushRig push = newRig();
+      push.source.answer = PushPermission.denied;
+      await push.start();
+
+      expect(push.source.permissionRequests, 1);
+      expect(push.core.calls, isEmpty);
+      expect(push.ids.value, isNull);
+    });
+
+    test('déjà accordée : aucune demande, un PUT', () async {
+      final PushRig push = newRig();
+      push.source.permission = PushPermission.granted;
+      await push.start();
+
+      expect(push.source.permissionRequests, 0);
+      expect(push.core.puts, hasLength(1));
+    });
+
+    test('Android, déjà demandée puis refusée : pas de nouvelle demande au démarrage', () async {
+      final PushRig push = newRig();
+      push.source.permission = PushPermission.denied;
+      push.prompts.asked = true;
+      await push.start();
+
+      expect(push.source.permissionRequests, 0);
+      expect(push.core.calls, isEmpty);
+    });
+
+    test('Android, jamais demandée (rapportée « refusée ») : demandée une fois', () async {
+      final PushRig push = newRig();
+      push.source.permission = PushPermission.denied;
+      await push.start();
+
+      expect(push.source.permissionRequests, 1);
+      expect(push.prompts.asked, isTrue);
+      expect(push.core.puts, hasLength(1));
+    });
+
+    test('iOS refusée : jamais redemandée', () async {
+      final PushRig push = newRig();
+      push.source.platform = PushPlatform.ios;
+      push.source.permission = PushPermission.denied;
+      await push.start();
+
+      expect(push.source.permissionRequests, 0);
+      expect(push.core.calls, isEmpty);
+    });
+
+    test('retirée puis rendue : DELETE au premier plan, puis PUT avec une nouvelle clé', () async {
+      final PushRig push = newRig();
+      await push.start();
+
+      push.source.permission = PushPermission.denied;
+      await resume();
+
+      expect(push.core.deletes, hasLength(1));
+      expect(
+        push.core.deletes.single.url.path,
+        '/api/v1/notifications/devices/${push.ids.value}',
+      );
+
+      await resume();
+      expect(push.core.deletes, hasLength(1));
+
+      push.source.permission = PushPermission.granted;
+      await resume();
+
+      expect(push.core.puts, hasLength(2));
+      expect(_keyOf(push.core.puts[1]), isNot(_keyOf(push.core.puts[0])));
+      expect(push.source.permissionRequests, 1);
+    });
+
+    test('retirée app fermée : DELETE au démarrage', () async {
+      final PushRig push = newRig();
+      push.ids.value = IdempotencyKey.generate();
+      push.prompts.asked = true;
+      push.source.permission = PushPermission.denied;
+      await push.start();
+
+      expect(push.core.calls.map((http.Request r) => r.method), <String>['DELETE']);
+    });
+
+    test('DELETE du retrait sans réseau : rejoué avec la même clé', () async {
+      final PushRig push = newRig();
+      await push.start();
+      push.core.answers.add(http.ClientException('coupé'));
+
+      push.source.permission = PushPermission.denied;
+      await resume();
+
+      expect(push.core.deletes, hasLength(2));
+      expect(_keyOf(push.core.deletes[1]), _keyOf(push.core.deletes[0]));
+    });
+  });
+
   group('fin de session', () {
     test('déconnexion : DELETE sous le jeton d’accès, avant son effacement', () async {
       final PushRig push = newRig();
@@ -232,6 +339,16 @@ void main() {
 
       expect(push.core.deletes, isEmpty);
       expect(push.core.calls, hasLength(calls));
+      expect(push.source.deletions, 1);
+    });
+
+    test('session expirée au démarrage : jeton push invalidé, aucun appel', () async {
+      final PushRig push = newRig(refreshLeft: const Duration(days: -1));
+      await push.start();
+
+      expect(push.rig.session, isA<SessionExpired>());
+      expect(push.source.deletions, 1);
+      expect(push.core.calls, isEmpty);
     });
   });
 

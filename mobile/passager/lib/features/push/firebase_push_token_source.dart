@@ -54,6 +54,16 @@ class FirebaseDefines {
   }
 }
 
+/// Autorisation de l'app d'après celle de Firebase : accordée si `authorized` ou
+/// `provisional` (iOS, notifications discrètes).
+PushPermission pushPermissionFrom(AuthorizationStatus status) {
+  if (status == AuthorizationStatus.authorized || status == AuthorizationStatus.provisional) {
+    return PushPermission.granted;
+  }
+  if (status == AuthorizationStatus.notDetermined) return PushPermission.notDetermined;
+  return PushPermission.denied;
+}
+
 /// [PushTokenSource] sur Firebase Cloud Messaging.
 class FirebasePushTokenSource implements PushTokenSource {
   FirebasePushTokenSource(this.platform, [FirebaseMessaging? messaging])
@@ -63,6 +73,10 @@ class FirebasePushTokenSource implements PushTokenSource {
   final PushPlatform platform;
 
   final FirebaseMessaging _messaging;
+
+  @override
+  Future<PushPermission> permissionStatus() async =>
+      pushPermissionFrom((await _messaging.getNotificationSettings()).authorizationStatus);
 
   @override
   Future<void> requestPermission() async {

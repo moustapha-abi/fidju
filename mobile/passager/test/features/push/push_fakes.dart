@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:passager/core/api_providers.dart';
 import 'package:passager/features/push/installation_id_store.dart';
+import 'package:passager/features/push/notification_prompt_store.dart';
 import 'package:passager/features/push/push_registration.dart';
 import 'package:passager/features/push/push_token_source.dart';
 
@@ -27,11 +28,23 @@ class FakePushTokenSource implements PushTokenSource {
   /// Appelé par [deleteToken], pour vérifier l'ordre des étapes.
   void Function()? onDelete;
 
-  @override
-  PushPlatform? get platform => PushPlatform.android;
+  /// État rapporté par le système.
+  PushPermission permission = PushPermission.notDetermined;
+
+  /// Réponse de l'utilisateur à la demande.
+  PushPermission answer = PushPermission.granted;
 
   @override
-  Future<void> requestPermission() async => permissionRequests++;
+  PushPlatform platform = PushPlatform.android;
+
+  @override
+  Future<PushPermission> permissionStatus() async => permission;
+
+  @override
+  Future<void> requestPermission() async {
+    permissionRequests++;
+    permission = answer;
+  }
 
   @override
   Future<String?> token() async {
@@ -48,6 +61,16 @@ class FakePushTokenSource implements PushTokenSource {
     onDelete?.call();
     deletions++;
   }
+}
+
+class MemoryNotificationPromptStore implements NotificationPromptStore {
+  bool asked = false;
+
+  @override
+  Future<bool> wasAsked() async => asked;
+
+  @override
+  Future<void> markAsked() async => asked = true;
 }
 
 class MemoryInstallationIdStore implements InstallationIdStore {
@@ -108,12 +131,18 @@ class FakeCore {
 
 /// Session réelle, faux cœur et fausse source de jeton.
 class PushRig {
-  PushRig({bool signedIn = true, PushTokenSource? source}) {
+  PushRig({
+    bool signedIn = true,
+    PushTokenSource? source,
+    Duration refreshLeft = const Duration(days: 20),
+  }) {
     rig = SessionRig(
       signedIn: signedIn,
+      refreshLeft: refreshLeft,
       extra: <Override>[
         ...pushOverrides(source ?? this.source),
         installationIdStoreProvider.overrideWithValue(ids),
+        notificationPromptStoreProvider.overrideWithValue(prompts),
         pushRetryDelayProvider.overrideWithValue(const Duration(milliseconds: 2)),
         apiClientProvider.overrideWith(
           (Ref ref) => ApiClient(
@@ -128,6 +157,7 @@ class PushRig {
 
   final FakePushTokenSource source = FakePushTokenSource();
   final MemoryInstallationIdStore ids = MemoryInstallationIdStore();
+  final MemoryNotificationPromptStore prompts = MemoryNotificationPromptStore();
   final FakeCore core = FakeCore();
   late final SessionRig rig;
 

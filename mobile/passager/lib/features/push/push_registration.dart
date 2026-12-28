@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/api_providers.dart';
 import 'installation_id_store.dart';
+import 'notification_prompt_store.dart';
 import 'push_device_gateway.dart';
 import 'push_token_source.dart';
 
@@ -20,6 +21,11 @@ final Provider<PushTokenSource> pushTokenSourceProvider = Provider<PushTokenSour
 final Provider<InstallationIdStore> installationIdStoreProvider = Provider<InstallationIdStore>(
   (Ref ref) => FileInstallationIdStore(getApplicationSupportDirectory),
 );
+
+final Provider<NotificationPromptStore> notificationPromptStoreProvider =
+    Provider<NotificationPromptStore>(
+      (Ref ref) => const FileNotificationPromptStore(getApplicationSupportDirectory),
+    );
 
 /// Attente avant le premier renvoi ; elle double à chaque échec.
 final Provider<Duration> pushRetryDelayProvider = Provider<Duration>(
@@ -40,7 +46,10 @@ const String _ownedByAnotherAccount = 'PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT';
 const String _requestInProgress = 'IDEMPOTENCY_REQUEST_IN_PROGRESS';
 
 /// Enregistrement push de l'installation (L1-NOT-01) : `PUT` à chaque ouverture de session
-/// et à chaque nouveau jeton, `DELETE` à la déconnexion.
+/// et à chaque nouveau jeton, seulement si les notifications sont autorisées ; `DELETE` à la
+/// déconnexion et quand l'autorisation est retirée (vérifiée aussi au retour au premier
+/// plan). Une session fermée par le cœur ne permet plus aucun appel : le jeton push est
+/// invalidé sur le téléphone.
 ///
 /// Rien ne passe par la file locale : le jeton n'est écrit nulle part sur le téléphone, les
 /// renvois sont tenus en mémoire et l'enregistrement est refait au démarrage suivant.
@@ -68,6 +77,15 @@ class PushRegistration {
   /// est la même.
   ({String installationId, String token, String key})? _pending;
 
+  /// Le `DELETE` dû à une autorisation retirée a abouti (ou a été refusé définitivement).
+  bool _removed = false;
+
+  /// Clé d'idempotence de ce `DELETE`, tant qu'il est à renvoyer.
+  String? _removalKey;
+
+  /// Demande d'autorisation en cours : rien n'est envoyé avant la réponse.
+  Future<void>? _prompt;
+
   int _retries = 0;
   Timer? _timer;
 
@@ -89,9 +107,12 @@ class PushRegistration {
   void onSession(SessionState? session) {
     if (session == null || _source.platform == null) return;
     if (session is! SessionSignedIn) {
+      // Fin de session sans déconnexion volontaire, pendant l'app ou à son démarrage.
+      final bool ended = !_closing && (_userId != null || session is SessionExpired);
       _reset();
       _userId = null;
       _closing = false;
+      if (ended) _invalidateToken();
       return;
     }
     // Un renouvellement de jeton d'accès republie la même session, y compris pendant le
@@ -100,8 +121,7 @@ class PushRegistration {
     _reset();
     _userId = session.userId;
     _closing = false;
-    unawaited(_askNotificationPermission());
-    unawaited(_sync());
+    unawaited(_openSession(_generation));
   }
 
   void onTokenRefresh(String token) {
@@ -116,12 +136,23 @@ class PushRegistration {
     unawaited(_sync());
   }
 
-  /// Retour du réseau ou retour au premier plan : reprend un enregistrement non abouti.
+  /// Retour du réseau : reprend un envoi non abouti.
   void retryNow() {
-    if (_userId == null || _closing || _registered != null || _serverWait || _refused) return;
-    if (_queued > 0) return;
+    if (_userId == null || _closing || _prompt != null || _serverWait || _queued > 0) return;
+    final bool removalPending = _removalKey != null;
+    if (!removalPending && (_registered != null || _refused)) return;
     _retries = 0;
     _cancelRetry();
+    unawaited(_sync());
+  }
+
+  /// Retour au premier plan : l'autorisation a pu changer dans les réglages du téléphone.
+  void onResume() {
+    if (_userId == null || _closing || _prompt != null || _queued > 0) return;
+    if (!_serverWait) {
+      _retries = 0;
+      _cancelRetry();
+    }
     unawaited(_sync());
   }
 
@@ -165,14 +196,43 @@ class PushRegistration {
     _cancelRetry();
   }
 
+  Future<void> _openSession(int generation) async {
+    await (_prompt ??= _askNotificationPermission().whenComplete(() {
+      _prompt = null;
+    }));
+    if (generation == _generation) await _sync();
+  }
+
   /// Seul endroit qui demande l'autorisation des notifications : juste après l'ouverture
-  /// d'une session. Le moment n'est fixé par aucune maquette ; il se déplace d'ici.
+  /// d'une session, et seulement si elle n'a jamais été demandée. Le moment n'est fixé par
+  /// aucune maquette ; il se déplace d'ici.
   Future<void> _askNotificationPermission() async {
     try {
+      final PushPermission status = await _source.permissionStatus();
+      if (status == PushPermission.granted) return;
+      final NotificationPromptStore prompts = _ref.read(notificationPromptStoreProvider);
+      // Android rapporte « refusée » avant toute demande : le marqueur fait la différence.
+      final bool neverAsked =
+          status == PushPermission.notDetermined ||
+          (_source.platform == PushPlatform.android && !await prompts.wasAsked());
+      if (!neverAsked) return;
       await _source.requestPermission();
+      await prompts.markAsked();
     } on Object {
-      // Sans autorisation, l'enregistrement se fait quand même.
+      // Demande impossible : elle sera refaite à la prochaine ouverture de session.
     }
+  }
+
+  /// Invalide le jeton push, au mieux. Dans la file des envois : le jeton d'une session
+  /// suivante n'est lu qu'après.
+  void _invalidateToken() {
+    _tail = _tail.then((_) async {
+      try {
+        await _source.deleteToken().timeout(pushUnregisterStepTimeout);
+      } on Object {
+        // Sans réseau ou sans réponse : rien n'est journalisé.
+      }
+    });
   }
 
   void _reset() {
@@ -183,6 +243,8 @@ class PushRegistration {
     _refused = false;
     _registered = null;
     _pending = null;
+    _removed = false;
+    _removalKey = null;
     _refreshed = null;
   }
 
@@ -201,9 +263,17 @@ class PushRegistration {
   bool _stale(int generation) => generation != _generation || _userId == null || _closing;
 
   Future<void> _register(int generation, {bool renewed = false}) async {
-    if (_stale(generation)) return;
+    // Pendant la demande d'autorisation, rien n'est ni envoyé ni retiré.
+    if (_stale(generation) || _prompt != null) return;
     try {
       final PushPlatform platform = _source.platform!;
+      final PushPermission permission = await _source.permissionStatus();
+      if (_stale(generation)) return;
+      if (permission != PushPermission.granted) {
+        await _removeRegistration(generation);
+        return;
+      }
+      if (_serverWait || _refused) return;
       final String? token = _refreshed ?? await _source.token();
       if (_stale(generation)) return;
       if (token == null || token.isEmpty) {
@@ -220,6 +290,9 @@ class PushRegistration {
         _retries = 0;
       }
       final String key = pending.key;
+      // Dès que le `PUT` part, l'installation peut être enregistrée, réponse reçue ou non.
+      _removed = false;
+      _removalKey = null;
       final PushDeviceGateway gateway = PushDeviceGateway(_ref.read(apiClientProvider));
       await _ref
           .read(sessionRequestRunnerProvider)
@@ -268,6 +341,57 @@ class PushRegistration {
     }
   }
 
+  /// Autorisation absente ou retirée : l'installation est tenue pour non enregistrée et,
+  /// si un identifiant existe (un `PUT` a pu partir, pendant ce lancement ou un autre),
+  /// retirée du compte.
+  Future<void> _removeRegistration(int generation) async {
+    _registered = null;
+    _pending = null;
+    _refused = false;
+    if (_removed || (_removalKey != null && _serverWait)) return;
+    try {
+      final String? installationId = await _ref.read(installationIdStoreProvider).read();
+      if (installationId == null || _stale(generation)) return;
+      var key = _removalKey;
+      if (key == null) {
+        key = IdempotencyKey.generate();
+        _removalKey = key;
+        _retries = 0;
+        _serverWait = false;
+        _cancelRetry();
+      }
+      final String idempotencyKey = key;
+      final PushDeviceGateway gateway = PushDeviceGateway(_ref.read(apiClientProvider));
+      await _ref
+          .read(sessionRequestRunnerProvider)
+          .run(
+            () => gateway.unregister(
+              installationId: installationId,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+      if (_stale(generation)) return;
+      _finishRemoval();
+    } on ApiProblem catch (problem) {
+      if (_stale(generation)) return;
+      if (problem.code == _requestInProgress || problem.status == 429 || problem.status >= 500) {
+        _scheduleRetry(generation, serverWait: problem.retryAfter);
+      } else {
+        _finishRemoval();
+      }
+    } on Object {
+      if (!_stale(generation)) _scheduleRetry(generation);
+    }
+  }
+
+  void _finishRemoval() {
+    _removed = true;
+    _removalKey = null;
+    _serverWait = false;
+    _retries = 0;
+    _cancelRetry();
+  }
+
   void _scheduleRetry(int generation, {Duration? serverWait}) {
     _cancelRetry();
     _serverWait = serverWait != null;
@@ -301,7 +425,7 @@ final Provider<PushRegistration> pushRegistrationProvider = Provider<PushRegistr
   ) {
     if (online) registration.retryNow();
   }, onError: (Object _) {});
-  final AppLifecycleListener lifecycle = AppLifecycleListener(onResume: registration.retryNow);
+  final AppLifecycleListener lifecycle = AppLifecycleListener(onResume: registration.onResume);
   ref.onDispose(() {
     unawaited(refreshes.cancel());
     unawaited(network.cancel());

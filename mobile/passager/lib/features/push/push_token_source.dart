@@ -8,6 +8,10 @@ enum PushPlatform {
   final String apiValue;
 }
 
+/// Autorisation des notifications, telle que le système la rapporte. Sous Android, « jamais
+/// demandée » n'est pas distinguée de « refusée » (voir `NotificationPromptStore`).
+enum PushPermission { granted, denied, notDetermined }
+
 /// Jeton push de l'installation et ses renouvellements (L1-NOT-01).
 ///
 /// Le jeton est une donnée personnelle : aucune implémentation ni aucun appelant ne
@@ -15,6 +19,9 @@ enum PushPlatform {
 abstract interface class PushTokenSource {
   /// `null` : aucune notification push sur cette compilation ([DisabledPushTokenSource]).
   PushPlatform? get platform;
+
+  /// Autorisation actuelle, sans rien demander à l'utilisateur.
+  Future<PushPermission> permissionStatus();
 
   /// Affiche la demande d'autorisation des notifications du système, s'il y a lieu.
   Future<void> requestPermission();
@@ -36,6 +43,9 @@ class DisabledPushTokenSource implements PushTokenSource {
 
   @override
   PushPlatform? get platform => null;
+
+  @override
+  Future<PushPermission> permissionStatus() async => PushPermission.denied;
 
   @override
   Future<void> requestPermission() async {}
