@@ -249,7 +249,9 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     final bool keep = _refusalSteps.contains(previous);
     switch (last?.status) {
       case null:
-        _set(state.copyWith(step: keep ? previous : WaveStep.idle));
+        // Après `409 PAYMENT_IN_PROGRESS`, une liste sans ce paiement ne rouvre pas « Payer ».
+        final bool stay = keep || previous == WaveStep.alreadyPending;
+        _set(state.copyWith(step: stay ? previous : WaveStep.idle));
       case RidePaymentStatus.pending:
         _key = null;
         _checkoutUrl = last!.checkoutUrl;
