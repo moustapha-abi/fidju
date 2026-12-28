@@ -73,8 +73,14 @@ test.describe('Critère 3 — course saisie par l\'opérateur, attribution autom
       expect(proposition.attempt).toBe(1);
       expect(proposition.paymentMethod).toBe('CASH');
       expect(proposition.announcedPriceXof).toBe(saisie.course.announcedPriceXof);
+      // Ni le numéro ni le nom du client dans la proposition (websocket.md 3.6, minimisation), comme en G2-2.3.
+      const cles = Object.keys(proposition);
+      for (const interdite of ['customerPhone', 'customerName', 'passenger', 'phone']) {
+        expect(cles, `la proposition ne porte pas « ${interdite} »`).not.toContain(interdite);
+      }
       const texte = JSON.stringify(proposition);
       expect(texte, 'numéro du client dans la proposition').not.toContain(saisie.corps.customerPhone.slice(1));
+      expect(texte, 'numéro national du client dans la proposition').not.toContain(saisie.corps.customerPhone.slice(-9));
       expect(texte, 'nom du client dans la proposition').not.toContain(saisie.corps.customerName as string);
     });
 
