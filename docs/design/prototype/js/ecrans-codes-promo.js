@@ -122,6 +122,7 @@
     if (m) for (k in m) x[k] = m[k];
     return x;
   }
+  window.PR_LE_CODE = leCode;
 
   function reduc(x) { return x.type === 'pourcent' ? x.val + ' %' : f(x.val); }
   function periode(x) { return t('bo.pr.du', { d: x.debut }) + '<span class="fsb-sub pr-sub">' + (x.fin ? t('bo.pr.jusquau', { d: x.fin }) : t('bo.pr.sansFin')) + '</span>'; }

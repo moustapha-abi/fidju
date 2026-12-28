@@ -101,7 +101,7 @@
       'prl-detail': b('bo_promo_detail', 'Détail et usages', 'Résumé du code et usages : code, passager au numéro masqué, course, réduction, état.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prOnglet = 'usages'; d.prUsages = null; d.prNotice = null; d.prf = null; d.prErr = null; d.prRefus = null; d.prEnvoi = false; },
         { variantes: [{ label: 'Code sans usage', go: 'prl-sans-usage' }, { label: 'Usages en échec', go: 'prl-usages-erreur', erreur: true }] }),
       'prl-journal': b('bo_promo_detail', 'Journal des modifications', 'Qui, quand, avant, après. Le contrat 3.29.0 n\'a pas encore de route pour lire ce journal (question à l\'architecte).', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prOnglet = 'journal'; d.prNotice = null; d.prf = null; }),
-      'prl-modif': b('bo_promo_modif', 'Modifier un code', 'Le code et le type ne se modifient pas (contrat). La réduction est verrouillée après le premier usage.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; if (!d.prf) d.prf = copie(MODIF); d.prNotice = null; d.prErr = null; d.prRefus = null; d.prEnvoi = false; },
+      'prl-modif': b('bo_promo_modif', 'Modifier un code', 'Le code et le type ne se modifient pas (contrat). La réduction est verrouillée après le premier usage.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; if (!d.prf) window.ACTS_EXT.prModifier(null, d); d.prNotice = null; d.prErr = null; d.prRefus = null; d.prEnvoi = false; },
         { variantes: [{ label: 'Code jamais utilisé : réduction modifiable', go: 'prl-modif-neuf' }, { label: 'Refus : utilisé entre-temps', go: 'prl-non-modifiable', erreur: true }, { label: 'Erreur du serveur', go: 'prl-modif-serveur', erreur: true }, { label: 'Réponse non reçue', go: 'prl-modif-incertain', erreur: true }] }),
       'prl-modifie': b('bo_promo_detail', 'Modification enregistrée', 'La modification s\'ajoute au journal.', function (d) { d.prNotice = 'modifie'; d.prOnglet = 'journal'; d.prf = null; d.prErr = null; d.prRefus = null; }),
       'prl-desactiver': b('bo_promo_desactiver', 'Désactiver un code', 'Confirmation : les courses déjà créées gardent leur réduction.', function (d) { if (!d.prCode) d.prCode = 'BIENVENUE'; d.prNotice = null; d.prRefus = null; d.prEnvoi = false; d.prf = null; }),
@@ -173,14 +173,23 @@
   };
   A.prEnregistrer = function (v, d) {
     if (!controler(d, false)) return false;
-    var code = d.prCode || 'BIENVENUE', p = d.prf, maj = d.prMaj || {}, avant = maj[code] || {};
+    var code = d.prCode || 'BIENVENUE', p = d.prf, maj = d.prMaj || {}, deja = maj[code] || {};
+    var avant = window.PR_LE_CODE(d), pourcent = avant.type === 'pourcent';
     var nouveau = { lib: p.lib || null, val: +p.val, debut: p.debut, fin: p.fin || null, total: p.total ? +p.total : null, parp: p.parp ? +p.parp : null };
+    /* Journal : une ligne par champ réellement changé, comparé à l'état effectif avant cet enregistrement. Rien sans changement */
+    var lignes = [['lib', 'libelle'], ['val', pourcent ? 'pourcent' : 'montant'], ['debut', 'debut'], ['fin', 'fin'], ['total', 'total'], ['parp', 'parp']]
+      .filter(function (c) { return nouveau[c[0]] !== avant[c[0]]; })
+      .map(function (c) {
+        function lu(v) { return v == null ? null : (c[0] === 'val' ? (pourcent ? v + ' %' : ui.fcfa(v)) : String(v)); }
+        return { code: code, le: '23/10/2026 · 10:24', qui: 'Administrateur démo', champ: 'bo.pr.champ.' + c[1], avant: lu(avant[c[0]]), apres: lu(nouveau[c[0]]) };
+      });
+    /* Aucun champ changé : retour au détail, sans annonce d'écriture au journal */
+    if (!lignes.length) return 'prl-detail';
     /* Le type ne se modifie pas : celui d'un code créé dans le prototype est gardé, comme son état */
-    if ('type' in avant) nouveau.type = avant.type;
-    if ('actif' in avant) nouveau.actif = avant.actif;
+    if ('type' in deja) nouveau.type = deja.type;
+    if ('actif' in deja) nouveau.actif = deja.actif;
     maj[code] = nouveau; d.prMaj = maj;
-    d.prJournal = [{ code: code, le: '23/10/2026 · 10:24', qui: 'Administrateur démo', champ: 'bo.pr.champ.total', avant: '50', apres: p.total || '—' }].concat(d.prJournal || []);
-    if (code !== 'BIENVENUE' || String(p.total) === '50') d.prJournal[0] = { code: code, le: '23/10/2026 · 10:24', qui: 'Administrateur démo', champ: 'bo.pr.champ.libelle', avant: null, apres: p.lib || '—' };
+    d.prJournal = lignes.concat(d.prJournal || []);
     return 'prl-modifie';
   };
   A.prBasculer = function (v, d) {
