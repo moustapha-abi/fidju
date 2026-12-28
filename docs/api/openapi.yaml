@@ -423,7 +423,7 @@ tags:
       `getAccountDeletionRequest`. Dans les deux cas, le compte est désactivé aussitôt (jetons
       refusés, sessions Keycloak et STOMP fermées, jetons de notification supprimés, liens de
       partage arrêtés), puis ses données sont effacées à l'échéance du délai de traitement,
-      paramètre de configuration du cœur sans valeur fixée. Règles ouvertes : questions 110 à 118
+      paramètre de configuration du cœur sans valeur fixée. Règles ouvertes : questions 110 à 119
       de `docs/api/README.md`.
   - name: fleet
     description: |
@@ -7843,8 +7843,10 @@ components:
           pattern: '^[A-Za-z0-9._#/-]+$'
           description: |
             Référence de la demande dans la messagerie ou le suivi du support (numéro de ticket,
-            référence interne). Ni adresse de courriel, ni espace, ni contenu du message : lettres
-            non accentuées, chiffres et `. _ # / -` seulement.
+            référence interne). Lettres non accentuées, chiffres et `. _ # / -` seulement. Elle ne
+            contient ni numéro de téléphone (le motif accepte une suite de chiffres : le support ne
+            saisit jamais le numéro du compte ou du demandeur), ni adresse de courriel, ni nom, ni
+            contenu du message.
         receivedAt:
           type: string
           format: date-time
@@ -7855,9 +7857,12 @@ components:
         Demande de suppression d'un compte passager et son suivi (L1-ACC-03, depuis 3.30.0),
         vue du back-office (`SUPPORT`, `ADMIN`). Le numéro complet n'est jamais rendu ; le nom et
         le contenu du message du demandeur ne le sont jamais. La demande est gardée après
-        l'effacement, sans numéro ni nom, pour rejouer les suppressions après une restauration de
-        sauvegarde (registre des traitements, T10) ; sa durée de conservation reste à fixer
-        (question 118 de `docs/api/README.md`).
+        l'effacement, sans numéro ni nom ; sa durée de conservation reste à fixer (question 118 de
+        `docs/api/README.md`). Elle ne suffit pas à rejouer les suppressions après une
+        restauration de sauvegarde (registre des traitements, T10) : une restauration ramène
+        aussi cette demande à l'état de la sauvegarde. La liste de rejeu doit survivre à la
+        restauration, donc être tenue hors de la base restaurée ; sa forme est à décider
+        (question 119 de `docs/api/README.md`).
       required: [id, userId, channel, status, requestReference, requestedBy, requestedAt, receivedAt, deactivatedAt, erasureDueAt, erasedAt, responseDueAt, overdue, failure, phoneNumberMasked]
       properties:
         id:
