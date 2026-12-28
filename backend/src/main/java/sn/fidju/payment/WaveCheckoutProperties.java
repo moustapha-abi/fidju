@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param errorUrl adresse où Wave renvoie le passager après un échec ou un abandon
  * @param connectTimeout délai maximal de connexion
  * @param readTimeout échéance de l'échange entier
+ * @param defaultSessionTtl durée d'une session dont Wave ne donne pas l'expiration (ADR 0096)
  */
 @ConfigurationProperties("fidju.payment.wave.checkout")
 record WaveCheckoutProperties(
@@ -23,7 +24,8 @@ record WaveCheckoutProperties(
         String successUrl,
         String errorUrl,
         Duration connectTimeout,
-        Duration readTimeout) {
+        Duration readTimeout,
+        Duration defaultSessionTtl) {
 
     /** La clé n'est jamais écrite. */
     @Override

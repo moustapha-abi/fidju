@@ -3,6 +3,7 @@ package sn.fidju.payment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -42,6 +43,7 @@ class MobileMoneyPaymentService {
     private final WaveCheckoutGateway wave;
     private final IdGenerator ids;
     private final Clock clock;
+    private final Duration defaultSessionTtl;
 
     MobileMoneyPaymentService(
             RidePaymentUpdates rides,
@@ -49,13 +51,15 @@ class MobileMoneyPaymentService {
             PaymentRepository payments,
             WaveCheckoutGateway wave,
             IdGenerator ids,
-            Clock clock) {
+            Clock clock,
+            WaveCheckoutProperties waveProperties) {
         this.rides = rides;
         this.rideQueries = rideQueries;
         this.payments = payments;
         this.wave = wave;
         this.ids = ids;
         this.clock = clock;
+        this.defaultSessionTtl = waveProperties.defaultSessionTtl();
     }
 
     /**
@@ -102,7 +106,12 @@ class MobileMoneyPaymentService {
         WaveCheckoutGateway.Session session = createSession(paymentId, ride);
         List<StoredPayment> expired = pending.map(previous -> List.of(payments.expire(previous)))
                 .orElse(List.of());
-        StoredPayment payment = StoredPayment.waveCheckout(paymentId, ride, session, now);
+        StoredPayment payment = StoredPayment.waveCheckout(
+                paymentId,
+                ride,
+                session,
+                PaymentRules.sessionExpiry(session.expiresAt(), now, defaultSessionTtl),
+                now);
         payments.insert(payment);
         rides.applyPendingPayment(
                 ride.rideId(),

@@ -19,7 +19,10 @@ ALTER TABLE payments
     -- Ni référence, ni lien, ni expiration hors du paiement en ligne.
     ADD CONSTRAINT payments_provider_session_ck CHECK (
         channel = 'ONLINE_CHECKOUT'
-        OR (provider_reference IS NULL AND checkout_url IS NULL AND expires_at IS NULL));
+        OR (provider_reference IS NULL AND checkout_url IS NULL AND expires_at IS NULL)),
+    -- Une session en attente a toujours une expiration (ADR 0096) : celle du fournisseur ou celle fixée par le cœur.
+    ADD CONSTRAINT payments_online_pending_expiry_ck CHECK (
+        channel IS DISTINCT FROM 'ONLINE_CHECKOUT' OR status <> 'PENDING' OR expires_at IS NOT NULL);
 
 -- Une référence de session désigne un seul paiement.
 CREATE UNIQUE INDEX payments_provider_reference_uq ON payments (provider_reference)

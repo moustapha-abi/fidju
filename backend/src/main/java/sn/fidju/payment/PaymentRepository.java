@@ -261,7 +261,7 @@ class PaymentRepository {
     /**
      * Dernier paiement mobile d'une course.
      *
-     * @param expiresAt expiration de la session du fournisseur, {@code null} si inconnue ou sans session
+     * @param expiresAt expiration de la session d'un paiement en ligne, {@code null} pour tout autre canal
      */
     record LastMobilePayment(PaymentMethod method, PaymentChannel channel, PaymentStatus status, Instant expiresAt) {}
 

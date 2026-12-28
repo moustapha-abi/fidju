@@ -1,6 +1,7 @@
 package sn.fidju.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -117,7 +118,18 @@ final class PaymentRules {
         return "rideId=" + order.rideId() + "|provider=" + order.provider();
     }
 
-    /** Vrai si la session du fournisseur est expirée ; une session sans expiration connue ne l'est jamais ici. */
+    /**
+     * Expiration enregistrée d'une session de paiement en ligne (ADR 0096, question 125) : celle que donne le
+     * fournisseur, sinon l'heure du serveur à la création plus la durée par défaut.
+     */
+    static Instant sessionExpiry(Instant fromProvider, Instant createdAt, Duration defaultTtl) {
+        return fromProvider != null ? fromProvider : createdAt.plus(defaultTtl);
+    }
+
+    /**
+     * Vrai dès l'heure d'expiration de la session du fournisseur. Tout paiement en ligne {@code PENDING} en a une
+     * ({@code payments_online_pending_expiry_ck}, V63) ; sans expiration (autre canal), rien n'expire.
+     */
     static boolean isSessionExpired(Instant expiresAt, Instant now) {
         return expiresAt != null && !now.isBefore(expiresAt);
     }
@@ -308,14 +320,14 @@ final class PaymentRules {
     /**
      * Course dont le mode prévu n'est pas {@code WAVE} et qui a un paiement Wave en attente, pour le même refus
      * (contrat 3.34.0, question 123, option C) : l'appelant ne donne que des courses {@code TERMINEE} sans paiement
-     * réussi. Son dernier paiement mobile est un Wave en ligne {@code PENDING} dont la session n'est pas expirée (une
-     * session sans expiration connue reste en attente, question 125). Aucun délai d'attente ne compte : sans paiement
-     * mobile, la course ne bloque pas.
+     * réussi. Son dernier paiement mobile est un Wave en ligne {@code PENDING} dont la session n'est pas expirée (toute
+     * session en ligne a une expiration, question 125). Aucun délai d'attente ne compte : sans paiement mobile, la course
+     * ne bloque pas.
      *
      * @param method moyen du dernier paiement mobile de la course, {@code null} s'il n'y en a aucun
      * @param channel canal de ce paiement, {@code null} s'il n'y en a aucun
      * @param status statut de ce paiement, {@code null} s'il n'y en a aucun
-     * @param expiresAt expiration de sa session, {@code null} si inconnue
+     * @param expiresAt expiration de sa session, {@code null} sans paiement en ligne
      */
     static boolean isOnlineWavePaymentPending(
             PaymentMethod method, PaymentChannel channel, PaymentStatus status, Instant expiresAt, Instant now) {

@@ -30,7 +30,7 @@ import sn.fidju.ride.RidePaymentUpdates.PayableRide;
  * @param completedAt heure de réussite, {@code null} tant que le paiement n'a pas réussi
  * @param providerReference référence de la session chez le fournisseur (paiement en ligne), {@code null} sinon
  * @param checkoutUrl adresse à ouvrir pour payer, tant que le paiement en ligne est {@code PENDING}
- * @param expiresAt expiration de la session du fournisseur, {@code null} si inconnue ou sans session
+ * @param expiresAt expiration de la session d'un paiement en ligne, {@code null} pour tout autre canal
  */
 record StoredPayment(
         UUID id,
@@ -100,13 +100,15 @@ record StoredPayment(
      * Paiement Wave en ligne demandé par le passager : {@code PENDING}, révision 1, montant dû de la course, sans auteur
      * enregistré ni donnée de son compte Wave.
      *
+     * @param expiresAt expiration retenue pour la session ({@link PaymentRules#sessionExpiry})
      * @param now heure de réception par le serveur
      */
-    static StoredPayment waveCheckout(UUID id, PayableRide ride, WaveCheckoutGateway.Session session, Instant now) {
+    static StoredPayment waveCheckout(
+            UUID id, PayableRide ride, WaveCheckoutGateway.Session session, Instant expiresAt, Instant now) {
         return new StoredPayment(id, ride.rideId(), ride.shiftId(), PaymentMethod.WAVE,
                 PaymentChannel.ONLINE_CHECKOUT, PaymentStatus.PENDING, 1L, ride.amountDueXof(),
                 ride.announcedPriceXof(), ride.amountDueXof(), null, null, null, null, null, null, null, null, now,
-                null, session.id(), session.launchUrl(), session.expiresAt());
+                null, session.id(), session.launchUrl(), expiresAt);
     }
 
     /**

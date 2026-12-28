@@ -30,7 +30,8 @@ interface WaveCheckoutGateway {
      *
      * @param id identifiant de la session chez Wave
      * @param launchUrl adresse que l'app passager ouvre
-     * @param expiresAt expiration de la session, {@code null} si Wave ne la donne pas
+     * @param expiresAt expiration donnée par le fournisseur, {@code null} s'il n'en donne pas de lisible : le cœur la
+     *     fixe alors ({@link PaymentRules#sessionExpiry})
      */
     record Session(String id, String launchUrl, Instant expiresAt) {
 

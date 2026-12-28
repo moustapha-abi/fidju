@@ -36,6 +36,7 @@ class WaveCheckoutConfiguration {
                 return new DisabledWaveCheckoutGateway();
             }
             case "fake" -> {
+                requirePositive(properties.defaultSessionTtl(), "default-session-ttl");
                 log.warn("Paiement Wave en ligne : faux fournisseur, aucun paiement réel.");
                 return new FakeWaveCheckoutGateway();
             }
@@ -46,6 +47,7 @@ class WaveCheckoutConfiguration {
                 requireUrl(properties.errorUrl(), "error-url", false);
                 requirePositive(properties.connectTimeout(), "connect-timeout");
                 requirePositive(properties.readTimeout(), "read-timeout");
+                requirePositive(properties.defaultSessionTtl(), "default-session-ttl");
                 return new HttpWaveCheckoutGateway(properties);
             }
             default -> throw new IllegalStateException(PREFIX + "provider doit être vide, « fake » ou « wave ».");

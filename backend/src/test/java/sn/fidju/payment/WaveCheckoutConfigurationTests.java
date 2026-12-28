@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Choix de la passerelle Wave, contrôle des réglages, corps de la demande et expiration de la session. */
 class WaveCheckoutConfigurationTests {
@@ -18,7 +20,42 @@ class WaveCheckoutConfigurationTests {
                 "https://exemple.invalid/succes",
                 "https://exemple.invalid/echec",
                 Duration.ofSeconds(3),
-                Duration.ofSeconds(8));
+                Duration.ofSeconds(8),
+                Duration.ofMinutes(30));
+    }
+
+    private static WaveCheckoutProperties withSessionTtl(String provider, Duration ttl) {
+        WaveCheckoutProperties valid = properties(provider, "https://api.wave.invalid", "fausse-cle");
+        return new WaveCheckoutProperties(
+                valid.provider(),
+                valid.baseUrl(),
+                valid.apiKey(),
+                valid.successUrl(),
+                valid.errorUrl(),
+                valid.connectTimeout(),
+                valid.readTimeout(),
+                ttl);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fake", "wave"})
+    void anOpenProviderNeedsAStrictlyPositiveSessionTtl(String provider) {
+        for (Duration invalid : new Duration[] {null, Duration.ZERO, Duration.ofMinutes(-1)}) {
+            assertThatThrownBy(() -> WaveCheckoutConfiguration.gateway(withSessionTtl(provider, invalid), false))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("default-session-ttl");
+        }
+    }
+
+    @Test
+    void theExpiryOfWaveIsKeptAndTheDefaultAppliesWithoutOne() {
+        Instant createdAt = Instant.parse("2026-12-28T10:00:00Z");
+        Instant fromWave = Instant.parse("2026-12-28T10:05:00Z");
+        Duration ttl = Duration.ofMinutes(30);
+
+        assertThat(PaymentRules.sessionExpiry(fromWave, createdAt, ttl)).isEqualTo(fromWave);
+        assertThat(PaymentRules.sessionExpiry(null, createdAt, ttl))
+                .isEqualTo(Instant.parse("2026-12-28T10:30:00Z"));
     }
 
     @Test
@@ -68,7 +105,7 @@ class WaveCheckoutConfigurationTests {
     }
 
     @Test
-    void aSessionExpiresAtItsInstantAndNeverWithoutOne() {
+    void aSessionExpiresAtItsInstant() {
         Instant now = Instant.parse("2026-12-28T10:00:00Z");
 
         assertThat(PaymentRules.isSessionExpired(null, now)).isFalse();

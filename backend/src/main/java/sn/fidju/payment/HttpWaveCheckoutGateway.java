@@ -122,7 +122,7 @@ final class HttpWaveCheckoutGateway implements WaveCheckoutGateway {
         return new Session(id, launchUrl, expiry(node.path("when_expires").asText("")));
     }
 
-    /** Expiration lue, ou {@code null} si elle est absente ou illisible : la session reste utilisable. */
+    /** Expiration lue, ou {@code null} si elle est absente ou illisible : le cœur applique la durée par défaut. */
     private static Instant expiry(String value) {
         try {
             return value.isBlank() ? null : OffsetDateTime.parse(value).toInstant();

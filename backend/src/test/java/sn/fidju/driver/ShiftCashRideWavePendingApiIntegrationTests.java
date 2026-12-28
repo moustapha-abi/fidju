@@ -217,10 +217,9 @@ class ShiftCashRideWavePendingApiIntegrationTests {
                         "UPDATE fidju.rides SET payment_status = 'FAILED', revision = revision + 1 WHERE id = ?",
                         ride);
             }
-            // La session expire sans que le paiement soit encore passé EXPIRED.
+            // La durée par défaut est écoulée sans que le paiement soit encore passé EXPIRED.
             case EXPIRY -> jdbc.update(
-                    "UPDATE fidju.payments SET expires_at = ? WHERE ride_id = ?",
-                    Timestamp.from(Instant.now().minusSeconds(60)),
+                    "UPDATE fidju.payments SET expires_at = expires_at - interval '31 minutes' WHERE ride_id = ?",
                     ride);
             case CASH_COLLECTION -> asDriver("/api/v1/payments/cash",
                             "{\"rideId\":\"" + ride + "\",\"amountXof\":500}")
@@ -241,6 +240,12 @@ class ShiftCashRideWavePendingApiIntegrationTests {
                         .content("{\"rideId\":\"" + ride + "\",\"provider\":\"WAVE\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"));
+        // Le faux fournisseur ne donne aucune expiration : la durée par défaut s'applique (ADR 0096).
+        assertThat(jdbc.queryForObject(
+                        "SELECT expires_at = created_at + interval '30 minutes' FROM fidju.payments WHERE ride_id = ?",
+                        Boolean.class,
+                        ride))
+                .isTrue();
     }
 
     private ResultActions asDriver(String path, String content) throws Exception {

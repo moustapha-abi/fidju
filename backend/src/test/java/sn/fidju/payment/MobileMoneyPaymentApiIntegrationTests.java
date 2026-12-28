@@ -1,6 +1,7 @@
 package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -63,6 +64,8 @@ class MobileMoneyPaymentApiIntegrationTests {
     private static final AtomicInteger CALLS = new AtomicInteger();
     private static volatile int waveStatus = 200;
     private static volatile long waveDelayMillis;
+    /** Fin du corps rendu par Wave, après l'adresse : vide, aucune expiration. */
+    private static volatile String waveExpiry = "";
     private static final HttpServer WAVE = startWave();
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -78,7 +81,8 @@ class MobileMoneyPaymentApiIntegrationTests {
                     "https://exemple.invalid/succes",
                     "https://exemple.invalid/echec",
                     Duration.ofSeconds(1),
-                    Duration.ofSeconds(1)));
+                    Duration.ofSeconds(1),
+                    Duration.ofMinutes(30)));
         }
     }
 
@@ -99,7 +103,8 @@ class MobileMoneyPaymentApiIntegrationTests {
                     Thread.currentThread().interrupt();
                 }
                 byte[] body = ("{\"id\":\"cos-" + UUID.randomUUID()
-                                + "\",\"wave_launch_url\":\"https://pay.wave.invalid/c/" + call + "\"}")
+                                + "\",\"wave_launch_url\":\"https://pay.wave.invalid/c/" + call + "\""
+                                + waveExpiry + "}")
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(waveStatus, body.length);
                 try (OutputStream out = exchange.getResponseBody()) {
@@ -146,6 +151,7 @@ class MobileMoneyPaymentApiIntegrationTests {
         CALLS.set(0);
         waveStatus = 200;
         waveDelayMillis = 0;
+        waveExpiry = "";
     }
 
     @AfterEach
@@ -190,6 +196,48 @@ class MobileMoneyPaymentApiIntegrationTests {
         mvc.perform(get("/api/v1/rides/" + ride).header(HttpHeaders.AUTHORIZATION, bearer(passenger)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paymentStatus").value("PENDING"));
+    }
+
+    @Test
+    void theExpiryGivenByWaveIsKeptAsIs() throws Exception {
+        UUID ride = insertRide("TERMINEE", 0);
+        waveExpiry = ",\"when_expires\":\"2030-01-01T12:34:56Z\"";
+
+        initiate(ride, UUID.randomUUID())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.expiresAt").value("2030-01-01T12:34:56Z"));
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT expires_at = timestamptz '2030-01-01T12:34:56Z' FROM fidju.payments WHERE ride_id = ?",
+                        Boolean.class,
+                        ride))
+                .isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"when_expires\":\"demain\""})
+    void aMissingOrUnreadableExpiryIsReplacedByTheDefaultTtl(String expiry) throws Exception {
+        UUID ride = insertRide("TERMINEE", 0);
+        waveExpiry = expiry;
+
+        initiate(ride, UUID.randomUUID())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.expiresAt").isString());
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT expires_at = created_at + interval '30 minutes' FROM fidju.payments WHERE ride_id = ?",
+                        Boolean.class,
+                        ride))
+                .isTrue();
+    }
+
+    @Test
+    void theDatabaseRefusesAPendingOnlinePaymentWithoutExpiry() throws Exception {
+        UUID ride = insertRide("TERMINEE", 0);
+        initiate(ride, UUID.randomUUID()).andExpect(status().isCreated());
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.payments SET expires_at = NULL WHERE ride_id = ?", ride))
+                .hasMessageContaining("payments_online_pending_expiry_ck");
     }
 
     @Test

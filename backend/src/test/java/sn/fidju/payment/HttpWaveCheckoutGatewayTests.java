@@ -72,7 +72,8 @@ class HttpWaveCheckoutGatewayTests {
                 "https://exemple.invalid/succes",
                 "https://exemple.invalid/echec",
                 Duration.ofSeconds(1),
-                Duration.ofSeconds(1)));
+                Duration.ofSeconds(1),
+                Duration.ofMinutes(30)));
     }
 
     @Test
@@ -87,6 +88,14 @@ class HttpWaveCheckoutGatewayTests {
                 + "\",\"success_url\":\"https://exemple.invalid/succes\","
                 + "\"error_url\":\"https://exemple.invalid/echec\"}");
         assertThat(session.toString()).doesNotContain("cos-test-1", "https://");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"when_expires\":null", ",\"when_expires\":\"\"", ",\"when_expires\":\"demain\""})
+    void aMissingOrUnreadableExpiryIsLeftToTheCore(String expiry) {
+        response = "{\"id\":\"cos-test-1\",\"wave_launch_url\":\"https://pay.wave.invalid/c/1\"" + expiry + "}";
+
+        assertThat(gateway().createSession(PAYMENT, 500).expiresAt()).isNull();
     }
 
     @ParameterizedTest
