@@ -349,9 +349,11 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
         ),
         _cashButton(l10n, FidjuButtonVariant.link, confirm: true),
       ],
+      // La demande est en attente et a pu être validée lors d'une ouverture précédente :
+      // confirmation avant les espèces (proposition 77, choix 2).
       _Screen.notOpened => <Widget>[
         reopen(FidjuButtonVariant.primary),
-        _cashButton(l10n, FidjuButtonVariant.secondary, confirm: false),
+        _cashButton(l10n, FidjuButtonVariant.secondary, confirm: true),
       ],
       _Screen.uncertain || _Screen.providerError => <Widget>[
         network('wave-resend', l10n.waveResend, _payment.pay),

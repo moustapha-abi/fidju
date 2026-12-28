@@ -339,6 +339,25 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('Wave ne s\'ouvre pas, puis espèces : confirmation demandée', (
+    WidgetTester tester,
+  ) async {
+    canOpen = false;
+    await pump(tester);
+    await tapKey(tester, 'wave-pay');
+    expect(find.text(fr.waveNotOpenedTitle), findsOneWidget);
+
+    await tapKey(tester, 'wave-cash');
+
+    expect(find.text(fr.waveConfirmCashTitle), findsOneWidget);
+    expect(find.text(fr.waveConfirmCashText), findsOneWidget);
+    expect(payments.cashKeys, isEmpty, reason: 'rien ne part avant la confirmation');
+    await tapKey(tester, 'wave-confirm-yes');
+    expect(payments.cashKeys, hasLength(1));
+    expect(find.text(fr.waveCashTitle(amount)), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('une adresse qui n\'est pas https n\'est pas ouverte', (WidgetTester tester) async {
     payments.checkoutAnswers.add(CheckoutCreated(payment(url: 'http://pay.test/c/demo')));
     await pump(tester);
