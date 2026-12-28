@@ -119,6 +119,10 @@ services:
       # Paiement Wave par QR fixe (ADR 0089) : INACTIF, écrit explicitement et fixé ici, pas dans .env. Inactif, le cœur
       # refuse declareWaveQrPayment. À activer seulement sur décision du product owner titulaire, par pull request.
       FIDJU_PAYMENT_WAVE_QR_ENABLED: "false"
+      # Durée de validité d'une estimation du prix (#117) : 10 minutes, décision du product owner titulaire du
+      # 28 décembre 2026. Fixée ici, pas dans .env. Sans elle, toute estimation échoue en erreur serveur : aucune course
+      # ne peut être commandée, ni par l'opérateur ni depuis l'app passager.
+      FIDJU_PRICING_ESTIMATE_VALIDITY: 10m
       # Limite de verifyOtp par adresse IP (ADR 0090) : 60 vérifications par 15 minutes. Fixée ici, pas dans .env. Elle
       # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée.
       # Connexion du passager : les DEUX routes (requestOtp et verifyOtp) s'ouvrent ensemble, d'après la clé de signature

@@ -422,3 +422,16 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Reçus des courses payées (L1-PAY-04, V61). Un reçu émis est écrit une fois et ne change plus : fidju_app garde SELECT
+-- et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe ; la
+-- suppression d'une course supprime son reçu par la clé étrangère ON DELETE CASCADE, exécutée sous le propriétaire de
+-- la table, sans droit DELETE de fidju_app. Le retrait dépend de l'existence de la table, absente d'une base migrée
+-- jusqu'à une version antérieure à V61.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_receipts') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_receipts FROM fidju_app;
+    END IF;
+END
+$$;
