@@ -10,7 +10,10 @@
  * ({@link sn.fidju.account.UserDirectory#findDriversByName}, {@link sn.fidju.account.DriverSelection}), lue par le
  * module Chauffeurs pour {@code listDrivers} (L1-DSP-02) ; SPI {@link sn.fidju.account.AccountDeactivationGuard}
  * (chauffeur en course, refus de sa désactivation par {@code 409 RIDE_IN_PROGRESS}), implémentée par le module
- * Chauffeurs ; SPI {@link sn.fidju.account.RideRealtimeAccess} (course lue à chaque abonnement STOMP à
+ * Chauffeurs ; suppression du compte passager (L1-ACC-03) : événement {@link sn.fidju.account.PassengerAccountDeactivated},
+ * SPI {@link sn.fidju.account.PassengerDeletionGuard} (course qui bloque la suppression), implémentée par le module
+ * Courses, et {@link sn.fidju.account.ActivePassengerLock} (commande d'une course sérialisée avec la suppression,
+ * {@link sn.fidju.account.PassengerAccountDisabledException}) ; SPI {@link sn.fidju.account.RideRealtimeAccess} (course lue à chaque abonnement STOMP à
  * {@code /topic/rides/{rideId}/driver-position} : passager de la course et statut, existence de la course pour le
  * back-office ; pour {@code /topic/rides/{rideId}/status}, existence de la course pour le back-office et passager de la course, à tout statut, avec la catégorie de l'abonnement fixée à l'abonnement), implémentée par le module Courses, qui tient les courses ; SPI {@link sn.fidju.account.OtpSender} (envoi du code de connexion, avec {@link sn.fidju.account.LoginCode}
  * et {@link sn.fidju.account.OtpSendException}), implémentée par le module Notifications. Entités, dépôts, paramètres, routes d'administration des comptes

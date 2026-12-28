@@ -291,6 +291,21 @@ class StaffUserRepository {
                 .findFirst();
     }
 
+    /** Compte de cet identifiant, verrouillé jusqu'à la fin de la transaction (suppression du compte passager). */
+    Optional<StoredUser> lockById(UUID id) {
+        return jdbc.query(SELECT + " WHERE u.id = :id FOR UPDATE OF u", new MapSqlParameterSource("id", id), ROW_MAPPER)
+                .stream()
+                .findFirst();
+    }
+
+    /** État actif du compte, sa ligne verrouillée en partage jusqu'à la fin de la transaction ; vide s'il est inconnu. */
+    Optional<Boolean> lockEnabledShared(UUID id) {
+        return jdbc.queryForList("SELECT enabled FROM fidju.users WHERE id = :id FOR SHARE",
+                        new MapSqlParameterSource("id", id), Boolean.class)
+                .stream()
+                .findFirst();
+    }
+
     /** Change l'état actif du compte, avec l'auteur et l'heure de la modification. */
     void updateEnabled(UUID id, boolean enabled, UUID authorId, Instant now) {
         jdbc.update("UPDATE fidju.users SET enabled = :enabled, updated_at = :at, updated_by_id = :authorId"
