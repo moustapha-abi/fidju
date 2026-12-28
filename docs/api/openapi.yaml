@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.29.0
+  version: 3.31.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -2644,6 +2644,16 @@ paths:
         chiffré, jamais dans le dépôt ni dans les journaux. Un nouveau permis dont l'expiration sort
         du préavis ferme l'alerte `DRIVER_LICENSE_EXPIRING` du chauffeur (`RESOLVED`). Action
         journalisée.
+
+        **Traitement des images une à la fois** (depuis 3.31.0). Pour protéger la mémoire du cœur,
+        une image (JPEG, PNG) n'est décodée et ré-encodée que lorsqu'aucune autre ne l'est. Si la
+        place ne se libère pas dans l'attente maximale, un paramètre de configuration serveur sans
+        valeur dans le contrat, la requête est refusée : `503 DOCUMENT_PROCESSING_BUSY` avec
+        `Retry-After`. Rien n'est enregistré, la pièce en cours n'est pas remplacée et rien n'est
+        journalisé comme téléversé. Comme toute erreur 5xx, ce refus n'est pas mémorisé avec la clé
+        d'idempotence : le client renvoie la même requête, avec la même clé, après le délai indiqué.
+        Il ne dit rien de la validité de la requête, qui peut encore être refusée ensuite par un
+        autre code. Un PDF n'est pas décodé et ne reçoit jamais ce refus.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2675,6 +2685,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/drivers/{driverId}/documents/{documentId}:
     parameters:
       - $ref: '#/components/parameters/DriverId'
@@ -6635,6 +6647,30 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: |
+        Traitement momentanément impossible, à renvoyer après le délai de l'en-tête `Retry-After`
+        (`DOCUMENT_PROCESSING_BUSY`, `uploadDriverDocument`, depuis 3.31.0). Jamais mémorisé avec
+        une clé d'idempotence (section « Idempotence »).
+      headers:
+        Retry-After:
+          description: Nombre de secondes avant de renvoyer la requête, au moins 1. Toujours présent.
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://fidju.sn/problems/document-processing-busy
+            title: Traitement des pièces occupé
+            status: 503
+            code: DOCUMENT_PROCESSING_BUSY
+            detail: Une autre image est en cours de traitement. Renvoyez la pièce après le délai indiqué.
+            instance: /api/v1/drivers/3f0c1a52-7d4e-4b8a-9c61-2e5f8d9a0b17/documents
     BadGateway:
       description: Le fournisseur de paiement (`PAYMENT_PROVIDER_ERROR`) ou, pour `verifyOtp`, Keycloak (`IDENTITY_PROVIDER_ERROR`) a refusé ou n'a pas répondu.
       content:
@@ -6783,6 +6819,7 @@ components:
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
         | `DOCUMENT_EXPIRY_REQUIRED` | 422 | Permis sans date d'expiration |
+        | `DOCUMENT_PROCESSING_BUSY` | 503 | Image de pièce non traitée : une autre image est en cours de traitement au-delà de l'attente maximale ; rien n'est enregistré, renvoi après `Retry-After` (`uploadDriverDocument`, depuis 3.31.0) |
         | `PLANNED_SHIFT_CONFLICT` | 409 | Créneau qui chevauche un autre créneau du chauffeur ou du véhicule |
         | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau qui n'est plus à venir : début atteint (commencé ou passé), rattaché à un service ou annulé, y compris pour une deuxième annulation |
         | `PLANNED_SHIFT_START_IN_PAST` | 422 | Début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur |
@@ -6870,6 +6907,7 @@ components:
         - DISCREPANCY_COMMENT_REQUIRED
         - DOCUMENT_FILE_INVALID
         - DOCUMENT_EXPIRY_REQUIRED
+        - DOCUMENT_PROCESSING_BUSY
         - PLANNED_SHIFT_CONFLICT
         - PLANNED_SHIFT_NOT_EDITABLE
         - PLANNED_SHIFT_START_IN_PAST
