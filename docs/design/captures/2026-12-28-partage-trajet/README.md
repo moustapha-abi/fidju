@@ -1,6 +1,6 @@
 # Partage du trajet par lien (L1-RID-04, issue #822, proposition 75)
 
-Maquettes à valider par le product owner. Parcours 14 du prototype : `docs/design/prototype/index.html#p14/pt-suivi-acceptee`. Données toutes fictives. Tranché le 28 décembre 2026 : « Course terminée » ou « annulée » affichée 15 minutes après la course, lien valable 2 heures (dessiné : 2 heures au plus après la création, à confirmer). « [à fixer] » marque ce qui n'est pas décidé ; les questions sont à la proposition 75 de `docs/design/README.md`.
+Maquettes à valider par le product owner. Parcours 14 du prototype : `docs/design/prototype/index.html#p14/pt-suivi-acceptee`. Données toutes fictives. Tranché le 28 décembre 2026 : « Course terminée » ou « annulée » affichée 15 minutes après la course, lien valable 2 heures comptées depuis sa création, et au plus tard 15 minutes après la fin de la course (choix 1 A). « [à fixer] » marque ce qui n'est pas décidé ; les questions sont à la proposition 75 de `docs/design/README.md`.
 
 Régénérer : `node docs/design/apercus/capturer-partage-trajet.js`.
 
