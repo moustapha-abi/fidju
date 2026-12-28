@@ -436,7 +436,7 @@
 
   function couverture(p) {
     var refs = {};
-    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r) refs[r] = true; });
+    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r && !p.etapes[k].emprunt) refs[r] = true; });
     return refs;
   }
 

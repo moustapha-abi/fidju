@@ -204,7 +204,7 @@ const GRAND = [
 
   // Chaque étape du parcours 14, avec et sans réseau, et le parcours joué au clic de bout en bout
   await ouvrir('pt-suivi-acceptee');
-  const etapes = await page.evaluate(() => Object.keys(window.PARCOURS.filter((p) => p.id === 'p14')[0].etapes));
+  const etapes = await page.evaluate(() => Object.entries(window.PARCOURS.filter((p) => p.id === 'p14')[0].etapes).filter(([, x]) => !x.emprunt).map(([k]) => k));
   for (const e of etapes) { await ouvrir(e); await page.click('[data-net]'); await page.click('[data-net]'); }
   await ouvrir('pt-suivi-acceptee');
   for (const a of ['[data-act="partagerDepuis"]', '[data-act="partagerSms"]']) await page.click(a);
@@ -221,6 +221,27 @@ const GRAND = [
     await page.reload();
     for (const a of ['[data-act="partagerDepuis"]', '[data-act="partagerSms"]', '[data-act="partagerRetour"]']) await page.click('.appareil ' + a);
     if (!page.url().endsWith('#' + pid + '/' + e)) { echecs++; console.log('ECHEC retour au suivi ' + pid + '/' + e + ' : ' + page.url()); }
+  }
+
+  // Commandes des suivis du parcours 14 et « Voir ma course » (409) : chacune mène à une étape, sans message « autre parcours »
+  const ALERTE = '[data-act="alerteDepuis"]', ANNULER = '[data-act="annulerOuvrir"]';
+  const GESTES = [
+    ['p14', 'pt-suivi-acceptee', [ALERTE, '[data-go="vers"]'], 'vers'],
+    ['p14', 'pt-suivi-surplace', [ALERTE, '[data-go="alerte-envoyee"]', '[data-go="suivi-surplace"]'], 'suivi-surplace'],
+    ['p14', 'pt-suivi-encourse', [ALERTE, '[data-go="alerte-envoyee"]', '[data-go="suivi-encourse"]'], 'suivi-encourse'],
+    ['p14', 'pt-suivi-acceptee', [ANNULER, '[data-act="annulerRetour"]'], 'vers'],
+    ['p14', 'pt-suivi-surplace', [ANNULER, '[data-motif-choix="avis"]', '[data-ann-ok]', '[data-evt]', '[data-go="accueil"]'], 'accueil'],
+    // Après « Retour au suivi » depuis le partage, les trois commandes restent jouables
+    ['p14', 'pt-suivi-encourse', ['[data-act="partagerDepuis"]', '[data-act="partagerSms"]', '[data-act="partagerRetour"]', ALERTE, '[data-go="suivi-encourse"]'], 'suivi-encourse'],
+    ['p14', 'pt-inactive', ['[data-go="arrivee"]'], 'arrivee'],
+    ['p1', 'pt-inactive', ['[data-go="arrivee"]'], 'arrivee'],
+    ['p6', 'pt-inactive', ['[data-go="arrivee"]'], 'arrivee']
+  ];
+  for (const [pid, depart, clics, arrivee] of GESTES) {
+    await page.goto(PROTOTYPE + '#' + pid + '/' + depart);
+    await page.reload();
+    for (const a of clics) await page.click((a === '[data-evt]' ? '' : '.appareil ') + a);
+    if (!page.url().endsWith('#' + pid + '/' + arrivee)) { echecs++; console.log('ECHEC ' + pid + '/' + depart + ' ' + clics.join(' ') + ' : ' + page.url()); }
   }
 
   console.log(total + ' captures, ' + controles + ' états contrôlés, ' + etapes.length + ' étapes ouvertes avec et sans réseau.');

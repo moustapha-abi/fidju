@@ -105,7 +105,8 @@
       'pt-sans-sms': e('pas', 'pt_sans_sms', 'SMS non parti', 'smsSent = false au contrat : le lien existe, le passager peut le partager lui-même.', { set: { ptDoute: false } }),
       'pt-prepare': e('pas', 'pt_prepare', 'Préparation du lien', 'Le lien est créé par le cœur avant d’ouvrir la feuille de partage.', { evt: { label: 'Le lien est prêt', go: 'pt-feuille' } }),
       'pt-feuille': e('pas', 'pt_feuille', 'Feuille de partage du téléphone', 'Composant du système (simulé). L’app ne sait pas si le message est parti : elle ne l’affirme jamais et revient au choix.', {}),
-      'pt-inactive': e('pas', 'pt_inactive', 'Course plus en cours', '409 RIDE_NOT_ACTIVE : course terminée, payée ou annulée.', {}),
+      'pt-inactive': e('pas', 'pt_inactive', 'Course plus en cours', '409 RIDE_NOT_ACTIVE : course terminée, payée ou annulée. « Voir ma course » relit la course : le prototype montre le cas d’une course terminée, les variantes les deux autres.', {
+        variantes: [{ label: '« Voir ma course » : course payée', go: 'payee' }, { label: '« Voir ma course » : course annulée', go: 'annulee-operateur' }] }),
       'pw-acceptee': e('web', 'web_partage', 'Page du proche : chauffeur en route', 'Statut, prénom du chauffeur, tricycle, position et heure du relevé. Aucun numéro, aucun nom du passager, aucune adresse, aucun prix, aucun temps d’arrivée.', { statut: 'ACCEPTEE', set: web('acceptee'), variantes: PAGE_VARIANTES,
         evt: { label: 'Le chauffeur arrive au départ', go: 'pw-surplace' } }),
       'pw-surplace': e('web', 'web_partage', 'Page du proche : sur place', '', { statut: 'SUR_PLACE', set: web('surplace'), evt: { label: 'La course démarre', go: 'pw-encourse' } }),
@@ -122,14 +123,30 @@
     }
   });
 
-  /* Le bouton « Partager mon trajet » des écrans de suivi des parcours 1 et 6 ouvre le partage dans le parcours en cours : les étapes
-     du partage et de la page du proche leur sont prêtées (marquées « emprunt », hors du décompte de la matrice de couverture). */
-  var partage = window.PARCOURS[window.PARCOURS.length - 1].etapes;
-  window.PARCOURS.filter(function (p) { return p.id === 'p1' || p.id === 'p6'; }).forEach(function (p) {
-    Object.keys(partage).forEach(function (k) {
+  /* Étapes prêtées entre parcours (marquées « emprunt », hors de la matrice de couverture) : une étape déjà présente n'est jamais remplacée */
+  function preter(source, cible, app) {
+    Object.keys(source).forEach(function (k) {
+      if (cible.etapes[k]) return;
       var copie = { emprunt: true }, c;
-      for (c in partage[k]) copie[c] = partage[k][c];
-      p.etapes[k] = copie;
+      for (c in source[k]) copie[c] = source[k][c];
+      if (app && copie.app === 'tel') copie.app = app;
+      cible.etapes[k] = copie;
     });
+  }
+  function parcours(id) { return window.PARCOURS.filter(function (p) { return p.id === id; })[0]; }
+  var p1 = parcours('p1'), p6 = parcours('p6'), p14 = parcours('p14');
+
+  /* Le bouton « Partager mon trajet » des écrans de suivi des parcours 1 et 6 ouvre le partage dans le parcours en cours */
+  var partage = {};
+  Object.keys(p14.etapes).forEach(function (k) { partage[k] = p14.etapes[k]; });
+  preter(partage, p1);
+  preter(partage, p6);
+
+  /* En retour, les étapes du parcours 1 servent à « Alerte » et « Annuler » des suivis du parcours 14, et à « Voir ma course »
+     (parcours 14 et 6). L'état de départ reprend celui du parcours 1, complété par celui du parcours. */
+  [[p14, 'pas'], [p6]].forEach(function (x) {
+    var p = x[0], init = p.init;
+    preter(p1.etapes, p, x[1]);
+    p.init = function () { var d = p1.init(), o = init(), k; for (k in o) d[k] = o[k]; return d; };
   });
 })();

@@ -107,7 +107,7 @@
   /* 409 RIDE_NOT_ACTIVE */
   E.pt_inactive = function (c, d) {
     return resultat(c, 'info', 'gris', 'p.partage.inactiveTitre', '<p class="texte">' + c.t(d.ptDoute ? 'p.partage.inactiveTexteDoute' : 'p.partage.inactiveTexte') + '</p>',
-      '<button type="button" class="btn btn-p" data-toast="' + ui.esc(c.t('proto.autreParcours')) + '">' + c.t('p.partage.voirCourse') + '</button>');
+      '<button type="button" class="btn btn-p" data-go="arrivee">' + c.t('p.partage.voirCourse') + '</button>');
   };
   /* Feuille de partage du téléphone : composant du système, simulé ; son contenu n'est pas dessiné par FIDJU */
   E.pt_feuille = function (c, d) {

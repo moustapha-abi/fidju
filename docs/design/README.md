@@ -57,7 +57,7 @@ Le bouton Alerte du suivi passager (parcours 1) et de la course du chauffeur (pa
 
 La page d'accueil du prototype montre, pour chaque parcours, lesquels des cinq écrans de référence il décline. Tous les écrans de référence sont couverts : l'accueil, le prix et paiement et le suivi par le parcours 1 ; la course proposée par les parcours 1 à 6 ; la flotte en direct par les parcours 2, 3, 6 et 7.
 
-**Parcours complémentaire 14, partage du trajet par lien** (L1-RID-04, issue #822, réintégré au lot 1 par l'ADR 0094 ; proposition 75) : app passager (360 × 800) puis page web ouverte par le proche (360 et 1280 px). Chemin : suivi, choix (SMS ou autre application), numéro, envoi, « SMS envoyé », page du proche (chauffeur en route, sur place, en course, terminée), lien indisponible.
+**Parcours complémentaire 14, partage du trajet par lien** (L1-RID-04, issue #822, réintégré au lot 1 par l'ADR 0094 ; proposition 75) : app passager (360 × 800) puis page web ouverte par le proche (360 et 1280 px). Chemin : suivi, choix (SMS ou autre application), numéro, envoi, « SMS envoyé », page du proche (chauffeur en route, sur place, en course, terminée), lien indisponible. « Alerte », « Annuler » et « Voir ma course » (409, joué sur le cas d’une course terminée, les deux autres en variantes) mènent aux étapes du parcours 1, prêtées au parcours 14.
 
 ## Vérification faite
 
