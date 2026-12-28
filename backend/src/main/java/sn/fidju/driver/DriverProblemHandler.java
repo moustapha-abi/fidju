@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -47,14 +46,21 @@ class DriverProblemHandler {
     }
 
     /**
-     * Traitement d'image occupé au-delà de l'attente : {@code 503} avec {@code Retry-After}, sans corps. Le contrat ne
-     * déclare pour cette opération ni ce statut ni un {@code ErrorCode} qui lui corresponde (écart signalé).
+     * Traitement d'image occupé au-delà de l'attente : {@code 503 DOCUMENT_PROCESSING_BUSY} avec {@code Retry-After}.
+     * Rien n'est enregistré ni mémorisé sous la clé d'idempotence.
      */
     @ExceptionHandler(DriverDocumentImageGate.Busy.class)
-    public ResponseEntity<Void> imageProcessingBusy(DriverDocumentImageGate.Busy e) {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+    public ResponseEntity<Map<String, Object>> imageProcessingBusy(
+            DriverDocumentImageGate.Busy e, HttpServletRequest request) {
+        DriverErrorCode code = DriverErrorCode.DOCUMENT_PROCESSING_BUSY;
+        return ResponseEntity.status(code.httpStatus())
                 .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
-                .build();
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(DriverProblems.body(
+                        code,
+                        "Une autre image est en cours de traitement. Renvoyez la pièce après le délai indiqué.",
+                        null,
+                        request.getRequestURI()));
     }
 
     /** {@code Idempotency-Key} absent (ou vide) sur une opération où il est obligatoire. */

@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,6 +42,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
@@ -223,12 +225,23 @@ class DriverDocumentApiIntegrationTests {
             return null;
         }));
         other.start();
+        UUID key = UUID.randomUUID();
+        byte[] photo = DriverDocumentTestImages.jpeg(8, 8);
         try {
             assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
 
-            asManager(upload(driver, "PHOTO", DriverDocumentTestImages.jpeg(8, 8)).header(KEY, UUID.randomUUID()))
+            asManager(upload(driver, "PHOTO", photo).header(KEY, key))
                     .andExpect(status().isServiceUnavailable())
-                    .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
+                    .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"))
+                    .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.type").value("https://fidju.sn/problems/document-processing-busy"))
+                    .andExpect(jsonPath("$.title").value("Traitement des pièces occupé"))
+                    .andExpect(jsonPath("$.status").value(503))
+                    .andExpect(jsonPath("$.code").value("DOCUMENT_PROCESSING_BUSY"))
+                    .andExpect(jsonPath("$.detail")
+                            .value("Une autre image est en cours de traitement. "
+                                    + "Renvoyez la pièce après le délai indiqué."))
+                    .andExpect(jsonPath("$.instance").value(documents(driver)));
             assertCounts(0, 0, 0);
             assertThat(count("fidju.driver_idempotent_requests")).isZero();
             // Un PDF n'attend pas : il n'est pas décodé.
@@ -237,6 +250,13 @@ class DriverDocumentApiIntegrationTests {
             release.countDown();
             other.join(5_000);
         }
+
+        // Le refus n'est pas mémorisé : le renvoi avec la même clé est traité, pas rejoué.
+        asManager(upload(driver, "PHOTO", photo).header(KEY, key))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
+                .andExpect(jsonPath("$.type").value("PHOTO"));
+        assertCounts(2, 2, 2);
     }
 
     @Test
