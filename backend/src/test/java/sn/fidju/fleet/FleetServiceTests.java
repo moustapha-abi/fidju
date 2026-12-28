@@ -205,6 +205,24 @@ class FleetServiceTests {
     }
 
     @Test
+    void findVehicleGivesTheSameViewAsGetVehicle() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+
+        assertThat(service.findVehicle(VEHICLE_ID)).hasValueSatisfying(vehicle -> {
+            assertThat(vehicle).isEqualTo(service.getVehicle(VEHICLE_ID));
+            assertThat(vehicle.tabletId()).isEqualTo(TABLET_ID);
+        });
+    }
+
+    @Test
+    void findVehicleIsEmptyForAnUnknownVehicle() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.empty());
+
+        assertThat(service.findVehicle(VEHICLE_ID)).isEmpty();
+    }
+
+    @Test
     void emptyVehicleListDoesNotLookUpTablets() {
         when(vehicles.findByStatus(any(), any())).thenReturn(List.of());
 
@@ -296,6 +314,7 @@ class FleetServiceTests {
         assertThat(assigned.vehicleId()).isEqualTo(VEHICLE_ID);
         assertThat(assigned.associatedAt()).isEqualTo(Instant.parse("2026-10-28T09:00:00.123Z"));
         verify(tablets).saveAndFlush(tablet);
+        verify(events).publishEvent(new TabletAssociationChanged(TABLET_ID, NOW_MILLIS));
     }
 
     @Test
@@ -375,6 +394,7 @@ class FleetServiceTests {
 
         assertThat(freed.vehicleId()).isNull();
         assertThat(freed.associatedAt()).isNull();
+        verify(events).publishEvent(new TabletAssociationChanged(TABLET_ID, NOW_MILLIS));
     }
 
     @Test
@@ -384,6 +404,7 @@ class FleetServiceTests {
         when(guard.hasOpenShift(VEHICLE_ID)).thenReturn(true);
 
         assertRefused(() -> service.unassignTablet(TABLET_ID), FleetErrorCode.VEHICLE_IN_SHIFT);
+        verify(events, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -392,6 +413,7 @@ class FleetServiceTests {
 
         assertThat(service.unassignTablet(TABLET_ID).vehicleId()).isNull();
         verify(tablets, never()).saveAndFlush(any());
+        verify(events, never()).publishEvent(any(Object.class));
     }
 
     @Test

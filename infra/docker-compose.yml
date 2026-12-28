@@ -140,10 +140,20 @@ services:
         condition: service_healthy
     restart: "no"
 
-  # Keycloak 26.7.5, royaume de test `fidju` importé au démarrage (ignoré s'il existe déjà).
+  # Keycloak 26.7.5 avec l'extension « ticket passager » (L1-ACC-01, ADR 0077 et 0086), royaume de test
+  # `fidju` importé au démarrage (ignoré s'il existe déjà). L'image est construite par `docker compose up`
+  # depuis keycloak/extension-ticket/Dockerfile (version de Keycloak épinglée par condensé, tests de l'extension
+  # joués pendant la construction) ; après un changement de l'extension : `docker compose up -d --build keycloak`.
+  # Les réglages du flux du passager (émetteur, audience, clé publique du ticket) viennent de .env.example et de
+  # .env (FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER, ..._AUDIENCE, FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS) : infra/README.md.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7.5
+    image: fidju-keycloak-ticket:26.7.5
+    build:
+      context: ./keycloak/extension-ticket
     <<: *env-files
+    # demarrer-dev.sh vide le rôle par défaut du royaume après l'import (Keycloak y remet offline_access et les rôles
+    # de la console de compte) puis lance Keycloak avec `command`. Le service n'est « sain » qu'après ce réglage.
+    entrypoint: ["/bin/bash", "/opt/fidju/demarrer-dev.sh"]
     command: ["start-dev", "--import-realm"]
     environment:
       KC_DB: postgres
@@ -158,18 +168,21 @@ services:
       - "127.0.0.1:${FIDJU_KEYCLOAK_PORT:-8180}:8080"
     volumes:
       - ./keycloak/realm-fidju.json:/opt/keycloak/data/import/realm-fidju.json:ro
+      - ./keycloak/demarrer-dev.sh:/opt/fidju/demarrer-dev.sh:ro
       # Thème de connexion FIDJU (#294), le même qu'en recette ; start-dev ne met pas les thèmes en cache.
       - ./recette/keycloak/themes/fidju:/opt/keycloak/themes/fidju:ro
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      # Pas de curl dans l'image : requête HTTP écrite à la main sur le port de gestion (9000).
+      # Pas de curl dans l'image : requête HTTP écrite à la main sur le port de gestion (9000). Sain seulement une
+      # fois le repère posé par demarrer-dev.sh (rôle par défaut vidé, flux du passager présent).
       test:
         - CMD
         - bash
         - -c
         - >-
+          test -f /tmp/fidju-reglages-ok &&
           exec 3<>/dev/tcp/127.0.0.1/9000 &&
           printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
           grep -q '"UP"' <&3

@@ -502,13 +502,14 @@ describe('FleetAlertsStore : /topic/alerts', () => {
   describe('alertes de sécurité (SAFETY)', () => {
     const SAFE = safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' });
 
-    it('lit les trois types en une seule requête', () => {
+    it('lit les quatre types en une seule requête', () => {
       store.load();
       const request = expectList();
       expect(request.request.params.getAll('type')).toEqual([
         'TABLET_SILENT',
         'SAFETY',
         'OUT_OF_ZONE',
+        'HELD_SAFETY_ALERT',
       ]);
       request.flush({ items: [], nextCursor: null });
     });

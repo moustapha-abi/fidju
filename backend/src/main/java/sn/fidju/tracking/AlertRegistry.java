@@ -32,6 +32,28 @@ public interface AlertRegistry {
     OpenedSafetyAlert openSafetyAlert(SafetyAlertOpening opening);
 
     /**
+     * L'alerte {@code SAFETY} réelle d'un chauffeur est arrivée depuis un téléphone, créée ou rendue par un rejeu
+     * idempotent (ADR 0093, point 6) : ferme l'alerte {@code HELD_SAFETY_ALERT} en cours de ce couple
+     * ({@code RESOLVED}, {@code SAFETY_ALERT_RECEIVED}, {@code safetyAlertId}), qu'elle soit {@code OPEN} ou
+     * {@code ACKNOWLEDGED}, puis publie {@code ALERT_UPDATED} après validation. Sans alerte en cours pour ce couple,
+     * rien ne change et rien n'est publié ; les alertes en attente d'accusé ne sont pas touchées. Dans la transaction
+     * de l'appelant, sous le verrou du téléphone que prennent aussi ses signalements.
+     *
+     * <p>Un échec n'est pas remonté à l'appelant, il est journalisé. La fermeture est isolée par un point de
+     * sauvegarde : si elle échoue, l'alerte gardée reste ouverte et rien n'est publié. Le message est construit et
+     * envoyé après la validation : si seule la publication échoue, l'alerte gardée est fermée en base sans
+     * {@code ALERT_UPDATED}, et {@code listAlerts} la rend fermée.
+     *
+     * <p>À appeler après {@link #openSafetyAlert} pour une création : les messages partent dans l'ordre des appels,
+     * {@code ALERT_RAISED} avant {@code ALERT_UPDATED}.
+     *
+     * @param tabletId téléphone appelant
+     * @param driverId chauffeur auteur de l'alerte {@code SAFETY}
+     * @param safetyAlertId alerte {@code SAFETY} arrivée
+     */
+    void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId);
+
+    /**
      * Déclenchement d'une alerte de sécurité, contrôlé par le module {@code safety} (course active, appartenance de
      * l'appelant à la course).
      *

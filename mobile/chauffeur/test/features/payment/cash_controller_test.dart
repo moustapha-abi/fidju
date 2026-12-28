@@ -722,6 +722,128 @@ void main() {
 
       expect(state().phase, CashPhase.ready);
     });
+
+    Future<void> openExpired() async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      // L'encaissement a quitté la file sans résultat vu : le geste est à refaire.
+      cash.pending = null;
+      await controller().refresh();
+      expect(state().phase, CashPhase.expired);
+    }
+
+    test('encaissement expiré : la course vue payée retire le geste, « déjà payée »', () async {
+      await openExpired();
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+      expect(state().ride!.status, RideStatus.paid);
+      final int sent = cash.recorded.length;
+      await controller().confirm();
+      expect(cash.recorded, hasLength(sent));
+    });
+
+    test('encaissement expiré : la relecture régulière qui trouve la course payée retire le geste', () async {
+      await openExpired();
+      rides.ride = paidRide();
+
+      await controller().followPayment();
+
+      expect(state().phase, CashPhase.paid);
+      final int sent = cash.recorded.length;
+      await controller().confirm();
+      expect(cash.recorded, hasLength(sent));
+    });
+
+    group('relecture régulière : l’écran de la course est averti', () {
+      Future<void> openRideScreen() async {
+        await container.read(rideControllerProvider.notifier).open(demoRideId);
+        expect(container.read(rideControllerProvider).phase, RidePhase.completed);
+      }
+
+      RideStatus? rideScreenStatus() => container.read(rideControllerProvider).ride?.status;
+
+      test('course trouvée payée : l’écran de la course la voit payée', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.paid);
+        expect(rideScreenStatus(), RideStatus.paid);
+        expect(container.read(rideControllerProvider).paidAfterWait, isTrue);
+      });
+
+      test('course trouvée payée : les relectures suivantes ne changent plus l’écran de la course', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+        final RideState after = container.read(rideControllerProvider);
+        // Les relectures suivantes sont sans effet : l’encaissement est payé.
+        await controller().followPayment();
+
+        expect(container.read(rideControllerProvider), same(after));
+      });
+
+      test('course relue non payée : l’écran de la course reste inchangé', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.ready);
+        expect(rideScreenStatus(), RideStatus.completed);
+      });
+
+      test('échec de lecture : l’écran de la course reste inchangé', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+        rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.ready);
+        expect(rideScreenStatus(), RideStatus.completed);
+      });
+
+      test('aucun écran de la course ouvert : l’encaissement se règle sans erreur', () async {
+        await openWith(completedRide());
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.paid);
+        expect(container.read(rideControllerProvider).ride, isNull);
+      });
+
+      test('course vue payée par l’écran de la course : pas de seconde notification', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        final RideState before = container.read(rideControllerProvider);
+
+        controller().ridePaidElsewhere(paidRide());
+
+        expect(state().phase, CashPhase.paid);
+        expect(container.read(rideControllerProvider), same(before));
+      });
+    });
+
+    test('encaissement expiré, course relue encore non payée : le geste reste', () async {
+      await openExpired();
+
+      controller().ridePaidElsewhere(completedRide());
+
+      expect(state().phase, CashPhase.expired);
+    });
   });
 
   group('déclaration Wave sortie de la file : la relecture tranche', () {
@@ -861,6 +983,111 @@ void main() {
       expect(state().phase, CashPhase.waveQueued);
       await controller().confirm();
       expect(cash.recorded, isEmpty);
+    });
+
+    group('ouverture, réseau actif et point de jeton de Keycloak en panne (#699)', () {
+      FakeRideGateway down([DriverRide? known]) =>
+          FakeRideGateway(ride: known ?? completedRide())..loadError = const TokenRefreshUnavailable();
+
+      test('le geste reste offert avec le montant de la course connue, et l’encaissement part en file', () async {
+        await openWith(
+          completedRide(amount: 700),
+          fakeRides: down(completedRide(amount: 700)),
+          fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        );
+
+        expect(state().phase, CashPhase.ready);
+        expect(state().readFailure, isNull);
+        expect(state().offline, isFalse, reason: 'le réseau est actif : pas de bandeau « Hors réseau »');
+        expect(state().shownAmountXof, 700);
+        await controller().confirm();
+        expect(cash.recorded.single.$2, 700);
+        expect(state().phase, CashPhase.queued);
+        expect(state().phase, isNot(CashPhase.paid), reason: 'jamais « Course payée » avant le cœur');
+      });
+
+      test('une seule action, une seule clé : un second toucher n’envoie rien', () async {
+        await openWith(
+          completedRide(),
+          fakeRides: down(),
+          fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        );
+
+        await controller().confirm();
+        await controller().confirm();
+
+        expect(cash.recorded, hasLength(1));
+        expect(cash.pending, 'k1');
+      });
+
+      test('retour de Keycloak : le résultat tardif de la même clé règle l’encaissement', () async {
+        await openWith(
+          completedRide(),
+          fakeRides: down(),
+          fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        );
+        await controller().confirm();
+
+        cash.emit('k1', CashDone(demoPayment()));
+        await settle();
+
+        expect(state().phase, CashPhase.paid);
+        expect(cash.recorded, hasLength(1));
+      });
+
+      test('course jamais lue (montant dû non servi) : aucun montant inventé, aucun geste', () async {
+        final DriverRide unread = completedRide(amount: null);
+        await openWith(unread, fakeRides: down(unread));
+
+        expect(state().phase, CashPhase.notCollectable);
+        await controller().confirm();
+        expect(cash.recorded, isEmpty);
+      });
+
+      test('encaissement déjà en file : son suivi passe avant, le geste n’est pas rendu', () async {
+        await openWith(completedRide(), fakeRides: down(), fakeCash: FakeCashGateway()..pending = 'k0');
+
+        expect(state().phase, CashPhase.queued);
+        await controller().confirm();
+        expect(cash.recorded, isEmpty);
+      });
+
+      test('déclaration Wave déjà en file : aucun geste d’encaissement', () async {
+        await openWith(completedRide(), fakeRides: down(), waveQr: FakeWaveQrGateway()..pending = 'w1');
+
+        expect(state().phase, CashPhase.waveQueued);
+        await controller().confirm();
+        expect(cash.recorded, isEmpty);
+      });
+
+      test('course payée sur ce téléphone (paymentRecorded) : état payé, aucun geste', () async {
+        final DriverRide captured = completedRide();
+        await openWith(captured);
+        await openRideScreen();
+        await controller().confirm();
+        expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+
+        rides.loadError = const TokenRefreshUnavailable();
+        await controller().open(captured);
+
+        expect(state().phase, CashPhase.paid);
+        await controller().confirm();
+        expect(cash.recorded, hasLength(1));
+      });
+
+      test('vrai refus (401 définitif, téléphone révoqué, compte désactivé) : aucun geste, comme avant', () async {
+        for (final ApiProblem refusal in <ApiProblem>[
+          problem(401, 'UNAUTHENTICATED'),
+          problem(403, 'TABLET_REVOKED'),
+          problem(403, 'ACCOUNT_DISABLED'),
+        ]) {
+          await openWith(completedRide(), fakeRides: FakeRideGateway(ride: completedRide())..loadError = refusal);
+
+          expect(state().phase, CashPhase.notCollectable, reason: '${refusal.code}');
+          await controller().confirm();
+          expect(cash.recorded, isEmpty, reason: '${refusal.code}');
+        }
+      });
     });
 
     test('ouverture sans réseau, course locale déjà payée (paymentRecorded) : état payé, aucun geste', () async {

@@ -8,6 +8,10 @@
  * ne tient pas le registre des alertes : l'alerte {@code SAFETY} est créée dans le module Suivi, qui la publie sur
  * {@code /topic/alerts}, la sert à {@code listAlerts} et {@code getAlert} et reçoit son accusé de réception.
  *
+ * <p>Alerte de sécurité gardée (ADR 0093) : la création d'une alerte par le chauffeur, et le rejeu idempotent d'un
+ * succès, ferment l'alerte {@code HELD_SAFETY_ALERT} en cours de son téléphone ({@link
+ * sn.fidju.tracking.AlertRegistry#closeHeldSafetyAlert}).
+ *
  * <p>Réalisé aussi : notation d'une course par son passager et par son chauffeur ({@code POST /api/v1/safety/ratings},
  * {@code rateRide}, L1-SAF-02, partie 1, issue #421 ; table {@code ratings}, migration V42). Le passager note le chauffeur
  * attribué, le chauffeur attribué note le passager, une fois par auteur et par course, une fois la course {@code TERMINEE}

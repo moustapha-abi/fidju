@@ -14,7 +14,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
-import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
 import sn.fidju.shared.PhoneNumber;
@@ -123,7 +122,7 @@ class RideUnpaidQueries implements RideQueries {
         // (décision du product owner titulaire du 12 novembre 2026).
         RideReader reader = RideReader.FLEET_RIDES_AUDIENCE;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
-        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
+        RideDrivers.Lookups driverCache = drivers.lookups();
         List<UnpaidRide> found = new ArrayList<>();
         for (RideRepository.UnpaidRideRow row : rides.findUnpaidPage(criteria, after, limit)) {
             StoredRide ride = row.ride();

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -22,6 +23,7 @@ final DateTime demoNow = DateTime.utc(2026, 12, 5, 10, 25);
 /// arrivée estimée dans 4 minutes (240 s), arrivée « Marché Saint-Maur », montant dû
 /// 500 FCFA en Wave (valeurs servies par le cœur, jamais calculées par l'app).
 DriverRide demoRide({
+  String id = demoRideId,
   RideStatus status = RideStatus.accepted,
   String? name = 'Awa',
   String? label = 'Boucotte, près de la pharmacie',
@@ -30,17 +32,49 @@ DriverRide demoRide({
   int? amountDueXof = 500,
   OfferPaymentMethod? paymentMethod = OfferPaymentMethod.wave,
   int revision = 3,
+  RideOrigin? origin = RideOrigin.app,
+  RideCancelAuthor? cancelledBy,
+  DateTime? completedAt,
+  RidePoint? point,
 }) => DriverRide(
-  id: demoRideId,
+  id: id,
   status: status,
   passengerName: name,
   pickupLabel: label,
+  pickupPoint: point,
   pickupEtaSeconds: etaSeconds,
   dropoffLabel: dropoffLabel,
   amountDueXof: amountDueXof,
   paymentMethod: paymentMethod,
   revision: revision,
+  origin: origin,
+  cancelledBy: cancelledBy,
+  completedAt: completedAt,
 );
+
+/// Course `ANNULEE` telle que le cœur la sert au chauffeur (`Ride` du contrat) : [role] est
+/// `cancellation.cancelledBy.role` (`null` : pas de `cancellation`), [reason] le motif saisi à
+/// l'annulation, que l'app ne doit jamais lire. Lue par `DriverRide.tryParse`, comme en production.
+DriverRide cancelledRide({
+  String id = demoRideId,
+  String? role = 'PASSENGER',
+  String? reason = 'MOTIF-SECRET-A-NE-JAMAIS-LIRE',
+  int revision = 9,
+}) => DriverRide.tryParse(<String, Object?>{
+  'id': id,
+  'status': 'ANNULEE',
+  'revision': revision,
+  'origin': 'APP',
+  'passenger': <String, Object?>{'displayName': 'Awa'},
+  'pickup': <String, Object?>{'label': 'Boucotte, près de la pharmacie'},
+  if (role != null)
+    'cancellation': <String, Object?>{
+      'cancelledBy': <String, Object?>{'role': role},
+      'reason': ?reason,
+      'fromStatus': 'ACCEPTEE',
+      'cancelledAt': '2026-12-05T10:30:00Z',
+    },
+})!;
 
 /// Échéance fixe du délai d'attente Wave des tests : 10:35, soit 10 minutes après
 /// [demoNow]. Valeur de test seulement, fixée par le cœur dans l'app réelle.
@@ -54,6 +88,7 @@ DriverRide waveCompleted({
   DateTime? deadline,
   int? amountDueXof = 500,
   int revision = 5,
+  RideOrigin? origin = RideOrigin.app,
 }) => DriverRide(
   id: demoRideId,
   status: RideStatus.completed,
@@ -65,16 +100,18 @@ DriverRide waveCompleted({
   paymentStatus: paymentStatus,
   mobilePaymentDeadlineAt: deadline,
   revision: revision,
+  origin: origin,
 );
 
 /// Course `PAYEE` après un paiement Wave réussi (révision 6).
-DriverRide wavePaid({int revision = 6}) => DriverRide(
+DriverRide wavePaid({int revision = 6, RideOrigin? origin = RideOrigin.app}) => DriverRide(
   id: demoRideId,
   status: RideStatus.paid,
   amountDueXof: 500,
   paymentMethod: OfferPaymentMethod.wave,
   paymentStatus: RidePaymentStatus.succeeded,
   revision: revision,
+  origin: origin,
 );
 
 /// Faux accès au cœur : le test décide de chaque réponse.
@@ -179,16 +216,24 @@ class FakeRideGateway implements RideGateway {
 }
 
 /// Conteneur de test : faux accès au cœur, horloge fixe.
+///
+/// [waveQrOffered] dit si le réglage du cœur « paiement Wave par QR fixe » est actif (ADR 0089,
+/// `Shift.waveQrPaymentEnabled`) : les tests de ce socle qui parcourent le paiement par le QR
+/// le gardent actif, les tests du réglage inactif passent `false`.
 ProviderContainer rideContainer(
   FakeRideGateway gateway, {
   DateTime Function()? clock,
   Duration? waveInterval,
+  bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      waveQrOfferedProvider.overrideWithValue(waveQrOffered),
       rideGatewayProvider.overrideWithValue(gateway),
       rideClockProvider.overrideWithValue(clock ?? () => demoNow),
       if (waveInterval != null) waveRefreshIntervalProvider.overrideWithValue(waveInterval),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -202,6 +247,14 @@ void usePhonePortrait(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// Barres système réalistes d'un téléphone : état en haut (30 dp), navigation en bas
+/// (48 dp). À poser avant [pumpRide], qui remet la vue à zéro après le test.
+void useSystemBars(WidgetTester tester) {
+  const FakeViewPadding bars = FakeViewPadding(top: 30, bottom: 48);
+  tester.view.padding = bars;
+  tester.view.viewPadding = bars;
+}
+
 /// Écran de course seul, sans bandeau de débogage, avec le thème « grandes
 /// tailles » de l'app chauffeur. Rend un état stable : la lecture est terminée.
 Future<ProviderContainer> pumpRide(
@@ -213,9 +266,17 @@ Future<ProviderContainer> pumpRide(
   DateTime Function()? clock,
   Duration? waveInterval,
   VoidCallback? onAvailable,
+  bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = rideContainer(gateway, clock: clock, waveInterval: waveInterval);
+  final ProviderContainer container = rideContainer(
+    gateway,
+    clock: clock,
+    waveInterval: waveInterval,
+    waveQrOffered: waveQrOffered,
+    overrides: overrides,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

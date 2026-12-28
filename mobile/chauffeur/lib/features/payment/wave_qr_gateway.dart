@@ -16,6 +16,12 @@ enum WaveQrFailure {
   /// `422 PAYMENT_AMOUNT_MISMATCH` : le montant dû a changé depuis la lecture de la course.
   amountMismatch,
 
+  /// `422 PAYMENT_PROVIDER_NOT_AVAILABLE` : le réglage du cœur « paiement Wave par QR fixe
+  /// actif » est inactif (ADR 0089). Rien n'est enregistré, la course reste `TERMINEE` et non
+  /// payée, l'encaissement en espèces reste possible. Le refus fait foi : le bouton n'est plus
+  /// offert pour la suite du service.
+  providerNotAvailable,
+
   /// `404` : course inconnue, d'un autre chauffeur ou d'un autre véhicule.
   notFound,
 
@@ -137,6 +143,8 @@ WaveQrFailure waveQrFailureFromProblem(ApiProblem problem) {
       return WaveQrFailure.notAllowedInStatus;
     case 'PAYMENT_AMOUNT_MISMATCH':
       return WaveQrFailure.amountMismatch;
+    case 'PAYMENT_PROVIDER_NOT_AVAILABLE':
+      return WaveQrFailure.providerNotAvailable;
     case 'RESOURCE_NOT_FOUND':
       return WaveQrFailure.notFound;
     case 'FORBIDDEN':

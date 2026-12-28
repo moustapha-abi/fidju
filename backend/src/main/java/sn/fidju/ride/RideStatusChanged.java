@@ -52,5 +52,14 @@ public record RideStatusChanged(
             Objects.requireNonNull(userId, "userId");
             Objects.requireNonNull(role, "role");
         }
+
+        /**
+         * Vrai si l'auteur agit avec le rôle {@code OPERATOR}, pour les modules qui ne dépendent pas du module Comptes.
+         * Nom volontairement sans préfixe {@code is}/{@code get} : jamais écrit dans l'événement sérialisé du registre
+         * de publications.
+         */
+        public boolean byOperator() {
+            return role == Role.OPERATOR;
+        }
     }
 }

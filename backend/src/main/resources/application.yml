@@ -123,6 +123,15 @@ fidju:
   #   heartbeat:
   #     outgoing: 10s
   #     incoming: 10s
+  # Réglage « paiement Wave par QR fixe actif » (ADR 0089, issue #634 ; sn.fidju.shared.WaveQrPaymentSetting), INACTIF par
+  # défaut : variable d'environnement FIDJU_PAYMENT_WAVE_QR_ENABLED, lue au démarrage seulement. Absente ou vide : inactif.
+  # Autre valeur que true ou false : le démarrage échoue. Inactif, declareWaveQrPayment est refusé (422
+  # PAYMENT_PROVIDER_NOT_AVAILABLE) et Shift.waveQrPaymentEnabled vaut false. Aucune route ne le change. À ne passer à
+  # true qu'après décision du product owner titulaire (questions 95 et 96 de docs/api/README.md). Détail :
+  # backend/README.md, « Réglage du paiement Wave par QR fixe ».
+  payment:
+    wave-qr:
+      enabled: ${FIDJU_PAYMENT_WAVE_QR_ENABLED:false}
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
@@ -179,11 +188,30 @@ fidju:
       realm: ${FIDJU_KC_ADMIN_REALM:fidju}
       client-id: ${FIDJU_KC_BACKEND_CLIENT_ID:fidju-backend}
       client-secret: ${FIDJU_KC_BACKEND_CLIENT_SECRET:}
+    # Ticket du passager et échange avec Keycloak (L1-ACC-01, #671 ; ADR 0077 et 0086). Détail : backend/README.md,
+    # « Connexion du passager : ticket et échange avec Keycloak ». Sans private-key, rien n'est actif : aucun émetteur de
+    # jetons, le cœur démarre. Avec une clé, issuer, audience et server-url sont obligatoires (aucune valeur par défaut :
+    # ils doivent être ceux de l'extension Keycloak) et tout réglage invalide empêche le démarrage. La clé (EC P-256,
+    # PKCS#8, Base64) ne vient que de l'environnement ou d'un secret monté, n'a aucune valeur par défaut et n'est jamais
+    # journalisée. server-url : adresse interne de Keycloak, sans le chemin du royaume (recette : http://keycloak:8080/auth).
+    passenger-ticket:
+      private-key: ${FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY:}
+      issuer: ${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:}
+      audience: ${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:}
+      server-url: ${FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL:}
+      realm: ${FIDJU_ACCOUNT_PASSENGER_TICKET_REALM:fidju}
   # Conservation du journal des créneaux planifiés (sn.fidju.driver.PlannedShiftJournalPurge) : 12 mois après l'action,
   # fixé par l'ADR 0038 (point 3), valeur par défaut dans PlannedShiftJournalProperties. Purge une fois par heure.
   # Conservation de la trace d'accès aux encaissements d'une remise de caisse (listCashHandoverPayments ;
   # sn.fidju.driver.CashHandoverAccessTracePurge) : 3 mois après la consultation, fixé par l'ADR 0046 (point 6), valeur
   # par défaut dans CashHandoverAccessTraceProperties. Purge une fois par heure.
+  # Conservation du nom d'utilisateur Keycloak retenu pour le numéro d'une première connexion échouée
+  # (passenger_keycloak_usernames ; sn.fidju.account.PassengerUsernamePurge) : 30 jours après la réservation, décision du
+  # product owner titulaire du 16 décembre 2026 (PR #673, choix A), valeur par défaut dans
+  # PassengerUsernameRetentionProperties. Purge une fois par heure. Ne se change pas sans nouvelle décision.
+  # account:
+  #   passenger-usernames:
+  #     retention: 30d
   # driver:
   #   planned-shift-journal:
   #     retention: P12M
@@ -264,6 +292,14 @@ fidju:
     request-otp:
       per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:}
       per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:}
+    # verifyOtp (route publique) : limite par adresse IP seulement, refus compris, avec son propre compteur (aucun lien
+    # avec celui de requestOtp). AUCUNE VALEUR DÉCIDÉE : question ouverte au product owner (issue #671 ; l'ADR 0078 ne fixe
+    # que requestOtp). Aucune valeur dans ce dépôt, profil dev compris. Sans les deux
+    # valeurs, ou sans clé de signature du ticket (fidju.account.passenger-ticket.private-key), la route reste FERMÉE :
+    # 401 UNAUTHENTICATED, code SMS non consommé, rien compté. À saisir dans la configuration de l'environnement.
+    verify-otp:
+      per-ip-limit: ${FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW:}
   tracking:
     # La taille maximale d'un lot et le délai de la tablette silencieuse ne sont plus configurés ici : ils viennent des
     # paramètres de suivi saisis par un administrateur (updateTrackingSettings, table tracking_settings), sans valeur de repli.

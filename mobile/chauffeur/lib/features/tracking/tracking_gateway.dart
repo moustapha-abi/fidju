@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import 'tracking_models.dart';
 
 /// Accès du suivi au cœur : `getTabletReportingConfig` et `submitPositions`
@@ -42,16 +43,20 @@ abstract interface class TrackingTransport {
 /// jamais sous le jeton d'un autre chauffeur que celui qui les a mesurés
 /// (`CurrentUserSource.runAs`).
 class ApiTrackingTransport implements TrackingTransport {
-  const ApiTrackingTransport({required this.client, required this.users});
+  const ApiTrackingTransport({required this.client, required this.users, required this.reads});
 
   final ApiClient client;
   final CurrentUserSource users;
+
+  /// Lecture de la configuration sous la gestion de session ; l'envoi des points passe,
+  /// lui, par [CurrentUserSource.runAs].
+  final SessionReads reads;
 
   @override
   Future<String?> currentUserId() => users.currentUserId();
 
   @override
-  Future<ApiResponse> getConfig() => client.get(ApiOperation.getTabletReportingConfig.path);
+  Future<ApiResponse> getConfig() => reads.get(client, ApiOperation.getTabletReportingConfig.path);
 
   @override
   Future<ApiResponse> postPositions({
@@ -64,9 +69,9 @@ class ApiTrackingTransport implements TrackingTransport {
   );
 }
 
-/// [TrackingTransport] qui lit le socle à chaque appel plutôt qu'à la création : tant
-/// que l'app ne fournit pas le client d'API et la session (mission 6), l'échec se
-/// produit dans l'appel, où le suivi le traite (points gardés), et non au démarrage.
+/// [TrackingTransport] qui lit le socle à chaque appel plutôt qu'à la création : un
+/// échec (client d'API, session) se produit dans l'appel, où le suivi le traite
+/// (points gardés), et non au démarrage.
 class ProviderTrackingTransport implements TrackingTransport {
   const ProviderTrackingTransport(this._ref);
 
@@ -75,6 +80,7 @@ class ProviderTrackingTransport implements TrackingTransport {
   ApiTrackingTransport get _real => ApiTrackingTransport(
     client: _ref.read(outboxApiClientProvider),
     users: _ref.read(currentUserSourceProvider),
+    reads: _ref.read(sessionReadsProvider),
   );
 
   @override

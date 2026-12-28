@@ -44,7 +44,10 @@ class RealtimeLogLevelsTests {
             "org.springframework.web.socket.messaging",
             // Journal de repli (SimpLogging.forLogName) de StompDecoder et des canaux du courtier quand leur journal
             // n'est pas actif ; en TRACE, StompDecoder y écrit tous les en-têtes natifs (seul passcode est masqué).
-            "org.springframework.web.SimpLogging");
+            "org.springframework.web.SimpLogging",
+            // Hors temps réel, même contrôle (L1-ACC-01) : à DEBUG, RestClient écrit le corps des requêtes sortantes
+            // (création d'un compte dans Keycloak : un numéro de téléphone).
+            "org.springframework.web.client");
 
     private static final Set<LogLevel> TOO_VERBOSE = Set.of(LogLevel.TRACE, LogLevel.DEBUG);
 

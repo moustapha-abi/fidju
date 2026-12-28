@@ -48,6 +48,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import sn.fidju.account.OtpService;
+import sn.fidju.account.PassengerLoginAvailability;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
@@ -72,7 +73,11 @@ import sn.fidju.fleet.TabletDirectory;
  *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
  *   <li>{@code POST /api/v1/auth/otp/requests} ({@code requestOtp}, route publique) : ouverte sans jeton, à ce seul
  *       chemin exact, sous la limite par adresse IP de {@link OtpRequestAccessFilter} ; fermée ({@code 401}) tant que
- *       cette limite et la limite globale de SMS ne sont pas configurées ; {@code verifyOtp} n'est pas ouverte ;
+ *       cette limite et la limite globale de SMS ne sont pas configurées ;
+ *   <li>{@code POST /api/v1/auth/otp/verifications} ({@code verifyOtp}, route publique) : ouverte sans jeton, à ce seul
+ *       chemin exact, sous sa propre limite par adresse IP ({@link PassengerLoginAccessFilter}, indépendante de celle de
+ *       {@code requestOtp}) ; fermée ({@code 401}, code non consommé) tant que cette limite n'est pas configurée ou
+ *       qu'aucune clé de signature du ticket n'est réglée (aucun émetteur de jetons du passager) ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -144,6 +149,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       de la même façon ; {@code FLEET_MANAGER} ou {@code ADMIN} seulement sous
  *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
+ *   <li>{@code /api/v1/shifts/{shiftId}/close} ({@code closeShiftByManager}, tag {@code driver}, ADR 0021) : en plus,
+ *       quelle que soit la méthode, le rôle {@code FLEET_MANAGER} seul, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
  *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
@@ -160,9 +167,9 @@ import sn.fidju.fleet.TabletDirectory;
  * tablette identifiée par le client émetteur et sa révocation, et pose la tablette appelante sur la requête.
  *
  * <p><strong>Refus par défaut de {@code TABLET}</strong> (ADR 0040, point 5 ; C11) : la règle générale de
- * {@code /api/**} ne l'admet pas. Seules {@code submitPositions} et {@code getTabletReportingConfig} peuvent l'admettre,
- * par une règle explicite ; aujourd'hui seule {@code getTabletReportingConfig} l'admet ({@code submitPositions} n'est
- * réalisée que pour {@code DRIVER}). Une route ajoutée plus tard le refuse donc
+ * {@code /api/**} ne l'admet pas. Seules {@code submitPositions}, {@code getTabletReportingConfig} et
+ * {@code reportHeldDriverActions} (ADR 0092) peuvent l'admettre, par une règle explicite ; aujourd'hui les deux dernières
+ * l'admettent ({@code submitPositions} n'est réalisée que pour {@code DRIVER}). Une route ajoutée plus tard le refuse donc
  * d'elle-même ; l'ajouter à une autre route demande une nouvelle décision.
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
@@ -177,7 +184,8 @@ import sn.fidju.fleet.TabletDirectory;
 @EnableConfigurationProperties({
     FidjuSecurityProperties.class,
     AnonymousAccessProperties.class,
-    OtpRequestAccessProperties.class
+    OtpRequestAccessProperties.class,
+    PassengerLoginAccessProperties.class
 })
 class SecurityConfiguration {
 
@@ -253,10 +261,13 @@ class SecurityConfiguration {
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
 
+    /** Signalement des actions gardées ({@code reportHeldDriverActions}, ADR 0092) : {@code TABLET} seul. */
+    static final String HELD_DRIVER_ACTIONS_PATH = "/api/v1/tracking/held-driver-actions";
+
     /** Configuration de la tablette ({@code getTabletReportingConfig}, tag {@code tracking}, L1-TRK-01). */
     static final String[] TABLET_REPORTING_CONFIG_PATHS = {"/api/v1/tracking/reporting-config"};
 
-    /** {@code x-roles} de {@code getTabletReportingConfig} : avec {@code submitPositions}, seule route qui admette {@code TABLET}. */
+    /** {@code x-roles} de {@code getTabletReportingConfig} : une des trois opérations de {@code TABLET}. */
     static final String[] TABLET_REPORTING_CONFIG_ROLES = {Role.DRIVER.name(), Role.TABLET.name()};
 
     /**
@@ -464,6 +475,13 @@ class SecurityConfiguration {
     };
 
     /**
+     * Fermeture d'un service par le gestionnaire ({@code closeShiftByManager}, ADR 0021, contrat 3.27.0) :
+     * {@code x-roles: [FLEET_MANAGER]}, {@code ADMIN} non admis. Les autres routes sous {@code /api/v1/shifts/{shiftId}}
+     * ({@code getShiftSummary}) gardent leurs rôles.
+     */
+    static final String[] SHIFT_CLOSE_PATHS = {"/api/v1/shifts/*/close", "/api/v1/shifts/*/close/**"};
+
+    /**
      * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover},
      * {@code listCashHandoverPayments} et {@code validateCashHandover}, seules routes sous ce chemin.
      */
@@ -507,7 +525,8 @@ class SecurityConfiguration {
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
             AnonymousAccess anonymousAccess,
-            OtpRequestAccess otpRequestAccess)
+            OtpRequestAccess otpRequestAccess,
+            PassengerLoginAccess passengerLoginAccess)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -532,8 +551,14 @@ class SecurityConfiguration {
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
-                        // configurée) ; verifyOtp n'est pas ouverte ici.
-                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).access(anonymousOnly())
+                        // configurée).
+                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(OtpRequestAccessFilter.ADMITTED))
+                        // verifyOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
+                        // contrat seulement, sous sa propre limite par adresse de PassengerLoginAccessFilter (fermée sans
+                        // valeur configurée, et sans clé de signature du ticket).
+                        .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -548,6 +573,8 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Actions gardées : TABLET seul, avant toute lecture du corps ou de la clé.
+                        .requestMatchers(HttpMethod.PUT, HELD_DRIVER_ACTIONS_PATH).hasRole(Role.TABLET.name())
                         // Configuration de la tablette : DRIVER et TABLET seulement (ADR 0040, point 5), les autres
                         // rôles refusés au filtre ; les contrôles d'entrée de la tablette ont eu lieu avant.
                         .requestMatchers(HttpMethod.GET, TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
@@ -641,6 +668,10 @@ class SecurityConfiguration {
                         // ensuite chaque route. Validation (validateCashHandover, x-roles [FLEET_MANAGER]) : DRIVER et
                         // ADMIN aussi refusés au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(CASH_HANDOVER_VALIDATE_PATHS).hasRole(Role.FLEET_MANAGER.name())
+                        // Fermeture d'un service oublié (closeShiftByManager, x-roles [FLEET_MANAGER]) : tout autre rôle,
+                        // ADMIN et TABLET compris, refusé au filtre, avant toute lecture de l'en-tête Idempotency-Key ou
+                        // du corps et quelle que soit la méthode (même principe que C57).
+                        .requestMatchers(SHIFT_CLOSE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
@@ -673,6 +704,10 @@ class SecurityConfiguration {
                 // requestOtp : limite par adresse IP, route fermée tant que ses limites ne sont pas configurées.
                 .addFilterAfter(
                         new OtpRequestAccessFilter(otpRequestAccess, problemResponses), AnonymousAccessFilter.class)
+                // verifyOtp : limite par adresse IP propre, route fermée sans valeur ni émetteur de jetons.
+                .addFilterAfter(
+                        new PassengerLoginAccessFilter(passengerLoginAccess, problemResponses),
+                        OtpRequestAccessFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -709,6 +744,16 @@ class SecurityConfiguration {
     }
 
     /**
+     * Limite par adresse IP de {@code verifyOtp}, distincte de celle de {@code requestOtp}. Route fermée si cette limite
+     * n'est pas configurée ou si aucune clé de signature du ticket n'est réglée.
+     */
+    @Bean
+    PassengerLoginAccess passengerLoginAccess(
+            PassengerLoginAccessProperties properties, Clock clock, PassengerLoginAvailability availability) {
+        return new PassengerLoginAccess(properties, clock, availability::isTokenIssuerConfigured);
+    }
+
+    /**
      * Règle d'une opération ouverte sans compte : un appel sans authentification n'est admis que si
      * {@link AnonymousAccessFilter} l'a admis (limite de débit comprise) ; un appel authentifié doit porter l'un des
      * {@code roles} ({@code 403} sinon). Un appel sans authentification refusé reçoit {@code 401}.
@@ -727,14 +772,19 @@ class SecurityConfiguration {
     }
 
     /**
-     * Règle de {@code requestOtp} ({@code x-roles} vide) : sans authentification, l'appel passe (la limite et la
-     * fermeture sont celles de {@link OtpRequestAccessFilter}) ; un appel authentifié, quel que soit son rôle, est refusé
-     * ({@code 403}), en complément du refus du filtre.
+     * Règle de {@code requestOtp} et de {@code verifyOtp} ({@code x-roles} vide) : un appel sans authentification n'est
+     * admis que si le filtre de la route l'a admis, c'est-à-dire a posé son attribut {@code admittedAttribute} (route
+     * ouverte, limite par adresse respectée) ; sinon {@code 401}. Le filtre compare le chemin brut, cette règle s'applique
+     * au chemin décodé : sans cet attribut, un chemin écrit autrement ({@code /verificat%69ons}) passerait la règle sans
+     * jamais traverser la limite ni la fermeture. L'attribut est propre à chaque route : celui de l'une n'ouvre pas
+     * l'autre. Un appel authentifié, quel que soit son rôle, est refusé ({@code 403}), en complément du refus du filtre.
      */
-    static AuthorizationManager<RequestAuthorizationContext> anonymousOnly() {
+    static AuthorizationManager<RequestAuthorizationContext> anonymousAdmittedBy(String admittedAttribute) {
         return (authentication, context) -> {
             Authentication current = authentication.get();
-            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
+            boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
+            return new AuthorizationDecision(withoutAccount
+                    && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
         };
     }
 

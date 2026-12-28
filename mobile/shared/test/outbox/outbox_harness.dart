@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
+import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:http/http.dart' as http;
@@ -59,6 +60,13 @@ class FakeUsers implements CurrentUserSource, AccessTokenSource {
     return send();
   }
 
+  @override
+  Object? currentSessionMark() => 0;
+
+  /// Sans session réelle, le refus vise toujours la session courante.
+  @override
+  bool refusalStillApplies(String userId, Object? mark) => true;
+
   /// Jeton propre à l'utilisateur courant : permet de vérifier sous quel
   /// compte une requête part.
   @override
@@ -111,8 +119,10 @@ http.Response problem(int status, String code, {Map<String, String>? headers}) =
 /// Tout ce qu'il faut pour tester la file, avec une base en mémoire, une
 /// horloge réglable et un faux serveur.
 class OutboxHarness {
-  OutboxHarness({String? user = 'chauffeur-a'}) : users = FakeUsers(user) {
-    database = OutboxDatabase(NativeDatabase.memory());
+  OutboxHarness({String? user = 'chauffeur-a', OutboxConfig config = testConfig, QueryInterceptor? interceptor})
+    : users = FakeUsers(user) {
+    final QueryExecutor memory = NativeDatabase.memory();
+    database = OutboxDatabase(interceptor == null ? memory : memory.interceptWith(interceptor));
     store = OutboxStore(database);
     client = ApiClient(
       config: ApiConfig(baseUrl: Uri.parse('https://api.exemple.test')),
@@ -128,7 +138,7 @@ class OutboxHarness {
       store: store,
       client: client,
       users: users,
-      config: testConfig,
+      config: config,
       now: () => now,
     );
     repository = OutboxRepository(store: store, processor: processor, users: users, now: () => now);

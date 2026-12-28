@@ -6,6 +6,9 @@ import 'package:fidju_shared/fidju_shared.dart';
 
 import '../order/support.dart' show FakeSession, rideId;
 
+/// Valeur « non fournie » de `serverPosition(data:)`.
+const Object absentData = Object();
+
 /// Faux canal du direct : garde ce que le client écrit, rend ce que le « serveur » envoie.
 class LiveTransport implements StompTransport {
   LiveTransport(this.onSend);
@@ -92,6 +95,10 @@ class FakeSessionAuth implements StompAuth {
   @override
   Future<void> accountDisabled(StompCredentials used) =>
       session.endBecause(SessionEndReason.accountDisabled, epoch: used.epoch);
+
+  @override
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason) =>
+      session.endBecause(reason, epoch: used.epoch);
 }
 
 /// Direct de test : un vrai [StompClient] sur de faux canaux, avec les minuteurs
@@ -173,6 +180,69 @@ class LiveHarness {
             'revision': revision,
             'ride': ride,
           },
+        }),
+      ),
+    );
+  }
+
+  /// Destinations des `SUBSCRIBE` écrits sur le dernier canal, dans l'ordre.
+  List<String> get subscribedDestinations => <String>[
+    for (final StompFrame f in last.frames)
+      if (f.command == 'SUBSCRIBE') f.headers['destination']!,
+  ];
+
+  /// Identifiant STOMP de l'abonnement à la position sur le dernier canal ; `null` sans abonnement.
+  String? get positionSubscriptionId {
+    for (final StompFrame f in last.frames) {
+      if (f.command == 'SUBSCRIBE' && f.headers['destination']!.endsWith('/driver-position')) {
+        return f.headers['id'];
+      }
+    }
+    return null;
+  }
+
+  /// Identifiants désabonnés sur le dernier canal.
+  List<String> get unsubscribedIds => <String>[
+    for (final StompFrame f in last.frames)
+      if (f.command == 'UNSUBSCRIBE') f.headers['id']!,
+  ];
+
+  /// Message de position du chauffeur sur l'abonnement à la position du dernier canal.
+  /// [data] remplace tout le contenu (message mal formé) ; sinon le contenu est celui du contrat.
+  void serverPosition({
+    required String messageId,
+    String type = 'DRIVER_POSITION',
+    String positionRideId = rideId,
+    Object? point = absentData,
+    Object? recordedAt = '2026-12-18T10:41:13Z',
+    Object? pickupEtaSeconds = 120,
+    Object? data = absentData,
+  }) {
+    final String? id = positionSubscriptionId;
+    if (id == null) throw StateError('aucun abonnement à la position');
+    last.serverSends(
+      StompFrame(
+        'MESSAGE',
+        headers: <String, String>{
+          'subscription': id,
+          'destination': '/topic/rides/$rideId/driver-position',
+          'message-id': 'm-$messageId',
+        },
+        body: jsonEncode(<String, Object?>{
+          'type': type,
+          'messageId': messageId,
+          'sentAt': '2026-12-18T10:41:15Z',
+          'data': identical(data, absentData)
+              ? <String, Object?>{
+                  'rideId': positionRideId,
+                  'point': identical(point, absentData)
+                      ? <String, Object?>{'lat': 12.5620, 'lng': -16.2712}
+                      : point,
+                  'headingDegrees': null,
+                  'recordedAt': recordedAt,
+                  'pickupEtaSeconds': pickupEtaSeconds,
+                }
+              : data,
         }),
       ),
     );

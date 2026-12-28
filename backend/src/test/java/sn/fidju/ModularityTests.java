@@ -85,6 +85,24 @@ class ModularityTests {
                 .contains("tracking", "account");
     }
 
+    /**
+     * L1-RID-04, note du chauffeur au passager (issue #714) : {@code ride} lit la note par l'API publique de
+     * {@code driver} ({@code DriverRatings}) ; {@code driver} ne dépend ni de {@code ride} ni de {@code safety}, donc la
+     * chaîne ride, driver, safety (SPI {@code DriverRatingProvider}) ne boucle pas.
+     */
+    @Test
+    void rideReadsTheDriverRatingThroughTheDriverApiWithoutAnyCycle() {
+        ApplicationModule ride = MODULES.getModuleByName("ride").orElseThrow();
+        ApplicationModule driver = MODULES.getModuleByName("driver").orElseThrow();
+
+        assertThat(ride.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("driver");
+        assertThat(driver.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("ride", "safety");
+    }
+
     /** L1-NOT-01, partie 2 : {@code notification} écoute l'événement de {@code ride} ; l'inverse n'existe pas. */
     @Test
     void notificationListensToRideButRideDoesNotDependOnNotification() {

@@ -146,6 +146,9 @@ class TrackerHarness {
   final FakeTrackingGateway gateway;
   final PositionStore store;
   final FakeLocationReader location = FakeLocationReader();
+
+  /// Services pour lesquels le suivi a signalé des points rejetés hors de leur période.
+  final List<String> shiftPeriodRefusals = <String>[];
   TrackingInputs input;
   DateTime now = DateTime.utc(2026, 12, 6, 8);
   int _keys = 0;
@@ -167,6 +170,7 @@ class TrackerHarness {
     baseBackoff: baseBackoff,
     maxBackoff: maxBackoff,
     maxAge: maxAge,
+    onShiftPeriodRefused: shiftPeriodRefusals.add,
     newKey: () => 'key-${++_keys}',
   );
 

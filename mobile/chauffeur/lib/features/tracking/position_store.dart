@@ -42,6 +42,10 @@ abstract interface class PositionStore {
   /// détachement des points restants d'un lot entamé que [removeOlderThan].
   Future<int> removeNotOwnedBy(String userId);
 
+  /// Supprime tous les points, tous chauffeurs (positions éteintes à la compilation).
+  /// Rend le nombre de points supprimés.
+  Future<int> removeAll();
+
   /// Nombre de points en attente, tous chauffeurs.
   Future<int> count();
 }
@@ -110,6 +114,9 @@ class InMemoryPositionStore implements PositionStore {
   @override
   Future<int> removeNotOwnedBy(String userId) async => _purge((StoredPosition row) => row.userId != userId);
 
+  @override
+  Future<int> removeAll() async => _purge((StoredPosition row) => true);
+
   /// Supprime les lignes visées et détache les survivantes des lots entamés.
   int _purge(bool Function(StoredPosition row) doomed) {
     final Set<String> touched = <String>{
@@ -140,7 +147,7 @@ class InMemoryPositionStore implements PositionStore {
 }
 
 /// Base locale des positions. L'exécuteur SQLite est fourni par l'app (comme celui de
-/// la file des actions, mission 6) ; les tests utilisent une base en mémoire ou un
+/// la file des actions, ouverte par `LocalDatabaseGate`) ; les tests utilisent une base en mémoire ou un
 /// fichier temporaire. Écrite sans génération de code : une table, du SQL direct.
 class PositionDatabase extends GeneratedDatabase {
   PositionDatabase(super.executor);
@@ -262,6 +269,9 @@ class DriftPositionStore implements PositionStore {
   Future<int> removeNotOwnedBy(String userId) =>
       _purge('user_id <> ?', <Variable<Object>>[Variable.withString(userId)]);
 
+  @override
+  Future<int> removeAll() => _purge('1 = 1', const <Variable<Object>>[]);
+
   /// Détache les points qui survivent d'un lot entamé, puis supprime les points visés par
   /// [condition] ; le tout dans une transaction.
   Future<int> _purge(String condition, List<Variable<Object>> variables) => _db.transaction(() async {
@@ -291,7 +301,7 @@ class DriftPositionStore implements PositionStore {
 }
 
 /// Base locale des positions : l'app la fournit avec la base de la file des actions
-/// (mission 6). Tant qu'elle manque, la lecture lève et le suivi reste à l'arrêt.
+/// (`localDatabasesOverrides`). Tant qu'elle manque, la lecture lève et le suivi reste à l'arrêt.
 final Provider<PositionStore> positionStoreProvider = Provider<PositionStore>(
   (Ref ref) => throw UnimplementedError('positionStoreProvider doit être fourni par l\'app'),
 );

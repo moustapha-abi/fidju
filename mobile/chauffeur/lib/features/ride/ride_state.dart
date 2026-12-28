@@ -53,6 +53,9 @@ class RideState {
     this.offline = false,
     this.waveStage,
     this.paidAfterWait = false,
+    this.readFailed = false,
+    this.rereadPending = false,
+    this.waveStopCause,
   });
 
   /// Course suivie, donnée à l'ouverture de l'écran.
@@ -85,6 +88,29 @@ class RideState {
   /// Wave : « Course payée » est alors affiché avec « Je suis disponible ».
   final bool paidAfterWait;
 
+  /// Vrai quand la dernière lecture a obtenu une mauvaise réponse du cœur (5xx, réponse
+  /// illisible, erreur interne) alors qu'une course est connue : elle reste à l'écran, avec le
+  /// message et « Actualiser », sans le bandeau « Hors réseau » (le téléphone a du réseau). Remis à
+  /// faux par une lecture réussie, un refus définitif ou une absence de réponse (bandeau).
+  final bool readFailed;
+
+  /// Vrai tant qu'aucune lecture n'a réussi depuis l'échec d'une lecture (5xx, illisible, délai
+  /// dépassé, coupure) sur une course connue : l'hôte relit à intervalle régulier, sans attendre
+  /// le message [readFailed] ni le bandeau « Hors réseau ». Remis à faux par une lecture réussie
+  /// ou un refus définitif (401, 403, 404).
+  final bool rereadPending;
+
+  /// Vrai quand la relecture du paiement Wave s'est arrêtée sur un refus définitif du cœur
+  /// (401, 403, 404) : l'écran le dit et offre « Actualiser », l'encaissement reste possible.
+  /// Remis à faux par une lecture réussie ; une autre course, la fin de session ou la sortie de
+  /// l'étape Wave (course payée, annulée) le remettent à zéro avec l'état.
+  bool get waveReadStopped => waveStopCause != null;
+
+  /// Cause de l'arrêt (dernier refus définitif lu, puis, si « Actualiser » échoue ensuite, la
+  /// dernière réponse : réseau ou erreur du cœur) : le message de l'écran est `failureText` de
+  /// cette cause. `null` : relecture non arrêtée.
+  final RideFailure? waveStopCause;
+
   RideState copyWith({
     RidePhase? phase,
     DriverRide? ride,
@@ -97,6 +123,10 @@ class RideState {
     bool? offline,
     RideWaveStage? waveStage,
     bool? paidAfterWait,
+    bool? readFailed,
+    bool? rereadPending,
+    RideFailure? waveStopCause,
+    bool clearWaveStop = false,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -109,5 +139,8 @@ class RideState {
     offline: offline ?? this.offline,
     waveStage: waveStage ?? this.waveStage,
     paidAfterWait: paidAfterWait ?? this.paidAfterWait,
+    readFailed: readFailed ?? this.readFailed,
+    rereadPending: rereadPending ?? this.rereadPending,
+    waveStopCause: clearWaveStop ? null : waveStopCause ?? this.waveStopCause,
   );
 }

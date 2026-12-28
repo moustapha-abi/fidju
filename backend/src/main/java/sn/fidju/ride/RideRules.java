@@ -314,10 +314,11 @@ final class RideRules {
     /**
      * Rôle sous lequel l'appelant peut annuler la course, selon {@code cancelRide} : l'opérateur annule toutes les
      * courses, le chauffeur celles qui lui sont attribuées sur le véhicule de la tablette appelante (règle « Tablette
-     * appelante »), le passager les siennes. L'annulation par le passager
-     * n'est pas encore réalisée (suite de L1-RID-01, après {@code createPassengerRide}) : un passager n'en annule
-     * aucune. Si l'appelant porte plusieurs rôles,
-     * {@code OPERATOR} l'emporte.
+     * appelante »), le passager les siennes. « Les siennes » est la règle de lecture de {@code getRide}
+     * ({@link RideReader#canRead}) : les courses dont {@code rides.passenger_id} est le compte de l'appelant, jamais une
+     * course sans compte passager (saisie par l'opérateur, hélée) ni celle d'un autre passager ; un appelant qui porte
+     * aussi {@code DRIVER} ou un rôle du back-office n'est pas lu comme passager ({@link RideReader#isPassengerOnly}). Si
+     * l'appelant porte plusieurs rôles, {@code OPERATOR} l'emporte, puis {@code DRIVER}.
      *
      * @return le rôle retenu pour l'auteur de l'annulation, ou vide si la course est hors du périmètre de l'appelant
      *     (rendu comme une course inconnue, {@code 404 RESOURCE_NOT_FOUND})
@@ -330,6 +331,9 @@ final class RideRules {
                 && reader.userId().equals(ride.driverId())
                 && reader.isOnCallingVehicle(ride)) {
             return Optional.of(Role.DRIVER);
+        }
+        if (reader.isPassengerOnly() && reader.userId().equals(ride.passengerId())) {
+            return Optional.of(Role.PASSENGER);
         }
         return Optional.empty();
     }
@@ -647,6 +651,18 @@ final class RideRules {
     static boolean driverSeesCustomerPhone(RideStatus status) {
         return switch (status) {
             case ACCEPTEE, SUR_PLACE -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Vrai si le passager voit son chauffeur ({@code Ride.driver} : identifiant, prénom, note moyenne) au statut donné :
+     * {@code ACCEPTEE}, {@code SUR_PLACE} et {@code EN_COURSE}, les trois écrans de suivi (ADR 0033, contrat
+     * {@code DriverSummary.averageRating}). Limité aux trois statuts de suivi par l'issue #714 ; {@code driver} reste nul dans les autres statuts (le contrat rend pourtant {@code contactPhoneNumber} visible jusqu'à {@code TERMINEE} : à traiter avec #56).
+     */
+    static boolean passengerSeesDriver(RideStatus status) {
+        return switch (status) {
+            case ACCEPTEE, SUR_PLACE, EN_COURSE -> true;
             default -> false;
         };
     }

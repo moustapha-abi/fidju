@@ -1,0 +1,508 @@
+@let current = shift();
+@let name = { name: driverName() };
+@let vehicle = current.vehicle;
+
+<!-- Ligne du tricycle : immatriculation, puis numéro de parc s'il existe. -->
+<ng-template #tricycle>
+  @if (vehicle.fleetNumber) {
+    {{
+      'shifts.close.vehicleValue'
+        | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+    }}
+  } @else {
+    {{ vehicle.plateNumber }}
+  }
+</ng-template>
+
+@switch (phase()) {
+  @case ('edit') {
+    <dl class="recap">
+      <div>
+        <dt>{{ 'shifts.close.driver' | translate }}</dt>
+        <dd>{{ driverName() }}</dd>
+      </div>
+      @if (phone().kind !== 'loading') {
+        <div>
+          <dt>{{ 'shifts.close.phone' | translate }}</dt>
+          <dd data-testid="shift-close-phone">
+            @if (phone().kind === 'error') {
+              {{ 'shifts.close.unread' | translate }}
+            } @else {
+              {{ phoneText() || ('shifts.close.phoneMissing' | translate) }}
+            }
+          </dd>
+        </div>
+      }
+      <div>
+        <dt>{{ 'shifts.close.vehicle' | translate }}</dt>
+        <dd><ng-container [ngTemplateOutlet]="tricycle" /></dd>
+      </div>
+      <div>
+        <dt>{{ 'shifts.close.startKm' | translate }}</dt>
+        <dd>{{ 'shifts.table.km' | translate: { km: (current.startOdometerKm | fjInteger) } }}</dd>
+      </div>
+      @if (readingFailed()) {
+        <div>
+          <dt>{{ 'shifts.close.lastReading' | translate }}</dt>
+          <dd>
+            {{ 'shifts.close.unread' | translate }}
+            <small>{{ 'shifts.close.lastReadingUnread' | translate }}</small>
+          </dd>
+        </div>
+      } @else if (lastReadingKm() !== null) {
+        <div>
+          <dt>{{ 'shifts.close.lastReading' | translate }}</dt>
+          <dd>
+            {{ 'shifts.table.km' | translate: { km: (lastReadingKm() | fjInteger) } }}
+            <small>{{ 'shifts.close.lastReadingRead' | translate }}</small>
+          </dd>
+        </div>
+      }
+    </dl>
+
+    @if (odometerRefused()) {
+      <div
+        class="msg msg-error"
+        data-fj-error-alert="focus"
+        tabindex="-1"
+        role="group"
+        aria-labelledby="shift-close-refused"
+        id="shift-close-refused-block"
+      >
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3l9.5 17H2.5z" />
+          <path d="M12 10v4.5" />
+          <path d="M12 17.3h.01" />
+        </svg>
+        <div>
+          <strong id="shift-close-refused">{{ 'shifts.close.refusedKmTitle' | translate }}</strong>
+          <p>{{ 'shifts.close.refusedKmText' | translate }}</p>
+          @if (lastReadingKm() !== null && !readingFailed()) {
+            <p class="readings">
+              {{
+                'shifts.close.refusedKmReadings'
+                  | translate
+                    : {
+                        last: (lastReadingKm() | fjInteger),
+                        start: (current.startOdometerKm | fjInteger),
+                      }
+              }}
+            </p>
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="msg msg-warn">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"
+          />
+        </svg>
+        <div>
+          <strong>{{ 'shifts.close.reachTitle' | translate }}</strong>
+          <p>{{ 'shifts.close.reachText' | translate: name }}</p>
+        </div>
+      </div>
+    }
+
+    <form class="entry" [formGroup]="form" (ngSubmit)="review()" novalidate>
+      <div class="field">
+        <label class="field-label" for="shift-close-km">
+          {{ 'shifts.close.endKm' | translate }}
+          <span class="field-optional">{{ 'shifts.close.endKmDetail' | translate }}</span>
+        </label>
+        <div class="km-field">
+          <input
+            #kmInput
+            id="shift-close-km"
+            class="field-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            formControlName="endOdometerKm"
+            aria-required="true"
+            [attr.aria-invalid]="entryError() !== null || odometerRefused() || null"
+            [attr.aria-describedby]="
+              'shift-close-km-help' +
+              (entryError() ? ' shift-close-km-error' : '') +
+              (odometerRefused() ? ' shift-close-refused-block' : '')
+            "
+          />
+          <span aria-hidden="true">{{ 'shifts.close.unit' | translate }}</span>
+        </div>
+        @if (entryError(); as failure) {
+          <p class="field-error entry-error" id="shift-close-km-error" role="alert">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5.5" />
+              <path d="M12 7.8h.01" />
+            </svg>
+            <span>{{ 'shifts.close.' + failure | translate }}</span>
+          </p>
+        }
+        <p class="field-help" id="shift-close-km-help">
+          @if (!readingFailed() && lastReadingKm() !== null) {
+            {{ 'shifts.close.helpRead' | translate: { km: (lastReadingKm() | fjInteger) } }}
+          } @else {
+            {{ 'shifts.close.helpUnread' | translate }}
+          }
+        </p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-secondary" (click)="leave.emit('list')">
+          {{ 'shifts.close.cancel' | translate }}
+        </button>
+        <button type="submit" class="btn btn-primary">
+          {{ 'shifts.close.review' | translate }}
+        </button>
+      </div>
+    </form>
+  }
+
+  @case ('confirm') {
+    <h3 #confirmHeading class="confirm-title" tabindex="-1">
+      {{ 'shifts.close.confirmTitle' | translate }}
+    </h3>
+    <dl class="recap">
+      <div>
+        <dt>{{ 'shifts.close.driver' | translate }}</dt>
+        <dd>{{ driverName() }}</dd>
+      </div>
+      <div>
+        <dt>{{ 'shifts.close.vehicle' | translate }}</dt>
+        <dd><ng-container [ngTemplateOutlet]="tricycle" /></dd>
+      </div>
+      <div>
+        <dt>{{ 'shifts.close.endKm' | translate }}</dt>
+        <dd data-testid="shift-close-end-km">
+          {{ 'shifts.table.km' | translate: { km: (entered() | fjInteger) } }}
+          @if (sinceStart() !== null) {
+            <small>{{ 'shifts.close.sinceStart' | translate: { km: sinceStart() } }}</small>
+          }
+        </dd>
+      </div>
+    </dl>
+    <h4 class="subtitle">{{ 'shifts.close.effectsTitle' | translate }}</h4>
+    <ul class="effects">
+      <li>{{ 'shifts.close.effectDriver' | translate: name }}</li>
+      <li>{{ 'shifts.close.effectTime' | translate }}</li>
+      <li>{{ 'shifts.close.effectLog' | translate }}</li>
+      <li>{{ 'shifts.close.effectCash' | translate }}</li>
+    </ul>
+    <div class="msg msg-info">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.5" y="5" width="19" height="14" rx="2" />
+        <path d="M18.5 12h.01" />
+      </svg>
+      <div>
+        <strong>{{ 'shifts.close.phoneTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.phoneText' | translate }}</p>
+      </div>
+    </div>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      }
+    }
+    @if (saving()) {
+      <p class="waiting">
+        <span class="spinner" aria-hidden="true"></span>
+        {{ 'shifts.close.sending' | translate }}
+      </p>
+    }
+
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="back()">
+        {{ 'shifts.close.editEntry' | translate }}
+      </button>
+      @if (error()?.status !== 404) {
+        <button
+          #confirmButton
+          type="button"
+          class="btn btn-primary"
+          data-testid="shift-close-confirm"
+          [fjBusy]="saving()"
+          (click)="send()"
+        >
+          {{ (saving() ? 'shifts.close.sending' : 'shifts.close.action') | translate }}
+        </button>
+      }
+    </div>
+  }
+
+  @case ('done') {
+    @if (summary(); as result) {
+      <div class="msg msg-ok">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4.5 12.5l5 5 10-11" />
+        </svg>
+        <p>
+          <strong>{{
+            'shifts.close.doneAt' | translate: { time: time(result.shift.endedAt) }
+          }}</strong>
+          {{ 'shifts.close.doneDriver' | translate: name }}
+        </p>
+      </div>
+      <dl class="recap">
+        <div>
+          <dt>{{ 'shifts.close.vehicle' | translate }}</dt>
+          <dd>
+            <ng-container [ngTemplateOutlet]="tricycle" />
+            <small>{{ 'shifts.close.vehicleFree' | translate }}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'shifts.close.endKm' | translate }}</dt>
+          <dd>
+            {{ 'shifts.table.km' | translate: { km: (result.shift.endOdometerKm | fjInteger) } }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'shifts.close.rides' | translate }}</dt>
+          <dd>{{ result.rideCount | fjInteger }}</dd>
+        </div>
+        <div>
+          <dt>{{ 'shifts.close.cash' | translate }}</dt>
+          <dd data-testid="shift-close-cash">
+            {{ 'cash.amount' | translate: { amount: (result.cashCollectedXof | fjInteger) } }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'shifts.close.mobile' | translate }}</dt>
+          <dd>
+            {{
+              'cash.amount' | translate: { amount: (result.mobileMoneyCollectedXof | fjInteger) }
+            }}
+            <small>{{ 'shifts.close.mobileNote' | translate }}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'shifts.close.unpaid' | translate }}</dt>
+          <dd>{{ result.unpaidRideCount | fjInteger }}</dd>
+        </div>
+      </dl>
+      <p class="note">
+        <strong>{{ 'shifts.close.cashMayChange' | translate }}</strong>
+      </p>
+      <div class="handover">
+        <div>
+          <strong>{{ 'shifts.close.handoverTitle' | translate }}</strong>
+          <span>{{ 'shifts.close.handoverText' | translate }}</span>
+        </div>
+        <span class="handover-badge">{{ 'shifts.close.handoverBadge' | translate }}</span>
+      </div>
+      <p class="note">{{ 'shifts.close.phoneLater' | translate: name }}</p>
+      <div class="actions">
+        <button type="button" class="btn btn-secondary" (click)="leave.emit('list')">
+          {{ 'shifts.close.backToList' | translate }}
+        </button>
+        <a #handoverLink class="btn btn-primary" routerLink="/caisse">
+          {{ 'shifts.close.seeHandover' | translate }}
+        </a>
+      </div>
+    }
+  }
+
+  @case ('already') {
+    <div
+      class="msg msg-warn"
+      data-fj-error-alert="focus"
+      tabindex="-1"
+      role="group"
+      aria-labelledby="shift-close-already"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l9.5 17H2.5z" />
+        <path d="M12 10v4.5" />
+        <path d="M12 17.3h.01" />
+      </svg>
+      <div>
+        <strong id="shift-close-already">{{ 'shifts.close.alreadyTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.alreadyText' | translate }}</p>
+      </div>
+    </div>
+    <p class="text">{{ 'shifts.close.alreadyRefresh' | translate }}</p>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" (click)="leave.emit('list')">
+        {{ 'shifts.close.backToList' | translate }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="leave.emit('refresh')">
+        {{ 'shifts.close.refreshList' | translate }}
+      </button>
+    </div>
+  }
+
+  @case ('ride') {
+    <div
+      class="msg msg-warn"
+      data-fj-error-alert="focus"
+      tabindex="-1"
+      role="group"
+      aria-labelledby="shift-close-ride"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l9.5 17H2.5z" />
+        <path d="M12 10v4.5" />
+        <path d="M12 17.3h.01" />
+      </svg>
+      <div>
+        <strong id="shift-close-ride">{{ 'shifts.close.rideTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.rideText' | translate }}</p>
+      </div>
+    </div>
+    <h3 class="subtitle">{{ 'shifts.close.whatToDo' | translate }}</h3>
+    <p class="text">{{ 'shifts.close.rideStatus' | translate: name }}</p>
+    <div class="case">
+      <strong>{{ 'shifts.close.beforeTitle' | translate }}</strong>
+      <span>{{ 'shifts.close.beforeState' | translate }}</span>
+      <p>{{ 'shifts.close.beforeText' | translate }}</p>
+    </div>
+    <div class="case">
+      <strong>{{ 'shifts.close.aboardTitle' | translate }}</strong>
+      <span>{{ 'shifts.close.aboardState' | translate }}</span>
+      <p>{{ 'shifts.close.aboardText' | translate }}</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-secondary" routerLink="/courses">
+        {{ 'shifts.close.openRides' | translate }}
+      </a>
+      <button type="button" class="btn btn-primary" (click)="reviewAgain()">
+        {{ 'shifts.close.retry' | translate }}
+      </button>
+    </div>
+  }
+
+  @case ('wave') {
+    <div
+      class="msg msg-warn"
+      data-fj-error-alert="focus"
+      tabindex="-1"
+      role="group"
+      aria-labelledby="shift-close-wave"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l9.5 17H2.5z" />
+        <path d="M12 10v4.5" />
+        <path d="M12 17.3h.01" />
+      </svg>
+      <div>
+        <strong id="shift-close-wave">{{ 'shifts.close.waveTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.waveText' | translate }}</p>
+      </div>
+    </div>
+    @if (waveRides().length > 0) {
+      <table class="rides">
+        <caption class="subtitle">
+          {{
+            'shifts.close.waveCaption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'shifts.close.waveRide' | translate }}</th>
+            <th scope="col" class="num">{{ 'shifts.close.waveAmount' | translate }}</th>
+            <th scope="col">{{ 'shifts.close.waveDeadline' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (ride of waveRides(); track ride.rideId) {
+            <tr>
+              <td>
+                {{ 'shifts.close.waveEnded' | translate }}
+                <small>{{
+                  'shifts.close.waveRef' | translate: { ref: ride.rideId.slice(0, 8) }
+                }}</small>
+              </td>
+              <td class="num">
+                <strong>{{
+                  'cash.amount' | translate: { amount: (ride.amountDueXof | fjInteger) }
+                }}</strong>
+              </td>
+              <td>
+                {{ time(ride.mobilePaymentDeadlineAt) || ('shifts.table.noValue' | translate) }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+    <h3 class="subtitle">{{ 'shifts.close.whatToDo' | translate }}</h3>
+    <ul class="effects">
+      <li>{{ 'shifts.close.waveCashEffect' | translate }}</li>
+      @if (lastDeadline()) {
+        <li>{{ 'shifts.close.waveDeadlineEffect' | translate: { time: lastDeadline() } }}</li>
+      }
+      <li>{{ 'shifts.close.waveNoDeclare' | translate }}</li>
+    </ul>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" (click)="leave.emit('list')">
+        {{ 'shifts.close.backToList' | translate }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="reviewAgain()">
+        {{ 'shifts.close.retry' | translate }}
+      </button>
+    </div>
+  }
+
+  @case ('unknown') {
+    <div
+      class="msg msg-warn"
+      data-fj-error-alert="focus"
+      tabindex="-1"
+      role="group"
+      aria-labelledby="shift-close-unknown"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l9.5 17H2.5z" />
+        <path d="M12 10v4.5" />
+        <path d="M12 17.3h.01" />
+      </svg>
+      <div>
+        <strong id="shift-close-unknown">{{ 'shifts.close.unknownTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.unknownText' | translate }}</p>
+      </div>
+    </div>
+    <p class="text">
+      <strong>{{ 'shifts.close.unknownAdviceTitle' | translate }}</strong>
+      {{ 'shifts.close.unknownAdvice' | translate }}
+    </p>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" (click)="leave.emit('refresh')">
+        {{ 'shifts.close.refreshList' | translate }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="resend()">
+        {{ 'shifts.close.retry' | translate }}
+      </button>
+    </div>
+  }
+
+  @case ('forbidden') {
+    <div
+      class="msg msg-warn"
+      data-fj-error-alert="focus"
+      tabindex="-1"
+      role="group"
+      aria-labelledby="shift-close-forbidden"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l9.5 17H2.5z" />
+        <path d="M12 10v4.5" />
+        <path d="M12 17.3h.01" />
+      </svg>
+      <div>
+        <strong id="shift-close-forbidden">{{ 'shifts.close.forbiddenTitle' | translate }}</strong>
+        <p>{{ 'shifts.close.forbiddenText' | translate }}</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" (click)="leave.emit('list')">
+        {{ 'shifts.close.backToList' | translate }}
+      </button>
+      <fj-back-home />
+    </div>
+  }
+}

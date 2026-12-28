@@ -1,7 +1,10 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
+  OnDestroy,
   input,
   OnInit,
   output,
@@ -17,25 +20,38 @@ import {
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { FleetApi } from '../../api/fleet-api.service';
-import { FLEET_LIMITS, Tablet, TabletCreate, TabletUpdate } from '../../api/fleet.models';
+import {
+  FLEET_LIMITS,
+  Tablet,
+  tabletClientId,
+  TabletCreate,
+  TabletUpdate,
+} from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
 import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { trimmed } from '../../shared/form-helpers';
+import { LiveMessage } from '../../shared/live-message';
+
+/** Issue de la dernière copie de l'identifiant ; la clé sert de texte (`fleet.tablet.*`). */
+export type ClientIdCopy = 'clientIdCopied' | 'clientIdCopyRefused' | 'clientIdCopyUnavailable';
 
 /**
  * Enregistrement (`createTablet`) ou modification (`updateTablet`) d'une tablette. L'IMEI ne
  * se modifie pas ; l'association à un véhicule se fait à part (`assignTabletToVehicle`).
+ * Sur une fiche existante, révoquée ou non, l'identifiant du client Keycloak est montré et se
+ * copie (ADR 0087, décision 1) : il se colle dans l'écran de mise en service du téléphone de test.
  */
 @Component({
   selector: 'fj-tablet-form',
   imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
   templateUrl: './tablet-form.html',
+  styleUrl: './tablet-form.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TabletForm implements OnInit {
+export class TabletForm implements OnInit, OnDestroy {
   /** Tablette à modifier ; absente pour un enregistrement. */
   readonly tablet = input<Tablet | null>(null);
   readonly saved = output<Tablet>();
@@ -48,11 +64,19 @@ export class TabletForm implements OnInit {
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
+  private readonly document = inject(DOCUMENT);
 
   protected readonly limits = FLEET_LIMITS;
   protected readonly saving = signal(false);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly unchanged = signal(false);
+  /** Identifiant du client Keycloak ; `null` à l'enregistrement d'une tablette. */
+  protected readonly clientId = computed(() => {
+    const tablet = this.tablet();
+    return tablet ? tabletClientId(tablet) : null;
+  });
+  /** Issue de la copie, annoncée aux lecteurs d'écran (zone `role="status"`). */
+  protected readonly copy = new LiveMessage<ClientIdCopy>();
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     imei: ['', [Validators.required, Validators.pattern(FLEET_LIMITS.imeiPattern)]],
@@ -78,6 +102,33 @@ export class TabletForm implements OnInit {
       if (tablet.appVersion) {
         this.form.controls.appVersion.addValidators(notEmptied);
       }
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.copy.cancel();
+  }
+
+  /**
+   * Copie l'identifiant tel quel dans le presse-papiers. L'API est absente hors contexte
+   * sécurisé et le navigateur peut refuser : aucune exception ne sort, l'identifiant reste à
+   * sélectionner à la main.
+   */
+  protected async copyClientId(): Promise<void> {
+    const value = this.clientId();
+    if (value === null) {
+      return;
+    }
+    const clipboard = this.document.defaultView?.navigator?.clipboard;
+    if (!clipboard || typeof clipboard.writeText !== 'function') {
+      this.copy.set('clientIdCopyUnavailable');
+      return;
+    }
+    try {
+      await clipboard.writeText(value);
+      this.copy.set('clientIdCopied');
+    } catch {
+      this.copy.set('clientIdCopyRefused');
     }
   }
 

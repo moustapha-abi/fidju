@@ -21,6 +21,7 @@ class ServiceScaffold extends StatelessWidget {
     this.banner,
     this.dark = false,
     this.scrollHint = false,
+    this.tightBody = false,
   });
 
   /// Ligne forte de l'en-tête, par exemple « Tricycle 02 ». `null` quand le
@@ -44,6 +45,10 @@ class ServiceScaffold extends StatelessWidget {
   /// Indice visible quand le corps défile encore vers le bas : dégradé de 24 dp et
   /// chevron au pied du corps (texte agrandi). Sans effet quand tout tient à l'écran.
   final bool scrollHint;
+
+  /// Marge haute du corps réduite, pour que tout tienne sans défiler (avis d'un signalement
+  /// resté sans suite sur « Disponible »).
+  final bool tightBody;
 
   @override
   Widget build(BuildContext context) {
@@ -128,12 +133,12 @@ class ServiceScaffold extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Expanded(
-                          child: _HintedScroll(
+                          child: HintedScroll(
                             hint: scrollHint,
                             background: dark ? FidjuColors.black : FidjuColors.white,
-                            padding: const EdgeInsets.fromLTRB(
+                            padding: EdgeInsets.fromLTRB(
                               FidjuSpacing.lg,
-                              FidjuSpacing.xl,
+                              tightBody ? FidjuSpacing.md : FidjuSpacing.xl,
                               FidjuSpacing.lg,
                               FidjuSpacing.sm,
                             ),
@@ -176,8 +181,9 @@ class ServiceScaffold extends StatelessWidget {
 
 /// Corps défilant, avec un indice optionnel « il y a la suite » au pied : dégradé de
 /// 24 dp et chevron, visibles seulement tant qu'il reste du contenu sous le bord.
-class _HintedScroll extends StatefulWidget {
-  const _HintedScroll({
+class HintedScroll extends StatefulWidget {
+  const HintedScroll({
+    super.key,
     required this.hint,
     required this.background,
     required this.padding,
@@ -190,10 +196,10 @@ class _HintedScroll extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_HintedScroll> createState() => _HintedScrollState();
+  State<HintedScroll> createState() => HintedScrollState();
 }
 
-class _HintedScrollState extends State<_HintedScroll> {
+class HintedScrollState extends State<HintedScroll> {
   final ScrollController _controller = ScrollController();
   bool _more = false;
 
@@ -232,8 +238,11 @@ class _HintedScrollState extends State<_HintedScroll> {
     );
     if (!widget.hint) return scroll;
     return Stack(
+      // Le corps garde les contraintes reçues : plein panneau (contraintes serrées) ou à sa
+      // hauteur de contenu (contraintes souples), l'indice se pose au pied dans les deux cas.
+      fit: StackFit.passthrough,
       children: <Widget>[
-        Positioned.fill(child: scroll),
+        scroll,
         if (_more)
           Positioned(
             left: 0,

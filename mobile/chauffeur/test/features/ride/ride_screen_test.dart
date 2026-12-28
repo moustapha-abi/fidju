@@ -9,6 +9,7 @@ import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,15 +44,18 @@ void main() {
       expect(find.text(fr.rideOfflineBanner), findsNothing);
     });
 
-    testWidgets('« Je suis arrivé » est le seul geste, visible sans défiler, à 72 dp', (tester) async {
+    testWidgets('« Je suis arrivé » est le geste principal, visible sans défiler, à 72 dp', (tester) async {
       await pumpRide(tester, FakeRideGateway());
 
       expect(button(fr.rideArrive), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideArrive));
-      // Hors périmètre de cette partie : ni appel du passager, ni annulation.
-      expect(find.byType(RideButton), findsOneWidget);
+      // « Annuler la course » est le seul autre geste (L1-RID-04), secondaire, 64 dp, visible
+      // sans défiler. Hors périmètre de cette partie : l'appel du passager.
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.cancelRideButton), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelRideButton), minHeight: 64);
       expect(find.textContaining('Appeler'), findsNothing);
-      expect(find.textContaining('Annuler'), findsNothing);
+      expect(find.textContaining('Passager absent'), findsNothing);
     });
 
     testWidgets('texte à 130 % : le bouton principal reste visible sans défiler', (tester) async {
@@ -220,8 +224,11 @@ void main() {
       expect(find.text(fr.rideOnSiteHint), findsOneWidget);
       expect(button(fr.rideStart), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideStart));
-      expect(find.byType(RideButton), findsOneWidget);
-      expect(find.textContaining('Passager absent'), findsNothing);
+      // « Passager absent : annuler » est le seul autre geste (L1-RID-04), secondaire, 64 dp.
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.cancelAbsentButton), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelAbsentButton), minHeight: 64);
+      expect(find.text(fr.cancelRideButton), findsNothing);
     });
 
     testWidgets('texte à 130 % : le bouton principal reste visible sans défiler', (tester) async {
@@ -303,6 +310,103 @@ void main() {
 
       expect(find.text(fr.rideFailureNotFound), findsOneWidget);
       expect(find.text(fr.rideTrace('T-404')), findsOneWidget);
+    });
+
+    testWidgets('annulation reçue puis lecture en 5xx : « Course annulée » reste, sans bandeau ni message (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideLoadFailedTitle), findsNothing);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+
+      // L'écran « annulée » n'offre pas « Actualiser » : c'est le suivi (retour du réseau,
+      // relecture périodique) qui relit.
+      gateway.loadError = null;
+      await controller.reload();
+      await tester.pumpAndSettle();
+      // La lecture rend une course plus ancienne : l'annulation reçue reste.
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('« Vers le passager » puis lecture en 5xx : course gardée, message, « Actualiser », aucun bandeau (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      expect(find.textContaining('Arrivée estimée'), findsOneWidget);
+
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      // Le temps estimé n'est plus à jour : il disparaît aussi sans le bandeau.
+      expect(find.textContaining('Arrivée estimée'), findsNothing);
+      expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+
+      gateway.loadError = null;
+      await tester.ensureVisible(button(fr.rideRefresh));
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('5xx puis absence de réponse : bandeau « Hors réseau », sans le message de lecture', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller.reload();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('« Sur place » puis réponse illisible : « Actualiser » aussi', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway(ride: demoRide(status: RideStatus.onSite));
+      final ProviderContainer container = await pumpRide(tester, gateway);
+
+      gateway.loadError = const UnexpectedRideResponse();
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(button(fr.rideStart), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('annulation reçue puis lecture refusée (404) : l\'erreur s\'affiche, pas la course', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+      expect(find.text(fr.rideFailureNotFound), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsNothing);
     });
 
     testWidgets('« Actualiser » sans réseau depuis l’écran prêt : la course reste, le bandeau apparaît', (tester) async {
@@ -424,6 +528,152 @@ void main() {
         }
       }
       expect(queuedReadFailureText(fr, null), isNull);
+    });
+  });
+
+  group('« Course annulée » par le passager ou l\'opérateur (L1-RID-04)', () {
+    Future<ProviderContainer> pumpCancelled(
+      WidgetTester tester, {
+      RideCancelAuthor? by,
+      String? label = 'Boucotte, près de la pharmacie',
+      double textScale = 1.0,
+      FakeRideGateway? gateway,
+      VoidCallback? onAvailable,
+    }) => pumpRide(
+      tester,
+      gateway ??
+          FakeRideGateway(
+            ride: demoRide(status: RideStatus.cancelled, cancelledBy: by, label: label),
+          ),
+      textScale: textScale,
+      onAvailable: onAvailable ?? () {},
+    );
+
+    testWidgets('annulée par le passager : sa phrase, le repère en texte, un seul geste de 72 dp', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger);
+
+      expect(find.text(fr.rideStatusCancelled), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text('Le passager a annulé la course.'), findsOneWidget);
+      expect(find.text(fr.rideCancelledByOperator), findsNothing);
+      expect(find.text(fr.rideClosedCancelledText), findsNothing);
+      expect(find.text('Prise en charge\u00a0: Boucotte, près de la pharmacie'), findsOneWidget);
+      // Un seul bouton, « Je suis disponible », jaune, 72 dp au moins, visible sans défiler.
+      expect(find.byType(RideButton), findsOneWidget);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+      // Ni la position ni le nom du passager, ni la référence de la course.
+      expect(find.textContaining('Awa'), findsNothing);
+      expect(find.byIcon(Icons.cancel_outlined), findsNothing);
+      expect(find.textContaining('MOTIF'), findsNothing);
+    });
+
+    testWidgets('annulée par un opérateur : « Un opérateur FIDJU a annulé la course. »', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.operator);
+
+      expect(find.text('Un opérateur FIDJU a annulé la course.'), findsOneWidget);
+      expect(find.text(fr.rideCancelledByPassenger), findsNothing);
+      expect(find.text(fr.rideClosedCancelledText), findsNothing);
+    });
+
+    testWidgets('autre rôle ou rôle inconnu : « Cette course a été annulée. »', (tester) async {
+      for (final String role in <String>['DRIVER', 'SUPPORT', 'SYSTEM', 'ROLE_DU_FUTUR']) {
+        // Écran neuf à chaque tour : un autre conteneur ne rouvre pas la course d'un écran déjà là.
+        await tester.pumpWidget(const SizedBox());
+        await pumpCancelled(
+          tester,
+          gateway: FakeRideGateway(ride: cancelledRide(id: demoRideId, role: role)),
+        );
+
+        expect(find.text('Cette course a été annulée.'), findsOneWidget, reason: role);
+        expect(find.text(fr.rideCancelledByPassenger), findsNothing, reason: role);
+        expect(find.text(fr.rideCancelledByOperator), findsNothing, reason: role);
+        expect(find.textContaining('MOTIF'), findsNothing, reason: role);
+        expect(button(fr.cashAvailable), findsOneWidget, reason: role);
+      }
+    });
+
+    testWidgets('« Je suis disponible » appelle onAvailable, une fois par toucher', (tester) async {
+      int taps = 0;
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger, onAvailable: () => taps++);
+
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pumpAndSettle();
+
+      expect(taps, 1);
+    });
+
+    testWidgets('sans appelant, l\'écran n\'offre aucun geste', (tester) async {
+      await pumpRide(tester, FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
+
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.byType(RideButton), findsNothing);
+    });
+
+    testWidgets('lieu de prise en charge absent : la ligne n\'est pas écrite, rien n\'est inventé', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger, label: null);
+
+      expect(find.textContaining('Prise en charge'), findsNothing);
+      expect(find.text(fr.ridePickupUnknown), findsNothing);
+      expect(find.text(fr.rideCancelledByPassenger), findsOneWidget);
+    });
+
+    testWidgets('sans réseau : « Hors réseau » seul, sans lien ni phrase d\'envoi, et le geste reste actif', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway(
+        ride: demoRide(status: RideStatus.cancelled, cancelledBy: RideCancelAuthor.passenger),
+      );
+      int taps = 0;
+      final ProviderContainer container = await pumpCancelled(
+        tester,
+        gateway: gateway,
+        onAvailable: () => taps++,
+      );
+      expect(find.text(fr.rideCancelledOffline), findsNothing);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hors réseau'), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(find.text(fr.queueSee), findsNothing);
+      expect(find.text(fr.rideCancelledByPassenger), findsOneWidget);
+      expect(tester.widget<RideButton>(button(fr.cashAvailable)).onPressed, isNotNull);
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pumpAndSettle();
+      expect(taps, 1, reason: 'le geste est local : il ne demande pas de réseau');
+    });
+
+    testWidgets('lecteur d\'écran : titre et phrase de l\'auteur dans une seule région vive, pastille muette', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger);
+
+      final SemanticsNode title = tester.getSemantics(find.text(fr.rideClosedCancelledTitle));
+      final SemanticsNode who = tester.getSemantics(find.text(fr.rideCancelledByPassenger));
+      final SemanticsNode pill = tester.getSemantics(find.text(fr.rideStatusCancelled));
+
+      expect(who.id, title.id, reason: 'une seule annonce');
+      expect(title.label, contains(fr.rideClosedCancelledTitle));
+      expect(title.label, contains(fr.rideCancelledByPassenger));
+      expect(title.flagsCollection.isLiveRegion, isTrue);
+      expect(pill.id, isNot(title.id));
+      expect(pill.flagsCollection.isLiveRegion, isFalse);
+      handle.dispose();
+    });
+
+    testWidgets('texte à 130 % : tout est lisible, le bouton reste visible sans défiler', (tester) async {
+      for (final RideCancelAuthor? by in <RideCancelAuthor?>[
+        RideCancelAuthor.passenger,
+        RideCancelAuthor.operator,
+        null,
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpCancelled(tester, by: by, textScale: 1.3);
+
+        expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+        expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 }

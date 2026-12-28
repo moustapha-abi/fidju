@@ -8,7 +8,7 @@ import sn.fidju.shared.RealtimePublisher;
 import sn.fidju.tracking.AlertRepository.StoredAlert;
 
 /**
- * Messages temps réel des alertes du back-office ({@code docs/api/websocket.md}, section 3.3 ; L1-TRK-02, issue #202),
+ * Messages temps réel des alertes du back-office ({@code docs/api/websocket.md}, sections 3.3 et 3.8 ; L1-TRK-02, issue #202),
  * publiés par le module Suivi lui-même, à partir de son propre état, par le composant partagé
  * {@link RealtimePublisher} ({@code docs/conception/evenements-modules.md}, règle 8).
  *
@@ -21,13 +21,14 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * </ul>
  *
  * <p><strong>Destination selon le type</strong> ({@link #destination}) : {@code TABLET_SILENT}, {@code OUT_OF_ZONE},
- * {@code SAFETY} et {@code MAINTENANCE_DUE} sur {@code /topic/alerts}, visibles des quatre rôles du back-office par
+ * {@code SAFETY}, {@code MAINTENANCE_DUE} et {@code HELD_SAFETY_ALERT} sur {@code /topic/alerts}, visibles des quatre rôles du back-office par
  * {@code listAlerts} et {@code getAlert} ({@link AlertVisibility}). Les types réservés à certains rôles ne passent
- * jamais par {@code /topic/alerts} : {@code DRIVER_LICENSE_EXPIRING} (section 3.7, {@code /topic/alerts/driver-records})
- * et {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT} (section 3.8, {@code /topic/alerts/driver-activity}). Ces deux
- * destinations ne sont pas encore servies : aucun message n'est publié pour ces types. Le courtier en mémoire ne filtre
- * pas un sujet selon le rôle de l'abonné : seul ce qui est servi par REST à <em>tous</em> les abonnés admis de
- * {@code /topic/alerts} y est publié.
+ * jamais par {@code /topic/alerts}. {@code HELD_DRIVER_ACTIONS} passe par
+ * {@code /topic/alerts/driver-activity} (section 3.8, {@code FLEET_MANAGER} seul ; L1-DRV-01, issue #779). La section
+ * 3.8 y place aussi {@code OFF_DUTY_MOVEMENT} et {@code OFF_SCHEDULE_SHIFT}, que rien ne produit encore : leurs stories
+ * les y publieront. {@code DRIVER_LICENSE_EXPIRING} (section 3.7, {@code /topic/alerts/driver-records}) n'est pas encore
+ * servi. Le courtier en mémoire ne filtre pas un sujet selon le rôle de l'abonné : sur chaque destination ne passe que
+ * ce qui est servi par REST à <em>tous</em> ses abonnés admis.
  *
  * <p><strong>Même vue que {@code getAlert}</strong> : {@code data.alert} est construit par {@link AlertViews}, la
  * projection unique des routes des alertes, à partir de l'alerte relue dans la transaction qui l'écrit (état après le
@@ -44,6 +45,9 @@ class AlertMessages {
 
     /** Alertes du back-office ({@code websocket.md}, section 3.3). */
     static final String ALERTS = "/topic/alerts";
+
+    /** Alertes sur l'activité des chauffeurs ({@code websocket.md}, section 3.8). */
+    static final String DRIVER_ACTIVITY = "/topic/alerts/driver-activity";
 
     static final String ALERT_RAISED = "ALERT_RAISED";
 
@@ -66,7 +70,11 @@ class AlertMessages {
     static Optional<String> destination(AlertType type) {
         return switch (type) {
             case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> Optional.of(ALERTS);
-            // Sections 3.7 et 3.8 : destinations réservées, pas encore servies ; jamais /topic/alerts.
+            case HELD_DRIVER_ACTIONS -> Optional.of(DRIVER_ACTIVITY);
+            // Mêmes lecteurs que SAFETY, donc même destination (ADR 0093).
+            case HELD_SAFETY_ALERT -> destination(AlertType.SAFETY);
+            // Section 3.7 pas encore servie ; les deux autres types de la section 3.8 ne sont pas encore produits.
+            // Jamais /topic/alerts.
             case DRIVER_LICENSE_EXPIRING, OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> Optional.empty();
         };
     }

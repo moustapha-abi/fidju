@@ -17,6 +17,22 @@ final Provider<Future<bool> Function(Uri)> externalLinkOpenerProvider =
           (Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
     );
 
+/// Ouvre la page des droits de la carte (attribution ODbL) dans le navigateur ; si elle ne
+/// s'ouvre pas, un message le dit. Commun aux cartes de l'app (départ et suivi).
+Future<void> openMapCopyright(BuildContext context, WidgetRef ref) async {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+  bool opened;
+  try {
+    opened = await ref.read(externalLinkOpenerProvider)(MapConfig.copyrightUrl);
+  } catch (_) {
+    opened = false;
+  }
+  if (!opened && context.mounted) {
+    messenger.showSnackBar(SnackBar(content: Text(l10n.mapAttributionOpenError)));
+  }
+}
+
 /// Carte du départ : la carte, le viseur fixe au centre, « Ma position » et
 /// l'attribution OpenStreetMap, toujours visible (ADR 0068, décision 3).
 ///
@@ -57,19 +73,7 @@ class _DepartureMapPanelState extends ConsumerState<DepartureMapPanel> {
     );
   }
 
-  Future<void> _openCopyright() async {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    bool opened;
-    try {
-      opened = await ref.read(externalLinkOpenerProvider)(MapConfig.copyrightUrl);
-    } catch (_) {
-      opened = false;
-    }
-    if (!opened && mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.mapAttributionOpenError)));
-    }
-  }
+  Future<void> _openCopyright() => openMapCopyright(context, ref);
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +140,7 @@ class _DepartureMapPanelState extends ConsumerState<DepartureMapPanel> {
           Positioned(
             left: FidjuSpacing.sm,
             bottom: overlap + FidjuSpacing.sm,
-            child: _Attribution(onTap: _openCopyright),
+            child: MapAttribution(onTap: _openCopyright),
           ),
         ],
       ),
@@ -146,6 +150,9 @@ class _DepartureMapPanelState extends ConsumerState<DepartureMapPanel> {
 
 /// Zone tactile de l'attribution (48 dp, charte section 4).
 const double _attributionHeight = 48;
+
+/// Hauteur de la zone tactile de l'attribution, pour les autres cartes de l'app.
+const double mapAttributionHeight = _attributionHeight;
 
 /// Viseur fixe : épingle noire dont la pointe est au centre de la carte (charte,
 /// section 7), doublée du libellé « Départ ».
@@ -197,8 +204,11 @@ class _Crosshair extends StatelessWidget {
   }
 }
 
-class _Attribution extends StatelessWidget {
-  const _Attribution({required this.onTap});
+/// Attribution OpenStreetMap, toujours visible sur une carte (ADR 0068, décision 3) : un
+/// lien de 48 dp au moins vers la page des droits.
+class MapAttribution extends StatelessWidget {
+  /// Crée l'attribution.
+  const MapAttribution({super.key, required this.onTap});
 
   final VoidCallback onTap;
 

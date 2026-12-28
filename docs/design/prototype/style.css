@@ -186,7 +186,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .p-entete.statique .marque { box-shadow: none; padding-left: 0; }
 .p-entete-d { display: flex; align-items: center; gap: 10px; }
 .pastille { display: inline-flex; align-items: center; gap: 6px; height: 48px; padding: 0 16px 0 10px; border-radius: 24px; background: var(--blanc); box-shadow: 0 2px 10px rgba(20,20,20,.12); font-weight: 700; font-size: 15px; }
-.avatar-btn { width: 48px; height: 48px; border-radius: 50%; background: var(--jaune); font-weight: 800; font-size: 15px; box-shadow: 0 2px 10px rgba(20,20,20,.12); }
+.marque-logo img { display: block; height: 32px; width: auto; }
+.avatar-btn { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; background: var(--jaune); font-weight: 800; font-size: 15px; box-shadow: 0 2px 10px rgba(20,20,20,.12); }
 .p-bandeau-dispo { position: absolute; top: 116px; left: 16px; z-index: 20; display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 22px; background: var(--noir); color: var(--blanc); font-size: 15px; font-weight: 600; }
 .p-bandeau-dispo:has(+ .bandeau-hl) { display: none; }
 .point-vert { width: 10px; height: 10px; border-radius: 50%; background: var(--vert-sur-noir); box-shadow: 0 0 0 3px rgba(76,194,106,.25); }
@@ -331,10 +332,15 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .recu dd { margin: 0; font-weight: 600; text-align: right; }
 .recu .recu-paye { font-weight: 800; }
 .recu .lien-ligne { border-top: 1px solid var(--gris-100); }
-.etoiles { display: flex; justify-content: center; gap: 4px; }
-.etoiles button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--gris-400); border-radius: 12px; }
+.etoiles { display: flex; justify-content: center; gap: 8px; }
+.etoiles button { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--gris-600); border-radius: 14px; }
 .etoiles button.on { color: var(--noir); }
 .etoiles button.on svg path { fill: var(--jaune); }
+.etoiles button:disabled { cursor: default; }
+.etoiles.lecture { gap: 6px; }
+.etoiles.lecture span { display: flex; color: var(--gris-600); }
+.etoiles.lecture span.on { color: var(--noir); }
+.etoiles.lecture span.on svg path { fill: var(--jaune); }
 
 /* ---------- App chauffeur : composants communs aux écrans en portrait (statuts, compteurs, boutons de 64, 72 et 96 dp) ---------- */
 .tab-hl { position: absolute; top: 16px; left: 16px; right: 16px; z-index: 6; display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 16px; background: var(--noir); color: var(--blanc); font-size: 17px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
@@ -465,6 +471,13 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-dispo { position: absolute; top: 32px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--noir); }
 .chf-carte { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--carte); }
 .chf-carte svg.carte { display: block; width: 100%; height: 100%; }
+.chf-carte.sans-point { background: var(--noir); }
+.chf-carte.sans-point .tab-hl { background: var(--noir-2); box-shadow: none; }
+/* Carte indisponible : message centré sous le bandeau ; le bas (24 dp) passe sous le haut arrondi du panneau */
+.chf-carte.indispo { display: flex; flex-direction: column; }
+.chf-carte.indispo .tab-hl { position: static; order: -1; margin: 10px 12px 0; }
+.chf-indispo { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 8px 16px 24px; text-align: center; font-size: 17px; line-height: 1.35; color: var(--noir); }
+.chf-indispo .ic { flex: none; color: #5A5D55; }
 .chf-carte .tab-hl { top: 10px; left: 12px; right: 12px; gap: 10px; padding: 10px 14px; font-size: 14.5px; line-height: 1.35; }
 .chf-pan { flex: none; position: relative; z-index: 7; margin-top: -24px; display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 14px; border-radius: 24px 24px 0 0; background: var(--noir); color: var(--blanc); }
 .chf-ident { display: flex; align-items: center; gap: 12px; }
@@ -608,7 +621,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .bo { display: grid; grid-template-columns: 232px 1fr; height: 100%; position: relative; font-size: 14px; }
 .bo-menu { background: var(--noir); color: var(--blanc); display: flex; flex-direction: column; padding: 18px 12px 12px; }
 .bo-marque { padding: 6px 10px 20px; }
-.bo-marque .marque { font-size: 27px; }
+.bo-plaque { display: inline-flex; padding: 8px 10px; border-radius: 12px; background: var(--blanc); }
+.bo-plaque img { display: block; height: 34px; width: auto; }
 .bo-marque small { display: block; font-size: 12.5px; color: var(--gris-sur-noir); margin-top: 6px; }
 .bo-menu ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .bo-menu li button { width: 100%; height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 12px; font-size: 14.5px; font-weight: 600; color: var(--texte-sur-noir); }
@@ -674,11 +688,28 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .demande.mis { background: var(--jaune-pale); box-shadow: inset 0 0 0 2px var(--jaune); }
 .vide { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--gris-600); line-height: 1.4; }
 .vide .ic { color: var(--vert); }
+.vehs.serre .veh { padding: 2px 0; gap: 10px; }
+.vehs.serre .veh-c b, .vehs.serre .veh-c span, .vehs.serre .veh-c small { line-height: 1.25; }
+.vehs.serre .veh.mis { padding: 4px 10px; }
+.vehs.serre .veh-n { width: 34px; height: 34px; font-size: 13px; }
+.vehs.serre .veh-c b { font-size: 14px; }
+.bo-intro { font-size: 13px; line-height: 1.45; color: var(--gris-800); display: flex; flex-direction: column; gap: 6px; max-width: 820px; flex: none; }
+.bo-notice { border-radius: 12px; padding: 12px 16px; font-size: 14px; font-weight: 600; line-height: 1.45; flex: none; }
+.bo-notice.ok { background: var(--vert-clair); color: var(--vert); }
+.bo-notice.attention { background: var(--jaune-clair); box-shadow: inset 0 0 0 1.5px var(--jaune); color: var(--noir); font-weight: 400; }
+.bo-notice.attention > div { display: flex; align-items: flex-start; gap: 10px; }
+.bo-notice.attention .ic { flex: none; }
+.bo-proposition { display: inline-block; margin: 8px 0 0 32px; padding: 2px 10px; border: 1.5px dashed var(--noir); border-radius: 8px; font-size: 12px; font-weight: 600; }
+/* Actions de « Courses » : présentation compacte, zone tactile d'au moins 48 px (charte) */
+.bo-lien { display: flex; align-items: center; min-height: 48px; font-weight: 700; font-size: 13px; text-decoration: underline; }
+.bo-mini.bo-actualiser { height: 48px; }
+.msg-attention { background: var(--jaune-clair); color: var(--noir); }
 .bo-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .bo-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--gris-600); padding: 6px 10px; border-bottom: 1px solid var(--gris-200); }
 .bo-table td { padding: 8px 10px; border-bottom: 1px solid var(--gris-100); }
 .bo-table .num { text-align: right; }
-.bo-table tr.nouv td { background: var(--jaune-pale); }
+.bo-table tbody th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--gris-100); font-size: 13.5px; font-weight: 700; color: var(--noir); white-space: nowrap; }
+.bo-table tr.nouv th, .bo-table tr.nouv td { background: var(--jaune-pale); }
 .bo-table.compacte td { padding: 7px 8px; }
 .bo-table.compacte th { padding: 6px 8px; }
 .bo-table tfoot td { border-bottom: 0; padding-top: 10px; }
@@ -862,6 +893,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 /* Contrôle avant service : bouton inactif, raison écrite juste au-dessus (pas seulement une couleur) */
 .chf-raison { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 16.5px; font-weight: 600; line-height: 1.3; color: var(--noir); }
 .chf-raison.ok { color: var(--vert); }
+/* Carte grise « Hors service » de l'accueil du chauffeur (README 63) */
+.hs-carte { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 16px; background: var(--gris-50); border: 2px solid var(--gris-200); }
+.hs-carte .chf-h1 { margin: 0; }
 .chf-actions .btn-d:disabled { background: var(--gris-200); color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
 .chf-actions .btn-p:disabled { background: var(--gris-200); color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
 /* Avertissement « relevé élevé » : dernier relevé, relevé saisi, écart */
@@ -970,3 +1004,472 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-avis.echec p { display: flex; align-items: flex-start; gap: 10px; }
 .chf-avis.echec em { display: block; margin-top: 4px; font-style: normal; font-weight: 500; }
 .chf-avis.echec .btn:disabled { background: var(--gris-200); color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
+
+/* Annulation de la course par le chauffeur : saisie du motif sur le panneau noir (gabarit « course ») */
+.chf-course .champ.ann { height: auto; min-height: 92px; padding: 10px 14px; background: var(--blanc); border-color: var(--blanc); font-size: 18px; border-radius: 14px; }
+.chf-course .champ.ann textarea { height: 72px; line-height: 1.35; font-family: inherit; }
+.chf-course .champ.ann textarea::placeholder { color: #5C5F57; opacity: 1; }
+.chf-course .champ.ann:focus-within { border-color: var(--jaune); box-shadow: 0 0 0 3px var(--jaune); }
+.chf-course .ann-compte { margin-top: -6px; text-align: right; font-size: 14px; color: var(--gris-sur-noir); }
+.chf-course .ann-lbl { font-size: 15px; font-weight: 700; color: var(--texte-sur-noir); }
+
+/* Annulation par le chauffeur : zone qui défile (statut, lieu, titre, champ, compteur) et bloc fixe (raison, boutons). L'indice de
+   défilement reprend le composant de l'app (_HintedScroll) : dégradé de 24 dp aux couleurs du fond, flèche de 24 dp, aucun toucher. */
+.chf-pan.chf-ann { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.chf-ann .chf-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chf-ann .chf-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; }
+.chf-ann .chf-defile > * { flex: none; }
+.chf-ann .chf-defile::-webkit-scrollbar { display: none; }
+.chf-dispo:has(.chf-ann) .chf-carte { min-height: 24px; }
+.chf-dispo:has(.chf-ann) .chf-carte:has(.tab-hl) { min-height: 78px; }
+.chf-ann .chf-fixe { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.indice-defile { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; align-items: flex-end; justify-content: center; pointer-events: none; color: var(--blanc); background: linear-gradient(to bottom, rgba(20,20,20,0), var(--noir)); }
+.indice-defile[hidden] { display: none; }
+.chf-course .champ.ann.verrou { border-color: #6F7268; }
+.chf-course .champ.ann.verrou textarea { color: var(--noir); -webkit-text-fill-color: var(--noir); opacity: 1; cursor: not-allowed; }
+
+/* Rappel d'un encaissement en espèces en file ou refusé (L1-PAY-01, #199, proposition 52). Toute la carte est un bouton. */
+.chf-rappel { flex: none; display: grid; grid-template-columns: 30px 1fr; column-gap: 12px; row-gap: 4px; align-items: start; width: 100%; min-height: 64px; padding: 12px 14px; border: 0; border-radius: 16px; text-align: left; font: inherit; cursor: pointer; }
+.chf-rappel-ic { grid-row: 1; padding-top: 1px; }
+.chf-rappel-t { grid-column: 2; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chf-rappel-t b { font-size: 17px; font-weight: 800; line-height: 1.2; }
+.chf-rappel-t span { font-size: 15.5px; font-weight: 500; line-height: 1.3; }
+.chf-rappel-t small { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chf-rappel-voir { grid-column: 2; display: inline-flex; align-items: center; gap: 2px; justify-self: end; min-height: 32px; font-size: 15.5px; font-weight: 800; }
+.chf-rappel-voir span { text-decoration: underline; text-underline-offset: 3px; }
+.chf-pan .chf-rappel.file { background: var(--noir-2); color: var(--blanc); box-shadow: inset 5px 0 0 var(--jaune); }
+.chf-pan .chf-rappel.file .chf-rappel-ic, .chf-pan .chf-rappel.file .chf-rappel-voir { color: var(--jaune); }
+.chf-pan .chf-rappel.file small { color: var(--gris-sur-noir); }
+.chf-rappel.refus { background: var(--jaune-clair); color: var(--noir); box-shadow: inset 0 0 0 2px var(--jaune); }
+.chf-rappel.refus small { color: var(--gris-800); }
+.chf-serv .chf-rappel.file { background: var(--gris-50); color: var(--noir); box-shadow: inset 5px 0 0 var(--jaune), inset 0 0 0 1.5px var(--gris-200); }
+.chf-serv .chf-rappel.file small { color: var(--gris-600); }
+.chf-rappel.court { padding: 10px 12px; row-gap: 2px; }
+.chf-rappel.court .chf-rappel-t b { font-size: 16px; }
+.chf-rappel.court .chf-rappel-t span { font-size: 14.5px; }
+.chf-rappel.court .chf-rappel-t small { display: none; }
+.chf-rappel.court .chf-rappel-voir { min-height: 28px; font-size: 15px; }
+.chf-pan .chf-rappel { padding: 10px 12px; }
+/* Course concernée par le rappel : encaissement refusé, centré sur le panneau noir */
+.suivi-refus { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.suivi-refus .icone-ronde { width: 56px; height: 56px; color: var(--noir); }
+.suivi-refus p { font-size: 16.5px; line-height: 1.4; font-weight: 500; text-wrap: balance; }
+.suivi-refus small { font-size: 14px; font-weight: 600; color: var(--gris-sur-noir); font-variant-numeric: tabular-nums; }
+
+/* Signalement d'un passager (L1-SAF-02, proposition 58) : porte d'entrée secondaire dans le message de « Disponible » après l'annulation (48 dp) */
+.chf-dispo .msg-bloc { display: flex; flex-direction: column; gap: 8px; }
+.chf-dispo .msg-bloc .chf-sig-lien { height: 48px; font-size: 17px; flex: none; }
+.chf-course .sig-aide { margin: -6px 0 0; font-size: 15px; line-height: 1.3; color: var(--texte-sur-noir); }
+
+/* Annulation par le passager (L1-RID-04, issue #652, proposition 59). Zone qui défile (titre, rappel, question, choix) avec l'indice de
+   défilement de l'app (24 dp, dégradé aux couleurs du fond, flèche, aucun toucher) ; raison et boutons fixés en bas. */
+.p-annuler { overflow: hidden; gap: 12px; }
+.p-annuler .ann-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.p-annuler .ann-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.p-annuler .ann-defile > * { flex: none; }
+.p-annuler .ann-defile::-webkit-scrollbar { display: none; }
+.p-annuler .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
+.p-annuler .ann-fixe { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.p-annuler .msg.grand { align-items: center; }
+.p-annuler .msg .spinner { border-width: 3px; }
+.disque-noir { display: inline-flex; flex: none; padding: 4px; border-radius: 50%; background: var(--noir); }
+.motifs { display: flex; flex-direction: column; gap: 8px; }
+.motif { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--gris-400); font-size: 16.5px; font-weight: 600; line-height: 1.2; }
+.motif .radio { width: 24px; height: 24px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--gris-600); }
+.motif.on { background: var(--jaune-pale); box-shadow: inset 0 0 0 2.5px var(--noir); }
+.motif.on .radio { background: radial-gradient(circle, var(--noir) 0 5px, transparent 5.5px); box-shadow: inset 0 0 0 2px var(--noir); }
+.motif:disabled { cursor: default; }
+.motif:disabled:not(.on) { color: var(--gris-600); }
+.p-annuler-refus .texte { max-width: 300px; }
+.p-annuler .btn:disabled { color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
+
+/* Course annulée par le passager ou l'opérateur (L1-RID-04, issue #654) : carte blanche qui porte l'annulation, lisible en plein soleil ;
+   pas de rouge (réservé à l'alerte) ; l'icône est doublée du titre. */
+.paie-carte.annulee { gap: 12px; padding: 18px; }
+.paie-carte.annulee .paie-tete { gap: 14px; }
+.paie-carte.annulee .paie-tete b { font-size: 30px; line-height: 1.1; }
+.paie-carte.annulee .icone-noire { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--noir); color: var(--blanc); display: flex; align-items: center; justify-content: center; }
+.chf-course .paie-carte.annulee p.annulee-qui { font-size: 21px; font-weight: 700; line-height: 1.3; }
+.chf-course .paie-carte.annulee p.annulee-lieu { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 2px solid var(--gris-200, #E2E4DB); font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--noir); }
+
+/* ---------- Mise en service du téléphone de test, recette seulement (ADR 0087, proposition 61) ----------
+   Partie haute noire avec le logo et la pastille « Recette » ; feuille blanche ; zone qui défile avec l'indice de l'app, actions fixées en bas. */
+.pastille-recette { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--jaune); color: var(--noir); font-size: 15px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.chf-h1.ms-ok { display: flex; align-items: center; gap: 8px; color: var(--vert); }
+.chf-rec-bande { align-self: stretch; padding: 3px 12px; border-radius: 10px; background: var(--jaune); color: var(--noir); font-size: 14px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; text-align: center; }
+.chf-rec .chf-bas, .chf-def .chf-bas { overflow: hidden; }
+.chf-rec .chf-corps, .chf-def .chf-corps { gap: 0; }
+.chf-rec .chf-defwrap, .chf-def .chf-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chf-rec .chf-defile, .chf-def .chf-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
+.chf-rec .chf-defile > *, .chf-def .chf-defile > * { flex: none; }
+.chf-rec .chf-defile::-webkit-scrollbar, .chf-def .chf-defile::-webkit-scrollbar { display: none; }
+.chf-rec .indice-defile, .chf-def .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
+.chf-rec .chf-actions, .chf-def .chf-actions { gap: 8px; padding-top: 10px; }
+.chf-rec .chf-raison, .chf-def .chf-raison { align-items: flex-start; font-size: 15px; font-weight: 600; line-height: 1.3; padding: 0 2px; }
+.chf-rec .chf-raison .ic, .chf-def .chf-raison .ic { margin-top: 1px; }
+.chf-rec .chf-raison.ok, .chf-def .chf-raison.ok { color: var(--vert); }
+.chf-rec .chf-sous, .chf-def .chf-sous { margin-top: -6px; }
+.chf-rec .chf-centre, .chf-def .chf-centre { gap: 10px; padding-top: 0; }
+.chf-rec .chf-centre .spinner, .chf-def .chf-centre .spinner { margin-top: 4px; }
+/* Message d'avertissement (jaune clair), jamais rouge : le rouge reste réservé à l'alerte */
+.msg-av { background: var(--jaune-clair); color: var(--noir); box-shadow: inset 0 0 0 2px var(--jaune); }
+.msg-av .ic { color: var(--noir); }
+.msg-av b { display: block; font-weight: 800; }
+/* Champ de l'identifiant : police à chasse fixe, trois lignes ; refus = contour noir épais, sans rouge */
+.chf-rec .lbl.ms-lbl-champ, .chf-def .lbl.ms-lbl-champ { margin: 2px 0 -4px; font-size: 15px; }
+.ms-champ { height: auto; padding: 8px 12px; background: var(--gris-50); font-size: 16px; }
+.ms-champ textarea { height: 66px; line-height: 1.35; font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 15.5px; overflow-wrap: anywhere; }
+.ms-champ textarea::placeholder { color: var(--gris-600); opacity: 1; font-family: var(--police); }
+.ms-champ.ms-err { border: 3px solid var(--noir); background: var(--blanc); padding: 6.5px 10.5px; }
+.ms-forme { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.3; color: var(--gris-800); }
+.ms-forme span { font-weight: 700; }
+.ms-forme code { font-size: 14px; padding: 4px 8px; overflow-wrap: anywhere; }
+.ms-refus { margin-top: 0; padding: 10px 12px; font-size: 15px; line-height: 1.35; }
+/* Cartes de la clé : identifiant, empreinte, clé publique */
+.ms-carte { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 16px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px var(--gris-200); }
+.ms-lbl { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+.ms-id { font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.ms-id b { font-weight: 800; }
+.ms-pre { color: var(--gris-600); }
+.ms-leg { font-size: 14px; line-height: 1.3; color: var(--gris-800); }
+.ms-emp { display: flex; flex-direction: column; gap: 2px; font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 18px; font-weight: 800; letter-spacing: .02em; line-height: 1.2; }
+.ms-pem { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--blanc); box-shadow: inset 0 0 0 1.5px var(--gris-200); font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--gris-800); }
+.ms-carte .btn { margin-top: 2px; }
+.ms-enrol .ic { color: var(--noir); }
+
+/* Porte discrète vers l'écran de la clé, sur la connexion de recette (ADR 0040, Conséquences) */
+.ms-porte { align-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; margin-top: 4px; padding: 0 16px; font-size: 16px; font-weight: 700; text-decoration: underline; color: var(--noir); }
+/* Écran de la clé : densité resserrée pour que les trois cartes et les deux légendes tiennent à 100 % */
+.chf-rec .chf-nat, .chf-def .chf-nat { padding: 6px 16px 6px; }
+.chf-rec .chf-bas, .chf-def .chf-bas { padding-top: 12px; }
+.chf-rec:has(.ms-pem) .chf-defile { gap: 6px; }
+.chf-rec:has(.ms-pem) .chf-h1 { font-size: 22px; }
+.chf-rec:has(.ms-pem) .ms-carte { padding: 6px 12px; gap: 3px; }
+.chf-rec:has(.ms-pem) .ms-emp { font-size: 17px; line-height: 1.15; }
+.chf-rec:has(.ms-pem) .ms-pem { padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+.chf-rec:has(.ms-pem) .ms-leg { font-size: 14px; line-height: 1.25; }
+.chf-h1.ms-noir { color: var(--noir); }
+
+/* Noter la course (L1-SAF-02, issue #704, proposition 62). Même gabarit que l'annulation (.p-annuler) : zone qui défile, ligne d'état et boutons fixés. */
+.p-noter .ann-defile { gap: 12px; }
+.note-valeur { text-align: center; font-size: 16.5px; font-weight: 700; line-height: 1.3; color: var(--gris-600); min-height: 22px; font-variant-numeric: tabular-nums; }
+.note-valeur.choisie { color: var(--noir); }
+.note-comm { display: flex; flex-direction: column; gap: 8px; }
+.note-lib { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.note-lib span { font-size: 13.5px; font-weight: 500; color: var(--gris-600); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.p-noter .champ.zone { padding: 10px 14px; font-size: 16.5px; }
+.p-noter .champ.zone.verrou { background: var(--gris-50); border-color: var(--gris-400); }
+.p-noter .champ.zone textarea { color: var(--noir); -webkit-text-fill-color: var(--noir); opacity: 1; }
+.p-noter .note-aide { align-items: flex-start; }
+.p-noter .note-aide .ic { margin-top: 1px; }
+.p-noter .succes-ligne h1 { line-height: 1.15; }
+.p-noter-ok .etoiles.lecture { margin-top: 2px; }
+.p-noter-ok .note-valeur { margin-top: -4px; }
+/* Clavier ouvert (simulé pour les captures : le script pose la classe) : la page garde la place au-dessus d'un clavier de 300 dp ; « Retour à l'accueil »
+   et la ligne d'état « Votre note sera envoyée à FIDJU. » disparaissent le temps de la saisie (elles reviennent à la fermeture du clavier) pour laisser la place au champ ; « Envoyer et terminer » reste, et la ligne d'état reste aussi quand elle explique pourquoi il est inactif ou ce qui a échoué. */
+.appareil.clavier-sim .p-noter { bottom: 300px; padding-bottom: 12px; }
+.appareil.clavier-sim .p-noter [data-note-quitter], .appareil.clavier-sim .p-noter .msg.pret { display: none; }
+.appareil.clavier-sim::before { content: 'Clavier (simulé)'; position: absolute; left: 0; right: 0; bottom: 0; height: 300px; z-index: 60; display: flex; align-items: center; justify-content: center; background: #CFD3CA; color: #2E302B; font-size: 16px; font-weight: 600; }
+
+/* Accueil « Hors service » et sa lecture (README 63) : les boutons grandissent avec le texte, le bloc d'actions défile au-delà de 55 % du panneau */
+.chf-def .chf-actions .tab-btn { height: auto; min-height: 72px; padding-block: 8px; }
+.chf-def .chf-actions .tab-btn2 { height: auto; min-height: 64px; padding-block: 6px; }
+.chf-def .chf-actions { max-height: 330px; overflow-y: auto; }
+
+/* ---------- Back-office réel : fermeture d'un service oublié (proposition 64, issue #735) ----------
+   Reprend les jetons de backoffice/src/styles.css : menu noir de 264 px avec le logo sur plaque blanche, page sur fond #F6F6F2,
+   blocs blancs, volet de 460 px sous un voile à 55 %. Classes en .fsb : aucune règle des écrans existants n'est touchée. */
+.fsb { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100%; position: relative; overflow: hidden; background: #F6F6F2; color: var(--noir); font-family: var(--police); font-size: 16px; line-height: 1.4; }
+.fsb button { font-family: inherit; }
+.fsb-side { display: flex; flex-direction: column; padding: 24px 16px; background: var(--noir); color: #F2F2F2; min-height: 0; }
+.fsb-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 12px 24px; }
+.fsb-plaque { display: inline-flex; padding: 10px; border-radius: 14px; background: #FFFFFF; }
+.fsb-plaque img { display: block; width: 166px; height: 40px; }
+.fsb-zone { color: #B8B8B8; font-size: 14px; }
+.fsb-side nav { flex: 1; min-height: 0; overflow: hidden; }
+.fsb-nav { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.fsb-lien { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0 12px; border-radius: 12px; color: #F2F2F2; font-size: 16px; font-weight: 500; text-align: left; }
+.fsb-lien:hover { background: #2B2B2B; }
+.fsb-lien.on { background: var(--jaune); color: var(--noir); font-weight: 700; }
+.fsb-side :focus-visible { outline-color: var(--jaune); }
+.fsb-ctx { margin: 16px 12px 0; color: #B8B8B8; font-size: 14px; }
+.fsb-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fsb-top { display: flex; align-items: center; justify-content: flex-end; gap: 24px; min-height: 72px; padding: 12px 40px; background: #FFFFFF; border-bottom: 1px solid var(--gris-200); flex: none; }
+.fsb-user { display: flex; align-items: center; gap: 12px; }
+.fsb-user b { display: block; font-weight: 700; }
+.fsb-user div span { display: block; color: #4A4A4A; font-size: 14px; }
+.fsb-av { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--noir); color: var(--jaune) !important; font-weight: 700; font-size: 16px !important; }
+.fsb-contenu { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 40px; }
+.fsb-entete { margin-bottom: 16px; }
+.fsb-entete h1 { font-size: 28px; font-weight: 700; }
+.fsb-entete p { margin: 8px 0 0; max-width: 720px; color: #4A4A4A; line-height: 1.5; }
+.fsb-bloc { margin-bottom: 24px; padding: 16px 20px 20px; border-radius: 18px; background: #FFFFFF; box-shadow: 0 0 0 1px var(--gris-200); }
+.fsb-bloc h2 { font-size: 20px; font-weight: 800; margin-bottom: 12px; }
+.fsb-planning { padding-bottom: 14px; }
+.fsb-planning h2 { margin-bottom: 4px; }
+.fsb-intro { margin: -4px 0 12px; max-width: 720px; color: #4A4A4A; line-height: 1.5; }
+.fsb-filtres { display: flex; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.fsb-filtres span { padding: 10px 14px; border-radius: 12px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px #8A8A84; color: var(--gris-800); font-size: 14px; }
+.fsb-tableau { overflow-x: auto; border-radius: 12px; }
+.fsb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fsb-table th, .fsb-table td { padding: 8px 8px; border-bottom: 1px solid var(--gris-200); text-align: left; vertical-align: middle; }
+.fsb-table thead th { color: var(--gris-600); font-size: 12.8px; font-weight: 600; white-space: nowrap; }
+.fsb-table tbody th { font-weight: 700; }
+.fsb-table td, .fsb-table tbody th { white-space: nowrap; }
+.fsb-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.fsb-fort { font-weight: 700; }
+.fsb-sub { display: block; max-width: 150px; white-space: normal; color: var(--gris-600); font-size: 12.8px; font-weight: 400; line-height: 1.3; }
+.fsb-mute { color: var(--gris-600); }
+.fsb-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fsb-mis td, .fsb-mis th { background: #FFF8E1; }
+.fsb-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12.8px; font-weight: 700; white-space: nowrap; }
+.fsb-b-ouvert { background: var(--vert); color: #FFFFFF; }
+.fsb-b-ferme { background: var(--gris-50); color: var(--gris-600); box-shadow: inset 0 0 0 1px #8A8A84; }
+.fsb-b-valider { background: var(--jaune-clair); color: #6E5200; box-shadow: inset 0 0 0 1.5px var(--jaune); }
+/* Action de la ligne : lien souligné de 48 px de haut, comme « Annuler la course » (charte, composant Lien) */
+.fsb-lienact { display: flex; align-items: center; min-height: 48px; margin-left: -8px; padding: 0 8px; color: var(--noir); font-size: 14.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.fsb-lienact:hover { text-decoration-thickness: 2px; }
+/* Boutons (charte : 48 px dans le back-office) */
+.fsb-b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 48px; min-height: 48px; padding: 0 18px; border-radius: 14px; font-size: 15px; font-weight: 700; text-align: center; }
+.fsb-b-p { background: var(--jaune); color: var(--noir); }
+.fsb-b-p:hover:not(:disabled) { background: #EDB80F; }
+.fsb-b-s { background: #FFFFFF; color: var(--noir); box-shadow: inset 0 0 0 2px var(--noir); }
+.fsb-b-s:hover:not(:disabled) { background: var(--gris-50); }
+.fsb-b-petit { padding: 0 14px; border-radius: 12px; font-size: 14px; }
+.fsb-b:disabled { background: var(--gris-200); color: var(--gris-600); box-shadow: none; cursor: not-allowed; }
+.fsb-fin { margin-top: 8px; }
+/* Messages : jaune clair pour un avertissement ou un refus, vert clair pour un succès ; le rouge reste à l'alerte de sécurité */
+.fsb-msg { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: 14px; line-height: 1.45; }
+.fsb-msg .ic { margin-top: 1px; }
+.fsb-msg b { display: block; font-weight: 800; }
+.fsb-msg p { margin: 4px 0 0; font-size: 15px; }
+.fsb-msg-av { background: var(--jaune-clair); box-shadow: inset 0 0 0 1.5px var(--jaune); color: var(--noir); }
+.fsb-msg-in { background: var(--gris-50); box-shadow: inset 0 0 0 1px var(--gris-300); color: var(--noir); }
+.fsb-msg-ok { background: var(--vert-clair); color: var(--vert); font-weight: 600; }
+.fsb-msg-ok b { display: inline; }
+.fsb-bloc > .fsb-msg { margin-bottom: 12px; }
+.fsb-msg[tabindex="-1"]:focus { outline: 3px solid var(--noir); outline-offset: 2px; }
+.fsb-dr { font-weight: 600; }
+/* Volet de 460 px sous un voile à 55 %, comme le volet du back-office réel */
+.fsb-voile { position: absolute; inset: 0; background: rgb(20 20 20 / 55%); z-index: 20; }
+.fsb-volet { position: absolute; top: 0; right: 0; bottom: 0; width: 460px; z-index: 21; display: flex; flex-direction: column; background: #FFFFFF; box-shadow: -20px 0 40px rgb(0 0 0 / 18%); }
+.fsb-vtete { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px 14px; border-bottom: 1px solid var(--gris-200); flex: none; }
+.fsb-vtete h2 { font-size: 19.2px; font-weight: 800; }
+.fsb-vtete .fsb-b { flex: none; white-space: nowrap; }
+.fsb-vtete p { margin: 4px 0 0; color: var(--gris-600); font-size: 14px; }
+.fsb-vcorps { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+.fsb-recap { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--gris-50); display: flex; flex-direction: column; gap: 5px; }
+.fsb-recap div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.fsb-recap dt { color: var(--gris-600); font-size: 14px; font-weight: 600; }
+.fsb-recap dd { margin: 0; text-align: right; font-weight: 700; }
+.fsb-recap small { display: block; color: var(--gris-600); font-size: 12.8px; font-weight: 400; }
+.fsb-champ { display: flex; flex-direction: column; gap: 6px; }
+.fsb-champ label { font-weight: 600; }
+.fsb-saisie { display: flex; align-items: center; min-height: 48px; border-radius: 12px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px #8A8A84; }
+.fsb-saisie:focus-within { background: #FFFFFF; box-shadow: inset 0 0 0 2px var(--noir); }
+.fsb-saisie input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; background: transparent; font-size: 17px; font-variant-numeric: tabular-nums; }
+.fsb-saisie input:focus-visible { outline: none; }
+.fsb-unite { padding-right: 14px; color: var(--gris-600); font-weight: 600; }
+/* Champ refusé : contour épais, icône et phrase ; la couleur ne porte pas seule le refus */
+.fsb-inv { background: #FFFFFF; box-shadow: inset 0 0 0 3px var(--noir); }
+.fsb-fe { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+.fsb-aide { font-size: 14px; color: var(--gris-600); }
+.fsb-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: auto -22px -22px; padding: 12px 22px 16px; position: sticky; bottom: -22px; background: #FFFFFF; border-top: 1px solid var(--gris-200); }
+.fsb-confirm { font-size: 18px; font-weight: 800; }
+.fsb-h4 { font-size: 15px; font-weight: 800; margin: 2px 0 0; }
+.fsb-effets { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; }
+.fsb-texte { font-size: 15px; line-height: 1.5; }
+.fsb-note { font-size: 14.5px; color: var(--gris-800); }
+.fsb-ico { flex: none; }
+.fsb-remise { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--noir); }
+.fsb-remise b { display: block; }
+.fsb-remise span:not(.fsb-badge) { font-size: 14px; color: var(--gris-600); }
+.fsb-attente { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.fsb-spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--jaune-clair); border-top-color: var(--noir); animation: tourne .9s linear infinite; }
+.fsb-cas { padding: 10px 14px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--gris-300); }
+.fsb-cas b { display: block; font-weight: 800; }
+.fsb-cas > span { display: block; font-size: 13.5px; color: var(--gris-600); }
+.fsb-cas p { margin: 6px 0 0; font-size: 15px; line-height: 1.45; }
+.fsb-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fsb-mini caption { text-align: left; padding-bottom: 6px; }
+.fsb-mini th, .fsb-mini td { padding: 7px 8px; border-bottom: 1px solid var(--gris-200); text-align: left; vertical-align: top; }
+.fsb-mini thead th { color: var(--gris-600); font-size: 12.8px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .fsb-spin { animation-duration: 3s; } }
+/* Erreur de saisie du volet (charte : rouge clair, texte et contour du champ rouges ; le refus reste lisible sans la couleur par l'icône et le titre) */
+.fsb-msg-er { background: var(--rouge-clair); color: var(--rouge); box-shadow: inset 0 0 0 1.5px var(--rouge); }
+.fsb-msg-er p { color: var(--rouge); }
+.fsb-saisie.fsb-inv { background: #FFFFFF; box-shadow: inset 0 0 0 3px var(--rouge); }
+.fsb-fe { color: var(--rouge); }
+.fsb-msg-er .fsb-dr { font-size: 14px; font-weight: 600; margin: 6px 0 0; }
+.fsb-confirm { font-size: 20px; font-weight: 800; margin: 0; }
+
+/* ---------- Back-office : bandeau compact des alertes de sécurité (issue #771) ---------- */
+/* Géométrie du back-office livré : menu 264 px, contenu de 936 px à 1280 px, carte de 440 à 720 px */
+.bo-reel { grid-template-columns: 264px 1fr; container-type: size; }
+.bo-reel .bo-main { overflow-y: auto; }
+.bo-reel .bo-contenu { flex: none; padding: 32px 40px 40px; overflow: visible; }
+.sa-compte { justify-content: flex-end; gap: 12px; padding: 0 40px; }
+.sa-compte b, .sa-compte div span { display: block; }
+.sa-titre-page { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sa-titre-page h1 { font-size: 28px; font-weight: 700; }
+.sa-intro { margin: 9px 0 0; font-size: 16px; line-height: 24px; color: var(--gris-800); }
+.sa-mode { display: block; max-width: 820px; margin: 8px 0 16px; font-size: 16px; line-height: 24px; color: var(--gris-800); }
+.sa-mode > span { display: inline-block; margin-right: 8px; padding: 0 10px; border-radius: 999px; background: var(--vert); color: var(--blanc); font-size: 13px; font-weight: 700; }
+.sa { margin-bottom: 16px; padding: 8px; border-radius: 18px; background: var(--rouge-clair); box-shadow: inset 0 0 0 2px var(--rouge); }
+.sa-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 0 8px 4px; line-height: 24px; }
+.sa-tete h2 { font-size: 17px; font-weight: 800; color: var(--rouge); }
+.sa-tete p { font-size: 14px; font-weight: 600; }
+.sa-tete .sa-defiler { margin-left: auto; }
+.sa-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sa-liste + .sa-liste { margin-top: 6px; }
+/* Seules les alertes accusées défilent, au-delà de trois alertes */
+.sa-liste.bornee { max-height: calc(var(--sa-vis) * 70px - 6px); overflow-y: auto; scroll-snap-type: y mandatory; }
+/* Les lignes d'alertes gardées font 68 px : avec elles, la hauteur des lignes visibles est calculée (proposition 70) */
+.sa-liste.bornee:has(.sg) { max-height: var(--sa-h); }
+.sa-liste.bornee:has(.ouverte) { max-height: calc(var(--sa-vis) * 70px + 102px); }
+.sa-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "qui plier actions" "det det det"; align-items: center; column-gap: 12px; flex: none; min-height: 64px; padding: 3px 12px; border-radius: 12px; scroll-snap-align: start; }
+.sa-carte.aaccuser { background: var(--rouge); color: var(--blanc); }
+.sa-carte.accusee { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 3px var(--rouge); }
+.sa-carte.choisie { box-shadow: inset 0 0 0 4px var(--noir); }
+/* Accusée et choisie : le contour rouge de l'accusé reste, un anneau noir à l'intérieur marque la sélection */
+.sa-carte.accusee.choisie { box-shadow: inset 0 0 0 3px var(--rouge), inset 0 0 0 6px var(--noir); }
+.sa-qui { grid-area: qui; min-width: 0; font-variant-numeric: tabular-nums; }
+.sa-qui p { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 22px; }
+.sa-qui b { font-size: 17px; font-weight: 800; }
+.sa-num { font-size: 13px; }
+.sa-statut { padding: 0 9px; border-radius: 999px; font-size: 12.5px; line-height: 20px; font-weight: 700; }
+.aaccuser .sa-statut { background: var(--blanc); color: var(--rouge); }
+.accusee .sa-statut { background: var(--rouge); color: var(--blanc); }
+.sa-qui .sa-heure { display: block; font-size: 13px; line-height: 18px; font-weight: 600; }
+.sa-sms { font-weight: 800; }
+.sa-carte.ouverte { padding-bottom: 8px; }
+.sa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; min-width: 48px; padding: 0 12px; border-radius: 12px; background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 2px var(--noir); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.sa-plier { grid-area: plier; background: transparent; }
+.aaccuser .sa-plier { color: var(--blanc); box-shadow: inset 0 0 0 2px var(--blanc); }
+.sa-plier[aria-expanded="true"] .ic { transform: rotate(180deg); }
+.sa-actions { grid-area: actions; display: grid; grid-template-columns: 160px 148px 124px; align-items: center; justify-items: stretch; gap: 8px; }
+/* Alerte de sécurité gardée sur le téléphone (proposition 69) : fond blanc et contour noir en tirets, jamais le rouge plein d'une alerte reçue */
+.sa-carte.sg { display: flex; flex-wrap: wrap; background: var(--blanc); color: var(--noir); }
+.sa-carte.sg .sa-qui { flex: 1 1 420px; }
+.sa-carte.sg .sa-qui p { flex-wrap: wrap; white-space: normal; }
+.sa-carte.sg-ouverte { border: 2px dashed var(--noir); }
+.sa-carte.sg-pec { border: 2px dashed var(--gris-600); }
+.sg .sa-qui p .ic { flex: none; }
+.sg .sa-statut { background: var(--noir); color: var(--blanc); }
+.sg-pec .sa-statut { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 1px var(--gris-600); }
+.sg-btn { width: 160px; flex: none; margin-left: auto; }
+.sg-ack { flex: none; margin-left: auto; text-align: right; font-size: 13px; font-weight: 700; line-height: 18px; }
+.sg-recue { display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px 0 0; padding: 4px 12px; border-radius: 10px; background: var(--vert-clair); color: var(--vert); font-size: 14px; font-weight: 700; }
+.sg-recue .ic { flex: none; }
+.sa-sanspos { text-align: center; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.aaccuser :focus-visible, .sa-carte.aaccuser:focus-visible { outline-color: var(--blanc); }
+.sa-det { grid-area: det; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 0 2px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.sa-det[hidden] { display: none; }
+.sa-pers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; margin: 0; }
+.sa-pers dt { font-size: 13px; font-weight: 700; }
+.sa-pers dd { margin: 0; overflow-wrap: anywhere; }
+.sa-fort { font-weight: 700; }
+.sa-comm { width: 100%; }
+.sa-comm p:first-child { font-size: 13px; font-weight: 700; color: var(--gris-600); }
+.sa-rangee { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 20px; align-items: start; }
+.sa-rangee .bo-carte { height: clamp(240px, calc(100cqh - var(--sa-h) - 310px), 720px); }
+.sa-rangee .bo-legende { position: static; flex-wrap: wrap; margin-top: 10px; box-shadow: none; background: transparent; padding: 0; }
+.sa-zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: var(--blanc); box-shadow: 0 0 0 2px rgba(20,20,20,.15); }
+.sa-zoom button { width: 48px; height: 48px; font-size: 24px; font-weight: 700; }
+.sa-zoom button + button { border-top: 1px solid var(--gris-200); }
+.sa-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bo-reel .fermer { width: 48px; height: 48px; }
+/* ---------- Chauffeur : signalement non envoyé après une course passée devant (proposition 66) ---------- */
+.chf-retour { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: var(--jaune-clair); border-left: 5px solid var(--jaune); color: var(--noir); }
+.chf-retour-t { display: flex; gap: 10px; align-items: flex-start; }
+.chf-retour-t .ic { flex: none; margin-top: 1px; }
+.chf-retour-t b { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
+.chf-retour-t span { display: block; margin-top: 2px; font-size: 16px; font-weight: 500; line-height: 1.3; }
+.chf-retour-t small { display: block; margin-top: 4px; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.btn-contour-noir { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 2px var(--noir); }
+.chf-pan .chf-retour .btn { height: 64px; flex: none; }
+/* Tant que l'avis est là, le nom du chauffeur se replie et l'état tient sur deux lignes ; à texte agrandi, les compteurs aussi */
+.chf-dispo.avec-retour .chf-ident, .chf-dispo.avec-retour .chf-etat:not(.hl) span:last-child { display: none; }
+.chf-dispo.avec-retour .chf-etat { padding: 8px 16px; }
+.chf-dispo.avec-retour .chf-etat b { font-size: 28px; }
+.chf-dispo.avec-retour .chf-etat-ic { flex: none; }
+.texte-grand .chf-dispo.avec-retour .compteurs { display: none; }
+.texte-grand .chf-dispo.avec-retour .chf-pan { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+.texte-grand .chf-dispo.avec-retour .chf-etat.hl { padding-top: 6px; padding-bottom: 6px; }
+
+
+/* ---------- Back-office : actions gardées sur un téléphone (issue #783, proposition 68). Grille du back-office réel : carte et colonne de 336 px. ---------- */
+.ag-entete h1 { margin: 0; }
+.ag-entete .ag-mode { display: block; max-width: 760px; font-size: 14px; }
+.ag-grille { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 20px; align-items: start; }
+.ag-carte-geo { position: relative; height: 480px; overflow: hidden; border-radius: 18px; box-shadow: 0 0 0 1px var(--gris-200); }
+.ag-carte-geo .carte { display: block; width: 100%; height: 100%; }
+.ag-legende { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; font-size: 14px; color: var(--gris-800); }
+.ag-legende span { display: inline-flex; align-items: center; gap: 6px; }
+.ag-legende i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--jaune); box-shadow: inset 0 0 0 2px var(--noir); }
+.ag-legende .ag-l-dispo { background: var(--vert); box-shadow: none; }
+.ag-legende .ag-l-course { background: var(--noir); }
+.ag-legende .ag-l-hors { background: #B9BCB3; box-shadow: none; }
+.ag-legende .ag-l-zone { border-radius: 3px; background: var(--vert-clair); box-shadow: inset 0 0 0 1.5px var(--vert); }
+.ag-legende .ag-l-silent { background: transparent; box-shadow: none; border: 2px dashed var(--noir); }
+.ag-legende .ag-l-sortie { background: #B58A00; box-shadow: none; }
+.ag-legende .ag-l-alerte { background: var(--rouge); box-shadow: none; }
+.ag-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ag-bloc { padding: 16px; border-radius: 18px; background: #FFFFFF; box-shadow: 0 0 0 1px var(--gris-200); }
+.ag-bloc h2 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.25; }
+.ag-lu { margin: 4px 0 12px; font-size: 14px; color: var(--gris-800); }
+.ag-lu p { margin: 0; }
+.ag-lu .ag-avert { margin-top: 4px; color: #6E5200; font-weight: 600; }
+.ag-etat { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--gris-50); color: var(--gris-800); }
+.ag-etat p { display: flex; gap: 8px; margin: 0; }
+.ag-etat .ic { flex: none; }
+.ag-etat-ligne { flex-direction: row; align-items: center; }
+.ag-etat-err { background: var(--rouge-clair); color: var(--rouge); font-weight: 600; }
+.ag-liste, .ag-vehs { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ag-carte { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-radius: 14px; background: var(--jaune-clair); box-shadow: inset 0 0 0 1.5px var(--jaune); }
+.ag-carte p, .ag-carte dl, .ag-carte dd { margin: 0; }
+.ag-tete { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ag-tete h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.ag-veh { display: block; font-size: 14px; font-weight: 600; color: #6E5200; font-variant-numeric: tabular-nums; }
+.ag-badge { flex: none; display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12.8px; font-weight: 700; white-space: nowrap; }
+.ag-b-av { background: #FFFFFF; color: #6E5200; box-shadow: inset 0 0 0 1.5px var(--jaune); }
+.ag-b-fort { background: var(--noir); color: #FFFFFF; }
+.ag-b-neutre { background: #FFFFFF; color: var(--noir); box-shadow: inset 0 0 0 1px #8A8A84; }
+.ag-v-dispo { background: var(--vert); color: #FFFFFF; }
+.ag-v-course { background: var(--noir); color: #FFFFFF; }
+.ag-v-hors { background: var(--gris-50); color: var(--gris-600); box-shadow: inset 0 0 0 1px #8A8A84; }
+.ag-sous { font-size: 14px; font-weight: 800; }
+.ag-nb { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.ag-nb div { display: flex; justify-content: space-between; gap: 12px; }
+.ag-nb dd { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ag-dates { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid #C79A00; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ag-dates div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ag-dates dd { text-align: right; font-weight: 700; }
+.ag-dates small { display: block; font-size: 12.8px; font-weight: 400; color: #6E5200; }
+.ag-ech dt { font-weight: 800; }
+.ag-ech dd { font-weight: 800; }
+.ag-consigne { font-size: 13.5px; line-height: 1.4; }
+.ag-suppr, .ag-depassee { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: #FFFFFF; box-shadow: inset 0 0 0 2px var(--noir); font-size: 14px; line-height: 1.4; }
+.ag-suppr-t, .ag-depassee p:first-child { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
+.ag-suppr .ic, .ag-depassee .ic { flex: none; }
+.ag-rien { display: flex; gap: 8px; font-size: 14px; line-height: 1.4; }
+.ag-rien .ic { flex: none; }
+.ag-ack { font-size: 14px; font-weight: 700; }
+.ag-action { width: 100%; }
+/* Mise en avant de l'alerte de sécurité dans le panneau du gestionnaire (proposition 69) */
+.ag-secu { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--rouge-clair); box-shadow: inset 0 0 0 2px var(--rouge); font-size: 14px; line-height: 1.4; }
+.ag-secu p:first-child { display: flex; align-items: center; gap: 8px; color: var(--rouge); font-size: 15px; font-weight: 800; }
+.ag-secu .ic { flex: none; }
+.ag-secu p:first-child b:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ag-bandeau { margin: 0 0 16px; }
+/* Volet du bandeau repris chez le gestionnaire : mêmes corps de texte et bouton de fermeture qu'au parcours 6 */
+.fsb .bo-tiroir { font-size: 14px; }
+.fsb .bo-tiroir .fermer { width: 48px; height: 48px; }
+.ag-b-dark { background: var(--noir); color: #FFFFFF; }
+.ag-close { display: flex; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--vert-clair); color: var(--vert); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.ag-close .ic { flex: none; }
+.ag-vehs button { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 14px; background: var(--gris-50); color: var(--noir); font-size: 14px; text-align: left; }
+.ag-vtete { display: flex; justify-content: space-between; gap: 8px; }
+.ag-vtete small { font-weight: 400; color: var(--gris-600); }
+.ag-recap dd { font-size: 14px; }
+.ag-comm { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px #8A8A84; font: inherit; resize: none; }

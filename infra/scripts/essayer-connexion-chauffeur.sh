@@ -225,6 +225,15 @@ else
   grep -E 'ÉCHEC|refusé|introuvable' "$dossier/enrolement.log" | head -n 5
   exit 1
 fi
+# Contrôle de TOUS les clients fidju-tablette-* du royaume déployé (ADR 0055 point 70, issue #523), sur
+# le vrai client enrôlé : prouve que les champs lus (publicClient, directAccessGrantsEnabled,
+# fullScopeAllowed) sont bien présents dans la réponse réelle de Keycloak.
+if sortie_tous="$("$racine/infra/scripts/enroler-tablette.sh" controler-tous "$admin" "$client_service" <"$dossier/secret" 2>&1)" &&
+  grep -Eq '\(([1-9][0-9]*) contrôlé\(s\)\)' <<<"$sortie_tous"; then
+  ok "contrôle de tous les clients fidju-tablette-* : conformes, au moins un client lu"
+else
+  ko "contrôle de tous les clients fidju-tablette-* : écart, ou aucun client lu ($sortie_tous)"
+fi
 # Un client dont un réglage a été changé à la main est signalé par `controler`, puis remis par `creer`.
 id_client="$(api GET "fidju/clients?clientId=$client" | jq -r '.[0].id')"
 api PUT "fidju/clients/$id_client" "$(api GET "fidju/clients/$id_client" | jq -c '.directAccessGrantsEnabled = true | .serviceAccountsEnabled = true')" >/dev/null
@@ -233,7 +242,15 @@ if "$racine/infra/scripts/enroler-tablette.sh" controler "$id_tablette" "$admin"
 else
   ok "contrôle : un écart (connexion directe, compte de service) est signalé"
 fi
-"$racine/infra/scripts/enroler-tablette.sh" creer "$id_tablette" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1 &&
+if sortie_tous="$("$racine/infra/scripts/enroler-tablette.sh" controler-tous "$admin" "$client_service" <"$dossier/secret" 2>&1)"; then
+  ko "contrôle de tous les clients : un client à connexion directe rouverte passe le contrôle"
+elif grep -q "$client à connexion directe" <<<"$sortie_tous"; then
+  ok "contrôle de tous les clients : le client en écart est refusé et nommé"
+else
+  ko "contrôle de tous les clients : refus sans nommer le client ($sortie_tous)"
+fi
+# Réenrôlement par l'identifiant PRÉFIXÉ, tel que le copie le back-office (ADR 0087) : même client que l'UUID seul.
+"$racine/infra/scripts/enroler-tablette.sh" creer "$client" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1 &&
   ok "contrôle : le réenrôlement remet les réglages voulus" || ko "contrôle : le réenrôlement ne remet pas les réglages"
 api GET "fidju/clients/$id_client/client-secret" | jq -j '.value // empty' >"$dossier/secret-client"
 
@@ -528,8 +545,9 @@ fi
 
 # --- 7. Désactivation (révocation) -----------------------------------------------------------------
 printf 'Désactivation du client (révocation d'"'"'une tablette volée)\n'
-if "$racine/infra/scripts/enroler-tablette.sh" desactiver "$id_tablette" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1; then
-  ok "désactivation par infra/scripts/enroler-tablette.sh"
+# Forme préfixée (copiée du back-office) : c'est bien le client enrôlé qui doit être désactivé (contrôlé plus bas).
+if "$racine/infra/scripts/enroler-tablette.sh" desactiver "$client" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1; then
+  ok "désactivation par infra/scripts/enroler-tablette.sh, identifiant fidju-tablette-<id>"
 else
   ko "désactivation : échec"
 fi

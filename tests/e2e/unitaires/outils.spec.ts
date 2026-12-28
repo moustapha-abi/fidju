@@ -7,7 +7,15 @@ import { attendreJusqua } from '../outils/attente';
 import { lireConfig, wsUrlDepuis, type Config } from '../outils/config';
 import { corpsDemandeJeton, viderCacheJetons } from '../outils/jetons';
 import { decoderMessage, ErreurStomp, SessionStomp } from '../outils/stomp';
-import { pointDansPolygone, pointsDeSecoursDansZone, type Polygone, type Zone } from '../outils/zone';
+import {
+  destinationDeSecours,
+  lieuHorsZone,
+  pointDansPolygone,
+  pointsDeSecoursDansZone,
+  pointDansUneZone,
+  type Polygone,
+  type Zone,
+} from '../outils/zone';
 import { MOTIF_NUMERO, NUMEROS_FICTIFS } from '../donnees/numeros-fictifs';
 
 /**
@@ -91,6 +99,34 @@ test.describe('géométrie de la zone', () => {
     expect(a).not.toEqual(b);
     expect(pointDansPolygone(a, carre)).toBe(true);
     expect(pointDansPolygone(b, carre)).toBe(true);
+  });
+
+  test('lieu hors zone : hors de toutes les zones, y compris à deux zones côte à côte, jamais écrit en dur', () => {
+    const zone: Zone = { id: 'z', name: 'z', type: 'SERVICE', geometry: carre };
+    const voisine: Zone = {
+      id: 'v',
+      name: 'v',
+      type: 'SERVICE',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-16.2, 12.5],
+            [-16.2, 12.6],
+            [-16.1, 12.6],
+            [-16.1, 12.5],
+            [-16.2, 12.5],
+          ],
+        ],
+      },
+    };
+    for (const zones of [[zone], [zone, voisine]]) {
+      const lieu = lieuHorsZone(zones);
+      expect(lieu).toBeDefined();
+      expect(pointDansUneZone((lieu as { point: { lat: number; lng: number } }).point, zones)).toBe(false);
+      expect(Math.abs((lieu as { point: { lat: number } }).point.lat)).toBeLessThanOrEqual(90);
+    }
+    expect(lieuHorsZone([])).toBeUndefined();
   });
 });
 
@@ -306,5 +342,23 @@ test.describe('STOMP, contre un faux serveur', () => {
     } finally {
       await session.fermer();
     }
+  });
+});
+
+test.describe('destination de secours du nettoyage', () => {
+  const decor = {
+    zones: [],
+    zoneCreee: false,
+    depart: { point: { lat: 12.55, lng: -16.27 }, label: 'Départ' },
+    arrivee: { point: { lat: 12.56, lng: -16.28 }, label: 'Arrivée' },
+  };
+
+  test('course hélée sans destination : l\'arrivée du décor est fournie', () => {
+    expect(destinationDeSecours({ dropoff: null }, decor)).toEqual(decor.arrivee);
+    expect(destinationDeSecours({}, decor)).toEqual(decor.arrivee);
+  });
+
+  test('course qui a déjà une destination : rien n\'est ajouté', () => {
+    expect(destinationDeSecours({ dropoff: { point: { lat: 12.57, lng: -16.29 } } }, decor)).toBeUndefined();
   });
 });

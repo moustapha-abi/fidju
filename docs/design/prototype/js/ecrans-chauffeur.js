@@ -8,11 +8,12 @@
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
 
-  function hl(c, d) {
+  function hl(c, d, sansPromesse) {
     if (c.online) return '';
     var n = d.file || 0;
+    /* sansPromesse : écran dont le geste n'envoie rien (« Course annulée » du chauffeur) : le bandeau ne dit pas « les actions seront envoyées » */
     return '<div class="tab-hl" role="status">' + ic('horsreseau', 26) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
-      (n ? c.t('d.hl.file', { n: n }) : c.t('d.hl.rien')) + '</span></div>';
+      (n ? c.t('d.hl.file', { n: n }) : (sansPromesse ? '' : c.t('d.hl.rien'))) + '</span></div>';
   }
 
   /* Compteurs du jour, calculés à partir des courses du service : espèces encaissées (montants déclarés) */
@@ -35,6 +36,7 @@
     var nat = '<div class="chf-nat">' +
       '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' +
       '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div></div>' +
+      (d.recette ? '<p class="chf-rec-bande">' + c.t('d.ms.bande') + '</p>' : '') +
       '<div class="chf-vehicule">' + ic('tricycle', 28) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
       '<div class="chf-rappels">' +
       (d.deconnecte ? '<p class="chf-ok" role="status">' + ic('valide', 22) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>' : '<p>' + ic('horloge', 22) + '<span>' + c.t('d.cnx.sous') + '</span></p>') +
@@ -58,9 +60,12 @@
         '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"' + off + '><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' + off + '>' + c.t('d.cnx.afficher') + '</button></label>' +
         msg +
         '<button type="button" class="btn btn-p tab-btn" ' + (trop ? 'disabled' : 'data-act="connexion" data-go="planning"') + '>' + c.t('d.cnx.btn') + '</button>' +
-        '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div>';
+        '<p class="aide">' + c.t('d.cnx.oubli') + '</p>' +
+        '</div>';
     }
-    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + '</div></div>';
+    /* Porte « Identifiant et clé » (recette seulement) : native, hors de la page Keycloak, visible quel que soit l'état de la page et du réseau */
+    var porte = d.recette ? '<button type="button" class="ms-porte" data-go="ms-verrouille">' + ic('cadenas', 22) + c.t('d.ms.porte') + '</button>' : '';
+    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + porte + '</div></div>';
   };
 
   /* ------------------------------------------------------------------------------------------------
@@ -81,6 +86,8 @@
     /* Sans chauffeur connecté (session expirée, téléphone désactivé) : le tricycle, pas le nom */
     var qui = sansNom ? '<b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + '</span>'
       : '<b>Modou DÉMO</b><span>' + c.t('d.cnx.tricycle', { n: '02' }) + '</span>';
+    /* Service pas encore lu (démarrage sans réseau) : le véhicule est inconnu, le côté droit de l'en-tête reste vide (comme l'app) */
+    if (d.vehiculeInconnu) qui = '';
     return '<div class="chf-nat">' +
       '<div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
       '<div class="chf-qui">' + qui + '</div></div>' +
@@ -92,6 +99,14 @@
   function ecranChf(c, d, corps, actions, sansNom) {
     return ui.barreChf(c) + '<div class="chf-cnx chf-serv">' + enteteChf(c, d, sansNom) +
       '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
+  }
+
+  /* Gabarit « formulaire » dont le corps défile avec l'indice de défilement, comme ServiceScaffold de l'app (texte agrandi : le corps
+     défile, les actions restent visibles et prennent 55 % du panneau au plus). Même mécanique que l'écran de mise en service. */
+  function ecranChfDefile(c, d, corps, actions, sansNom) {
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv chf-def">' + enteteChf(c, d, sansNom) +
+      '<div class="chf-bas"><div class="chf-corps"><div class="chf-defwrap"><div class="chf-defile" data-defile>' + corps + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div></div><div class="chf-actions">' + actions + '</div></div></div>';
   }
 
   /* Planning du chauffeur — L1-DRV-04 */
@@ -160,6 +175,7 @@
     var aff = val ? nb(val) : '';
     var corps = '<h1 class="chf-h1">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h1>' +
       '<p class="chf-sous">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
+      (fin ? rappelEnc(c, d, true) : '') +
       '<div class="chf-km' + (d.kmErreur ? ' err' : '') + '" role="status" aria-label="' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '">' + (aff ? '<b>' + aff + '</b><span>km</span>' : '<span class="ph">' + c.t('d.km.ph') + '</span>') + '</div>' +
       err + clavier(c);
     var actions = '<button type="button" class="btn btn-p tab-btn" data-act="' + actionKm + '">' + c.t('d.km.valider') + '</button>';
@@ -203,20 +219,61 @@
     return ecranChf(c, d, corps, actions);
   };
 
+  /* Rappel d'un encaissement en espèces resté en file ou refusé au renvoi (L1-PAY-01, issue #199, proposition 52).
+     Affiché sur « Disponible » et à l'étape de fermeture du service (kilométrage de fin), tant que l'encaissement n'est pas
+     reçu par FIDJU. Toute la carte est un bouton (au moins 64 dp) qui ouvre la course concernée (étape « enc-suivi »).
+     Deux états, sans rouge (réservé à l'alerte) : « en file » = carte sombre à filet jaune, ton calme ; « refusé » = carte
+     claire, plus visible, avec la consigne « Prévenez le gestionnaire de flotte. ». Aucun blocage : le rappel ne désactive
+     aucun bouton, le cœur seul décide de la fermeture. d.rappelEnc : 'file' | 'refus' ; d.rappelCourse : référence de la course. */
+  function rappelEnc(c, d, court) {
+    var etat = d.rappelEnc;
+    if (etat !== 'file' && etat !== 'refus') return '';
+    var refus = etat === 'refus';
+    var r = ui.course(d, d.rappelCourse) || { id: d.rappelCourse || 'C-DEMO-1018', du: 500 };
+    var titre = c.t(refus ? 'd.rap.refusTitre' : 'd.rap.fileTitre');
+    var texte = c.t(refus ? 'd.rap.refusTexte' : 'd.rap.fileTexte');
+    var ligne = c.t('d.rap.ligne', { id: r.id, m: ui.fcfa(r.du) });
+    return '<button type="button" class="chf-rappel ' + (refus ? 'refus' : 'file') + (court ? ' court' : '') + '" data-go="enc-suivi" aria-label="' + ui.esc(titre + '. ' + texte + ' ' + ligne + '. ' + c.t('d.rap.voir')) + '">' +
+      '<span class="chf-rappel-ic">' + ic(refus ? 'info' : 'attente', 26) + '</span>' +
+      '<span class="chf-rappel-t"><b>' + titre + '</b><span>' + texte + '</span><small>' + ligne + '</small></span>' +
+      '<span class="chf-rappel-voir"><span>' + c.t('d.rap.voir') + '</span>' + ic('suivant', 22) + '</span></button>';
+  }
+
+  /* Signalement resté sans suite parce qu'une course est passée devant l'écran de saisie (issue #635, suite 1, proposition 66) :
+     avis sur « Disponible » au retour, sans texte du signalement ni identité du passager, seulement la course (statut et prise en
+     charge). d.sigPerdu.cas : 'non' (pas parti), 'doute' (réponse jamais reçue), 'refus' (refusé par le cœur) ;
+     d.sigPerdu.sansReprise : option B (l'avis seul). Aucun délai : l'avis reste jusqu'à un des boutons (option A). Pas de rouge. */
+  function avisPerdu(c, d) {
+    var p = d.sigPerdu, k = p.cas === 'doute' ? 'Doute' : p.cas === 'refus' ? 'Refus' : '';
+    var lieu = d.origine === 'operateur' ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var reprise = p.cas !== 'refus' && !p.sansReprise;
+    return '<div class="chf-retour" role="status"><div class="chf-retour-t">' + ic('info', 26) + '<div><b>' + c.t('d.sigp.titre' + k) + '</b>' +
+      '<span>' + c.t('d.sigp.texte' + k) + '</span><small>' + c.t(p.depuis === 'paye' ? 'd.sigp.coursePayee' : 'd.sigp.courseAnnulee', { l: lieu }) + '</small></div></div>' +
+      (reprise
+        ? '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigRefaire" data-go="sig-reprise">' + c.t('d.sigp.refaire') + '</button>' +
+          '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigAbandon" data-go="sig-abandon">' + c.t('d.sigp.non') + '</button>'
+        : '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigAbandon" data-go="sig-abandon">' + c.t('d.sigp.compris') + '</button>') +
+      '</div>';
+  }
+
   /* Écran 4 (repos) — Disponible, en attente d'une course. Écran le plus vu : carte en haut, état en gros,
      geste clé « Course hélée » en 96 dp, fermeture du service en action secondaire. */
   function dispo(c, d, msg) {
-    var h = msg ? 250 : 340;
-    var vue = msg ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
+    var rap = rappelEnc(c, d, false);
+    /* Un message à la fois : l'avis du signalement attend que le message passager (8 s) soit parti */
+    var perdu = d.sigPerdu && !msg ? avisPerdu(c, d) : '';
+    var h = perdu ? 150 : rap ? (msg ? 120 : 190) : msg ? 250 : 340;
+    var vue = msg || rap || perdu ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
     var etat = c.online
       ? '<div class="chf-etat" role="status"><span class="chf-etat-pt">' + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.attente') + '</span><span>' + c.t('d.dispo.sous') + '</span></div></div>'
       : '<div class="chf-etat hl" role="status"><span class="chf-etat-ic">' + ic('horsreseau', 30) + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.horsReseau') + '</span></div></div>';
-    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' +
-      carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
+    return ui.barreChf(c) + '<div class="chf-dispo' + (perdu ? ' avec-retour' : '') + '"><div class="chf-carte">' +
+      carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d, !!perdu) + '</div>' +
       '<div class="chf-pan">' +
       '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
-      (msg ? '<p class="msg msg-info sombre" role="status">' + ic('info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' : '') +
-      etat + compteurs(c, d) +
+      (msg ? '<div class="msg-bloc"><p class="msg msg-info sombre" role="status">' + ic(msg.cle === 'd.sig.fait' ? 'valide' : 'info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' +
+        (msg.signaler ? '<button type="button" class="btn btn-contour-blanc chf-sig-lien" data-act="sigOuvrir" data-v="c-annulee">' + c.t('d.sig.entree') + '</button>' : '') + '</div>' : '') +
+      perdu + rap + etat + compteurs(c, d) +
       '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
       '</div></div>';
@@ -236,8 +293,8 @@
 
   /* Gabarit « course » : carte (bandeau hors réseau et repère de distance posés dessus), puis panneau noir */
   function ecranCourse(c, d, o) {
-    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d)) + '</div>' +
-      '<div class="chf-pan chf-course">' + o.corps + '</div></div>';
+    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte' + (o.clsCarte ? ' ' + o.clsCarte : '') + '">' + o.carte + (o.sansHl ? '' : hl(c, d, o.hlSansPromesse)) + '</div>' +
+      '<div class="chf-pan chf-course' + (o.cls ? ' ' + o.cls : '') + '">' + o.corps + '</div></div>';
   }
   /* Distance et temps restants, en dernière ligne du bloc du lieu (valeurs d'exemple ; l'app les lit dans la course).
      Sans réseau, le temps d'arrivée (calculé par le serveur) n'est plus à jour : l'indication disparaît. */
@@ -303,7 +360,14 @@
       lieuChf(c.t('d.vers.prise'), operateur ? c.t('d.lieu.gare') : c.t('p.departLieu'), c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }), resteChf(c, operateur ? '1,9' : '1,2', operateur ? 6 : 4)) +
       '<button type="button" class="btn btn-p tab-btn" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-surplace"') + '>' + c.t('d.vers.arrive') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-annuler"') + '>' + c.t('d.vers.annuler') + '</button>';
+    /* Carte réelle (charte, gabarit « course ») : indisponible, un message neutre ; course sans point, pas de carte
+       du tout (la place reste noire, sans repère). Le bandeau « Hors réseau » reste au même endroit. */
+    if (d.carteEtat === 'indisponible') {
+      var indispo = '<div class="chf-indispo" role="status">' + ic('carte', 32) + '<span>' + c.t('d.carte.indisponible') + '</span></div>';
+      return ecranCourse(c, d, { carte: indispo, corps: corps, clsCarte: 'indispo' });
+    }
+    if (d.carteEtat === 'sanspoint') return ecranCourse(c, d, { carte: '', corps: corps, clsCarte: 'sans-point' });
     return ecranCourse(c, d, { carte: carteApproche(operateur, 340), corps: corps });
   };
 
@@ -314,7 +378,7 @@
     var corps = ligneStatut(c, 'd.st.surplace', 'jaune') +
       lieuChf(null, c.t('d.sp.monte'), c.t('d.sp.sous')) +
       '<button type="button" class="btn btn-p tab-btn" data-go="c-encourse">' + ic('navigation', 26) + c.t('d.sp.demarrer') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.sp.absent') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="c-annuler-sp">' + c.t('d.sp.absent') + '</button>';
     return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0], p[1], 1.6, 340), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps });
   };
 
@@ -329,6 +393,26 @@
       ? carteChf({ vue: vueChf(610, 455, 0.5, 335), trajets: [{ p: 'gareHopital' }], arrivee: { p: W.hopital }, tricycles: [{ x: 700, y: 660, n: '02', grand: true }] }, 335)
       : carteChf({ vue: vueChf(545, 400, 1.4, 335), trajets: [{ p: 'moiMarche' }], arrivee: { p: W.marche }, tricycles: [{ x: 545, y: 468, n: '02', grand: true }] }, 335);
     return ecranCourse(c, d, { carte: carteEc, corps: corps });
+  };
+
+  /* Course annulée par le passager ou par l'opérateur (L1-RID-04, issue #654, proposition 60). Gabarit « course » comme « Course payée » :
+     carte centrée sur le tricycle (sans l'épingle de prise en charge), panneau noir, pastille « Annulée » (grise), carte blanche qui dit l'annulation en grand, puis le
+     geste unique « Je suis disponible » (jaune, 72 dp). Le geste est local : il ne demande pas de réseau (l'app relit ensuite la
+     proposition en cours). Aucun motif affiché (le contrat le sert, l'app ne le lit pas ; point non décidé), aucun frais, délai ni
+     compteur, aucune porte « Signaler le passager » (suite possible, README 60). d.annAuteur : 'passager', 'operateur' ou autre (auteur
+     inconnu de l'écran : texte de l'app, sans auteur). */
+  E.c_annulee_autre = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var cle = { passager: 'd.annAutre.passager', operateur: 'd.annAutre.operateur' }[d.annAuteur] || 'd.annAutre.sans';
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var corps = ligneStatut(c, 'd.st.annulee', 'gris') +
+      '<div class="paie-carte annulee" role="status"><div class="paie-tete"><span class="icone-noire">' + ic('fermer', 28) + '</span><b>' + c.t('d.annAutre.titre') + '</b></div>' +
+      '<p class="annulee-qui">' + c.t(cle) + '</p>' +
+      '<p class="annulee-lieu">' + c.t('d.vers.prise') + '\u00a0: ' + lieu + '</p></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.annAutreSuite || 'c-dispo-apres') + '">' + c.t('d.paye.retour') + '</button>';
+    var p = operateur ? W.gare : W.moi;
+    /* Carte centrée sur le tricycle, sans l'épingle de prise en charge : la position du passager ne reste pas affichée après l'annulation */
+    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0] + 26, p[1] + 6, 1.6, 340), tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps, hlSansPromesse: true });
   };
 
   /* Course hélée : démarrée en un geste au statut EN_COURSE, départ à la position actuelle, prix du tarif unique
@@ -480,6 +564,30 @@
     return ecranCourse(c, d, { carte: carteArrivee(d, 200), corps: corps });
   };
 
+  /* Course concernée par le rappel (L1-PAY-01, issue #199, proposition 52) : reprend les deux écrans de l'app livrée pour un
+     encaissement en espèces en file (pastille « Payée · en file », carte « Encaissement en file, pas encore reçu par FIDJU »)
+     ou refusé (« Encaissement refusé » et sa cause), avec « Je suis disponible » en geste principal et « Actualiser » en
+     secondaire, inactif sans réseau. « Je suis disponible » ramène à l'étape d'origine (d.rappelRetour). */
+  E.c_enc_suivi = function (c, d) {
+    var refus = d.rappelEnc === 'refus';
+    var r = ui.course(d, d.rappelCourse) || { id: d.rappelCourse || 'C-DEMO-1018', du: 500 };
+    var corps;
+    if (refus) {
+      corps = ligneStatut(c, 'd.st.terminee', 'blanc') +
+        '<div class="suivi-refus"><span class="icone-ronde jaune">' + ic('info', 32) + '</span>' +
+        '<h1 class="chf-h2">' + c.t('d.rap.refusTitre') + '</h1><p>' + c.t('d.rap.refusCause') + '</p>' +
+        '<small>' + c.t('d.rap.ligne', { id: r.id, m: ui.fcfa(r.du) }) + '</small></div>';
+    } else {
+      corps = ligneStatut(c, 'd.st.payeeFile', 'vert') +
+        '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.rap.fileTitre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('p.pay.especes') + ' · ' + r.id + '</small><b>' + ui.fcfa(r.du) + '</b></div>' +
+        '<p>' + c.t('d.paye.fileTexteEsp') + '</p></div>';
+    }
+    corps += '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.rappelRetour || 'dispo') + '">' + c.t('d.paye.retour') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2"' + (c.online ? ' data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : ' disabled aria-disabled="true"') + '>' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>';
+    return ecranCourse(c, d, { carte: carteArrivee(d, refus ? 160 : 190), corps: corps, cls: 'chf-suivi' });
+  };
+
   /* Saisie de la part payée par Wave (ADR 0081, décision 2), pour toute course : pavé numérique du relevé du kilométrage,
      montant en FCFA entiers, solde en espèces calculé et affiché pendant la saisie. Bornes proposées (README 42, question
      15) : strictement positive et strictement inférieure au montant dû ; sinon message sous la saisie. Moment de la
@@ -506,7 +614,8 @@
     var r = ui.course(d, d.courseId);
     var du = r ? r.du : duChf(d);
     var corps;
-    var file = !c.online;
+    /* En file : sans réseau, ou service de connexion en panne alors que le réseau marche (README 63) : même carte, même texte */
+    var file = !c.online || !!d.panneCnx;
     var tete = ligneStatut(c, file ? 'd.st.payeeFile' : 'd.st.payee', 'vert');
     /* En file (sans réseau), choix C du 9 décembre 2026 (issue #562) : la pastille garde « Payée · en file », mais l'écran
        ne dit pas « Course payée » : il dit que l'encaissement ou la déclaration est en file, pas encore reçu par FIDJU.
@@ -542,8 +651,16 @@
         (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
         consigne + '</div>';
     }
-    corps += compteurs(c, d) +
-      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>';
+    /* Signalement du passager (L1-SAF-02, proposition 58) : porte d'entrée secondaire sous « Je suis disponible », qui reste le geste principal.
+       Une fois le signalement enregistré, la porte se change en message. */
+    /* Option B de la proposition 66 (d.sigPerduPaye) : avis sur « Course payée » ; il prend la place des compteurs et de la porte
+       « Signaler le passager » de la course affichée, pour ne jamais montrer deux boutons de signalement. */
+    var perduP = d.sigPerduPaye && d.sigPerdu;
+    corps += (perduP ? '' : compteurs(c, d)) +
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>' +
+      (perduP ? avisPerdu(c, d) : d.sigOffert ? (d.sigFait
+        ? '<p class="msg msg-info sombre" role="status">' + ic('valide', 22) + '<span>' + c.t('d.sig.fait') + '</span></p>'
+        : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigOuvrir" data-v="paye">' + c.t('d.sig.entree') + '</button>') : '');
     return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
   };
 
@@ -699,7 +816,9 @@
   /* Actions en attente d'envoi : la file locale (ADR 0014, point 4), vue depuis le bandeau « Hors réseau ». Sans réseau, les actions
      sont gardées et partent au retour du réseau ; réseau revenu, l'écran dit que tout est parti. Aucune action ne se supprime ici. */
   E.c_file = function (c, d) {
-    var en = c.online;
+    /* Réseau présent mais service de connexion en panne (README 63) : les actions restent gardées, rien n'est dit sur le réseau */
+    var panne = c.online && !!d.panneCnx;
+    var en = c.online && !panne;
     var lignes = [['drapeau', 'd.file.a1', 'C-DEMO-1015 · 10:09'], ['especes', 'd.file.a2', ui.fcfa(500) + ' · 10:12']];
     var dd = {}; for (var k in d) dd[k] = d[k]; dd.file = lignes.length;
     var corps = '<h1 class="chf-h1">' + c.t(en ? 'd.file.titreOk' : 'd.file.titre') + '</h1>' +
@@ -711,11 +830,265 @@
       (en ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>');
     /* Retour : l'étape d'origine fixée par le parcours (fileRetour, la course en cours), à défaut le service disponible */
     var retour = d.fileRetour || 'dispo', libRetour = c.t(d.fileRetour ? 'd.al.retour' : 'd.file.retour');
+    /* Après « Réessayer l'envoi » avec du réseau, les actions n'ont pas pu partir : texte queueStillWaiting de l'app */
+    var essai = panne && d.fileEssai ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.file.encore') + '</span></p>' : '';
     var actions = en
       ? '<button type="button" class="btn btn-p tab-btn" data-go="' + retour + '">' + libRetour + '</button>'
-      : '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
+      : essai + '<button type="button" class="btn btn-p tab-btn" ' + (panne ? 'data-act="fileEssai"' : 'data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '"') + '>' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
         '<button type="button" class="btn btn-s tab-btn2" data-go="' + retour + '">' + libRetour + '</button>';
     return ecranChf(c, dd, corps, actions);
+  };
+
+  /* Accueil « Hors service » de l'app (serviceOffDuty) : carte grise « Hors service », rappel de position (ADR 0065, point 2), consigne,
+     « Prendre mon service » en geste principal. Démarrage sans réseau (d.hsIncertain, README 63) : le service n'a pas pu être lu,
+     donc le véhicule est inconnu (en-tête vide), la phrase de lecture impossible est écrite au-dessus des boutons et « Actualiser »
+     est offert en secondaire. Ouvrir son service reste possible : l'ouverture est alors gardée sur le téléphone (ADR 0014, point 4). */
+  E.c_hors_service = function (c, d) {
+    var inc = !!d.hsIncertain, neutre = inc && !d.hsA;
+    var dd = { hlCourt: true, vehiculeInconnu: inc, tri: d.tri };
+    /* Service non lu, option B (README 63, choix 2, recommandée) : titre neutre, ni « Hors service » ni « en service », sans rappel de
+       position ; la phrase de l'app (serviceLoadFailedText) suffit, sans la consigne d'ouverture. Option A (d.hsA) : accueil actuel. */
+    var corps = neutre
+      ? '<div class="hs-carte">' + ic('info', 32) + '<h1 class="chf-h1">' + c.t('d.hs.titreNeutre') + '</h1></div>' +
+        '<p class="chf-texte">' + c.t('d.hs.illisible') + '</p>'
+      : '<div class="hs-carte">' + ic('arret', 32) + '<h1 class="chf-h1">' + c.t('d.st.horsService') + '</h1></div>' +
+        '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p>' +
+        '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>';
+    var actions = (inc && !neutre ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : '') +
+      '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.hs.prendre') + '</button>' +
+      (inc ? '<button type="button" class="btn btn-s tab-btn2" data-go="hs-lecture">' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>' : '');
+    return ecranChfDefile(c, dd, corps, actions, true);
+  };
+
+  /* « Lecture de votre service… » (serviceLoading) : écran de l'app pendant la lecture du service ; sans réseau, il revient à l'accueil. */
+  E.c_lecture_service = function (c, d) {
+    var dd = { hlCourt: true, vehiculeInconnu: !!d.hsIncertain, tri: d.tri };
+    var corps = '<div class="chf-centre">' + ui.spinner(64) + '<h1 class="chf-h1">' + c.t('d.hs.lecture') + '</h1></div>';
+    return ecranChfDefile(c, dd, corps, '', true);
+  };
+
+  /* ------------------------------------------------------------------------------------------------
+     Annulation de la course par le chauffeur (L1-RID-04, issue #301), gabarit « course » : carte en haut, panneau noir.
+     Offerte en ACCEPTEE (« Annuler la course ») et en SUR_PLACE (« Passager absent : annuler »), jamais en EN_COURSE
+     (cancelRide : 409 RIDE_NOT_CANCELLABLE après la prise en charge). Le motif est obligatoire, texte libre de 1 à 500 caractères
+     (RideCancellation.reason) : « Confirmer l'annulation » reste inactif tant que le motif est vide. Aucune liste de motifs
+     n'est dessinée : elle reste à fixer par le product owner (README, point 19). Aucun remboursement ni pénalité affichés.
+     Sans réseau : le bouton est inactif et l'écran dit que l'annulation n'est pas gardée ; elle n'apparaît pas dans « Actions en
+     attente d'envoi » et n'est jamais présentée comme envoyée (option prudente, question ouverte du README).
+     ------------------------------------------------------------------------------------------------ */
+  function ecranAnnuler(c, d, sp) {
+    var operateur = d.origine === 'operateur';
+    var motif = d.annMotif || '';
+    var vide = !motif.trim();
+    var inactif = !c.online || vide;
+    /* Annulation non confirmée (d.annIncertain) : la demande est partie sans réponse. Le motif reste dans le champ, verrouillé : un renvoi
+       porte le même motif. Hors réseau : texte de cancelOfflineUncertain, bouton inactif. Réseau de retour : « serveur occupé » ou
+       « en cours de traitement », bouton actif pour renvoyer. Le texte « le passager sera prévenu » n'est jamais montré dans cet état. */
+    var inc = d.annIncertain || null;
+    var raison;
+    if (!c.online) raison = { ic: 'horsreseau', t: inc ? 'd.ann.incertainReseau' : 'd.ann.hl' };
+    else if (inc) raison = { ic: 'erreur', t: inc === 'cours' ? 'd.ann.incertainCours' : 'd.ann.incertainOccupe' };
+    else raison = vide ? { ic: 'info', t: 'd.ann.vide' } : { ic: 'valide', t: 'd.ann.pret' };
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var passager = c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' });
+    /* Zone qui défile (statut, lieu, titre, champ, compteur) : un indice (dégradé et flèche) s'affiche sous le champ tant qu'il reste du
+       contenu en dessous, comme le composant d'indice de défilement de l'app (_HintedScroll). Raison et boutons restent fixés en bas. */
+    var defile = ligneStatut(c, sp ? 'd.st.surplace' : 'd.st.vers', 'jaune') +
+      lieuChf(c.t('d.vers.prise'), lieu, passager) +
+      '<h1 class="chf-h2">' + c.t('d.ann.titre') + '</h1>' +
+      '<label class="ann-lbl" for="ann-motif">' + c.t('d.ann.champ') + '</label>' +
+      '<div class="champ ann zone' + (inc ? ' verrou' : '') + '"><textarea id="ann-motif" data-motif maxlength="500" rows="3"' + (inc ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.ann.placeholder')) + '" aria-describedby="ann-raison">' + ui.esc(motif) + '</textarea></div>' +
+      '<p class="ann-compte" id="ann-compte">' + c.t('d.ann.compte', { n: motif.length }) + '</p>';
+    var fixe = '<p class="chf-raison" id="ann-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-ann-ok data-act="annulerCourse"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ann.confirmer') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="annRetour" data-go="' + (d.annDepuis || (sp ? 'c-surplace' : 'c-vers')) + '">' + c.t('d.ann.revenir') + '</button>';
+    var corps = '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + defile + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="chf-fixe">' + fixe + '</div>';
+    var h = 150;
+    var p = operateur ? W.gare : W.moi;
+    var carteA = sp
+      ? carteChf({ vue: vueChf(p[0], p[1], 1.6, h), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, h)
+      : carteApproche(operateur, h);
+    /* Hors réseau : bandeau court, sans la phrase « actions envoyées au retour du réseau » qui contredirait l'écran */
+    var bandeau = c.online ? '' : '<div class="tab-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b></span></div>';
+    return ecranCourse(c, d, { carte: carteA + bandeau, corps: corps, sansHl: true, cls: 'chf-ann' });
+  }
+  E.c_annuler = function (c, d) { return ecranAnnuler(c, d, false); };
+  E.c_annuler_sp = function (c, d) { return ecranAnnuler(c, d, true); };
+  /* Annulation non confirmée : même écran, depuis « vers le passager » ou « sur place » selon d.annDepuis */
+  E.c_annuler_incertain = function (c, d) { return ecranAnnuler(c, d, d.annDepuis === 'c-surplace'); };
+
+  /* Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur.
+     Gabarit « formulaire », comme les autres refus. Le bouton ramène à la course, dont l'app relit l'état. */
+  E.c_annuler_refus = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ann.refusTitre') + '</h1><p class="chf-texte">' + c.t('d.ann.refusTexte') + '</p></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ann.refusSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="annRetour" data-go="' + (d.annDepuis || 'c-vers') + '">' + c.t('d.ann.revenir') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Annulation enregistrée : retour à « Disponible » avec un message court */
+  E.c_annulee = function (c, d) { return dispo(c, d, { cle: d.sigFait ? 'd.sig.fait' : 'd.ann.fait', signaler: !!d.sigOffert && !d.sigFait }); };
+
+  /* ------------------------------------------------------------------------------------------------
+     Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58), gabarit « course » comme l'annulation :
+     carte courte, panneau noir, statut et repère de la course rappelés, champ libre de 1 à 2 000 caractères
+     (ReportCreate.description) avec compteur, « Envoyer le signalement » (jaune, 72 dp) inactif tant que le champ est vide,
+     « Revenir à la course » qui n'envoie rien. Offert après une course payée (PAYEE) et après une course annulée après attribution
+     (ANNULEE) ; le contrat admet aussi TERMINEE, mais l'écran « Course terminée » mène au paiement et ne porte pas la porte d'entrée.
+     Aucune identité du passager n'est affichée (ADR 0069, question 4 de l'issue), aucune note de 1 à 5 (question 1), pas de rouge.
+     Sans réseau (question 3, à valider) : option prudente, comme l'annulation : bouton inactif, rien gardé sur le téléphone.
+     États : saisie, envoi en cours (champ verrouillé), enregistré (retour à l'écran d'origine avec un message), refus 409, 403, 404.
+     ------------------------------------------------------------------------------------------------ */
+  function ecranSignaler(c, d, envoi) {
+    var annulee = d.sigDepuis === 'c-annulee';
+    var operateur = d.origine === 'operateur';
+    var texte = d.sigTexte || '';
+    var vide = !texte.trim();
+    var inactif = !c.online || vide || envoi;
+    var raison;
+    if (envoi) raison = { ic: 'attente', t: 'd.sig.envoiTexte' };
+    else if (!c.online) raison = { ic: 'horsreseau', t: 'd.sig.hl' };
+    else raison = vide ? { ic: 'info', t: 'd.sig.vide' } : { ic: 'valide', t: 'd.sig.pret' };
+    var r = ui.course(d, d.courseId);
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var defile = ligneStatut(c, annulee ? 'd.st.annulee' : 'd.st.payee', annulee ? 'gris' : 'vert') +
+      lieuChf(c.t('d.vers.prise'), lieu, r ? r.id : d.courseId) +
+      '<h1 class="chf-h2">' + c.t('d.sig.titre') + '</h1>' +
+      '<label class="ann-lbl" for="sig-texte">' + c.t('d.sig.champ') + '</label>' +
+      '<p class="sig-aide" id="sig-aide">' + c.t('d.sig.aide') + '</p>' +
+      '<div class="champ ann zone' + (envoi ? ' verrou' : '') + '"><textarea id="sig-texte" data-sig maxlength="2000" rows="3"' + (envoi ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.sig.placeholder')) + '" aria-describedby="sig-aide sig-raison">' + ui.esc(texte) + '</textarea></div>' +
+      '<p class="ann-compte" id="sig-compte">' + c.t('d.sig.compte', { n: texte.length }) + '</p>';
+    var fixe = '<p class="chf-raison" id="sig-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-sig-ok data-act="sigEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(envoi ? 'd.sig.envoi' : 'd.sig.envoyer') + (envoi ? '…' : '') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigRetour" data-go="' + (d.sigReprise ? 'sig-retour' : d.sigDepuis || 'paye') + '"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t(d.sigReprise ? 'd.sigp.retour' : 'd.ann.revenir') + '</button>';
+    var corps = '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + defile + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="chf-fixe">' + fixe + '</div>';
+    var h = 150;
+    var pp = operateur ? W.gare : W.moi;
+    var carteS = carteChf({ vue: vueChf(pp[0], pp[1], 1.6, h), depart: { p: pp }, tricycles: [{ x: pp[0] + 26, y: pp[1] + 6, n: '02', grand: true }] }, h);
+    var bandeau = c.online ? '' : '<div class="tab-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b></span></div>';
+    return ecranCourse(c, d, { carte: carteS + bandeau, corps: corps, sansHl: true, cls: 'chf-ann' });
+  }
+  E.c_signaler = function (c, d) { return ecranSignaler(c, d, false); };
+  E.c_signaler_envoi = function (c, d) { return ecranSignaler(c, d, true); };
+
+  /* Refus du contrat : 409 (statut non admis), 403 (course d'un autre chauffeur), 404 (course introuvable). Gabarit « formulaire »,
+     comme le refus de l'annulation. « Revenir à la course » rouvre l'écran d'origine, dont l'app relit la course. */
+  E.c_signaler_refus = function (c, d) {
+    var k = d.sigRefus || '409';
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.sig.refus' + k + 'Titre') + '</h1><p class="chf-texte">' + c.t('d.sig.refus' + k + 'Texte') + '</p></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.sig.refusSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="sigRetour" data-go="' + (d.sigReprise ? 'sig-abandon' : d.sigDepuis || 'paye') + '">' + c.t(d.sigReprise ? 'd.sigp.retour' : 'd.ann.revenir') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+  /* Signalement enregistré : retour à l'écran d'origine (course payée, ou Disponible après l'annulation) avec un message */
+  E.c_signaler_fait = function (c, d) { return d.sigDepuis === 'c-annulee' ? E.c_annulee(c, d) : E.c_paye(c, d); };
+
+  /* ------------------------------------------------------------------------------------------------
+     Mise en service du téléphone de test, APK de recette seulement (ADR 0087, issue #641, proposition 61).
+     Gabarit « formulaire » : partie haute noire avec le logo et la pastille « Recette », feuille blanche, actions collées en bas.
+     Écrans : saisie de l'identifiant de la fiche (fidju-tablette-<UUID>), préparation de la clé, échec de création de la clé,
+     identifiant verrouillé avec la clé publique et son empreinte (seules données affichées), refus de connexion tant que
+     l'enrôlement n'est pas fait. Aucune adresse n'est saisie ni affichée (figées à la compilation). Pas de rouge.
+     ------------------------------------------------------------------------------------------------ */
+  var MS_ID = 'fidju-tablette-00000000-0000-4000-8000-00000000de01';
+  var MS_EMPREINTE = ['de000001', 'de000002', 'de000003', 'de000004', 'de000005', 'de000006', 'de000007', 'de000008'];
+  var MS_EMPREINTE_2 = ['de0000f1', 'de0000f2', 'de0000f3', 'de0000f4', 'de0000f5', 'de0000f6', 'de0000f7', 'de0000f8'];
+  var MS_CLE_2 = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + new Array(22).join('FAKE') + 'FA==';
+  var MS_CLE = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + new Array(22).join('DEMO') + 'DE==';
+  window.MS_ID = MS_ID;
+
+  function ecranRecette(c, d, corps, actions) {
+    var haut = '<div class="chf-nat"><div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
+      '<span class="pastille-recette">' + c.t('d.ms.recette') + '</span></div></div>';
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv chf-rec">' + haut +
+      '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
+  }
+  /* Zone qui défile avec l'indice de défilement du composant de l'app (_HintedScroll) */
+  function zoneDefile(html) {
+    return '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + html + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>';
+  }
+  /* Identifiant de la fiche : le préfixe en gris, la partie que le script demande en gras */
+  function idMs(id) {
+    var pre = 'fidju-tablette-';
+    return id.indexOf(pre) === 0 ? '<span class="ms-pre">' + pre + '</span><b>' + ui.esc(id.slice(pre.length)) + '</b>' : '<b>' + ui.esc(id) + '</b>';
+  }
+
+  /* Saisie (coller) de l'identifiant. d.msId : texte du champ ; d.msErr : le dernier « Valider » a été refusé. */
+  E.c_ms_saisie = function (c, d) {
+    var texte = d.msId || '';
+    var vide = !texte.trim();
+    var raison = vide ? { ic: 'info', t: 'd.ms.vide' } : { ic: 'cadenas', t: 'd.ms.pret' };
+    var refus = !vide && d.msErr;
+    var defile = '<h1 class="chf-h1">' + c.t('d.ms.titre') + '</h1><p class="chf-sous">' + c.t('d.ms.sous') + '</p>' +
+      '<label class="lbl ms-lbl-champ" for="ms-id">' + c.t('d.ms.champ') + '</label>' +
+      '<div class="champ ms-champ zone' + (refus ? ' ms-err' : '') + '"><textarea id="ms-id" data-ms rows="3" maxlength="120" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" placeholder="' + ui.esc(c.t('d.ms.placeholder')) + '" aria-describedby="ms-forme ms-raison">' + ui.esc(texte) + '</textarea></div>' +
+      (refus ? '<p class="msg msg-av ms-refus" role="alert">' + ic('alerte', 24) + '<span><b>' + c.t('d.ms.refuseTitre') + '</b>' + c.t('d.ms.refuseTexte') + '</span></p>' : '') +
+      '<p class="ms-forme" id="ms-forme"><span>' + c.t('d.ms.forme') + '</span><code>' + c.t('d.ms.formeVal') + '</code></p>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-act="msColler">' + ic('copier', 24) + c.t('d.ms.coller') + '</button>';
+    var actions = '<p class="chf-raison" id="ms-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-ms-ok data-act="msValider"' + (vide ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ms.valider') + '</button>';
+    return ecranRecette(c, d, zoneDefile(defile), actions);
+  };
+
+  /* Préparation de la clé : le téléphone crée sa paire dans l'Android Keystore ; l'identifiant n'est pas encore verrouillé. */
+  E.c_ms_prepare = function (c, d) {
+    var corps = '<div class="chf-centre">' + ui.spinner(64) +
+      '<h1 class="chf-h1">' + c.t('d.ms.prepTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.prepTexte') + '</p></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('info', 20) + c.t('d.ms.prepId') + '</span><span class="ms-id">' + idMs(d.msId || MS_ID) + '</span></div>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" disabled aria-disabled="true">' + c.t('d.ms.prepBtn') + '…</button>';
+    return ecranRecette(c, d, corps, actions);
+  };
+
+  /* Échec de création de la clé : rien n'est verrouillé, l'identifiant reste modifiable. */
+  E.c_ms_echec = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('alerte', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ms.echecTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.echecTexte') + '</p></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('info', 20) + c.t('d.ms.prepId') + '</span><span class="ms-id">' + idMs(d.msId || MS_ID) + '</span></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ms.echecSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="ms-prepare">' + ic('actualiser', 26) + c.t('d.ms.reessayer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="ms-saisie">' + c.t('d.ms.modifier') + '</button>';
+    return ecranRecette(c, d, corps, actions);
+  };
+
+  /* Clé publique et empreinte, identifiant verrouillé. « nouvelle » : juste après la création ; sinon redémarrage ou retour par « Voir l'identifiant et la clé ». */
+  function ecranCle(c, d, mode) {
+    var nouvelle = mode === 'nouvelle', perdue = mode === 'perdue';
+    var id = d.msId || MS_ID;
+    var E2 = perdue ? MS_EMPREINTE_2 : MS_EMPREINTE, K2 = perdue ? MS_CLE_2 : MS_CLE;
+    var emp = '';
+    for (var i = 0; i < E2.length; i += 2) emp += '<span>' + E2[i] + ' ' + E2[i + 1] + '</span>';
+    var pem = '-----BEGIN PUBLIC KEY-----\n' + K2.slice(0, 64) + '\n' + K2.slice(64) + '\n-----END PUBLIC KEY-----';
+    var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : perdue ? '<h1 class="chf-h1 ms-ok ms-noir" role="alert">' + ic('alerte', 28) + c.t('d.ms.perdueTitre') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('cadenas', 20) + c.t('d.ms.verrouille') + '</span><span class="ms-id">' + idMs(id) + '</span>' +
+      '<span class="ms-leg">' + c.t('d.ms.idLegende') + '</span></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('bouclier', 20) + c.t('d.ms.empreinte') + '</span><span class="ms-emp" aria-label="' + E2.join(' ') + '">' + emp + '</span>' +
+      '<span class="ms-leg">' + c.t('d.ms.empLegende') + '</span></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('note', 20) + c.t('d.ms.cle') + '</span><pre class="ms-pem">' + pem + '</pre>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ms.copiee')) + '">' + ic('copier', 24) + c.t('d.ms.copier') + '</button></div>';
+    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t(perdue ? 'd.ms.perdue' : mode === 'relue' ? 'd.ms.enrolSi' : 'd.ms.enrol') + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + c.t('d.ms.aller') + '</button>';
+    return ecranRecette(c, d, zoneDefile(defile), actions);
+  }
+  E.c_ms_cle = function (c, d) { return ecranCle(c, d, 'nouvelle'); };
+  E.c_ms_cle_perdue = function (c, d) { return ecranCle(c, d, 'perdue'); };
+  /* Après un remplacement de la clé, l'alerte persiste par la porte jusqu'à la première connexion réussie (d.msPerdue) */
+  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, d.msPerdue ? 'perdue' : 'relue'); };
+
+  /* Connexion refusée tant que l'enrôlement n'est pas fait. Le message est celui de l'app (loginServerError) ; la ligne « Recette » est
+     ajoutée en recette seulement, avec la porte vers la clé. L'app ne sait pas dire la cause : « si ce téléphone n'est pas encore enrôlé ». */
+  E.c_ms_refus = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('alerte', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ms.refusTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.refusTexte') + '</p></div>' +
+      '<p class="msg msg-av grand" role="status">' + ic('alerte', 24) + '<span>' + c.t('d.ms.refusRecette') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + ic('actualiser', 26) + c.t('d.ms.reessayer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="ms-verrouille">' + c.t('d.ms.voir') + '</button>';
+    return ecranRecette(c, d, corps, actions);
   };
 
 })();

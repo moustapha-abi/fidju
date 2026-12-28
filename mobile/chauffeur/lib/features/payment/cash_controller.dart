@@ -9,6 +9,7 @@ import '../ride/ride_models.dart';
 import 'cash_gateway.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
+import 'wave_qr_availability.dart' show waveQrRefusedNoticeProvider;
 import 'wave_qr_gateway.dart' show waveQrGatewayProvider;
 
 /// Encaissement en espèces d'une course `TERMINEE` (L1-PAY-01, partie chauffeur 1).
@@ -42,6 +43,9 @@ class CashController extends Notifier<CashState> {
   /// du téléphone : [open] l'applique au lieu de la course `TERMINEE` reçue.
   DriverRide? _paidElsewhere;
 
+  /// Une relecture de [followPayment] est en cours : jamais deux à la fois.
+  bool _following = false;
+
   @override
   CashState build() {
     ref.watch(cashGatewayProvider);
@@ -58,6 +62,7 @@ class CashController extends Notifier<CashState> {
     _queuedKey = null;
     _networkWatch = null;
     _paidElsewhere = null;
+    _following = false;
     _listenNetwork();
     return const CashState();
   }
@@ -110,6 +115,9 @@ class CashController extends Notifier<CashState> {
     final int generation = ++_generation;
     _stopWatching();
     _paidElsewhere = null;
+    // Une relecture de suivi partie avant cette ouverture ne doit pas bloquer celles
+    // de la nouvelle course : sa réponse est ignorée par la génération.
+    _following = false;
     state = CashState(ride: ride);
     String? key;
     try {
@@ -148,10 +156,15 @@ class CashController extends Notifier<CashState> {
   /// reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait, retour
   /// Android, autre appareil). Sans réseau, la course la plus récente connue du téléphone
   /// tranche (payée : aucun geste ; `TERMINEE` sans paiement en file : geste, qui part dans
-  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul.
+  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul ; une panne du
+  /// point de jeton de Keycloak (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible,
+  /// assertion impossible à signer, `invalid_client` ou `unauthorized_client`, ADR 0040, point 7) n'est pas un
+  /// refus : elle se traite comme l'absence de réseau (un délai dépassé ou une coupure donne déjà
+  /// `NetworkUnavailable`).
   Future<void> _readFresh(DriverRide ride, int generation) async {
-    CashFailure failure;
+    CashFailure failure = CashFailure.unexpected;
     String? traceId;
+    bool unreachable = false;
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
@@ -159,9 +172,24 @@ class CashController extends Notifier<CashState> {
       if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
       return;
     } on NetworkUnavailable {
+      unreachable = true;
+    } on TokenRefreshUnavailable {
+      unreachable = true;
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
+      failure = cashFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = CashFailure.unexpected;
+    }
+    if (unreachable) {
       if (!_current(generation)) return;
-      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
-      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      // Pas de réseau (coupure, délai dépassé), ou point de jeton de Keycloak en panne
+      // (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+      // ADR 0040, point 7, jamais un refus) : la file locale doit
+      // rester utilisable. La protection contre un second paiement se rabat sur la course
+      // la plus récente connue du téléphone. Un vrai refus (401 définitif, téléphone
+      // révoqué, compte désactivé) arrive en `ApiProblem` et ne passe pas ici.
       final DriverRide local = _latestLocal(ride);
       _settle(_paidElsewhere ?? local);
       if (state.phase == CashPhase.paid) {
@@ -172,12 +200,6 @@ class CashController extends Notifier<CashState> {
         if (offline) state = state.copyWith(offline: true);
       }
       return;
-    } on ApiProblem catch (problem) {
-      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
-      failure = cashFailureFromProblem(problem);
-      traceId = problem.traceId;
-    } on Object {
-      failure = CashFailure.unexpected;
     }
     if (!_current(generation)) return;
     final DriverRide? paid = _paidElsewhere;
@@ -214,6 +236,12 @@ class CashController extends Notifier<CashState> {
   /// retour Android.
   void _notifyPaid(String rideId) {
     try {
+      // Course encaissée : l'avis « déclaration refusée » de cette course n'a plus lieu d'être.
+      ref.read(waveQrRefusedNoticeProvider.notifier).clear(rideId: rideId);
+    } on Object {
+      // Avis indisponible : sans effet sur l'encaissement.
+    }
+    try {
       ref.read(rideControllerProvider.notifier).paymentRecorded(rideId);
     } on Object {
       // Écran de la course indisponible : la prochaine ouverture relit la course.
@@ -233,23 +261,60 @@ class CashController extends Notifier<CashState> {
   /// L'écran de la course a vu la course `PAYEE` (paiement Wave arrivé) pendant que
   /// l'encaissement est ouvert : tant que ce téléphone n'a rien envoyé ni mis en file,
   /// la demande d'espèces se retire et l'écran dit que la course est déjà payée, sans
-  /// mode ni montant affirmés. Un encaissement envoyé, en file, incertain, refusé ou
-  /// expiré garde son flux : le cœur répond `PAYMENT_ALREADY_COMPLETED` au besoin.
+  /// mode ni montant affirmés. Un encaissement expiré (sorti de la file sans résultat)
+  /// n'a plus rien d'en attente : le geste à refaire se retire aussi, la course étant
+  /// payée. Un encaissement envoyé, en file, incertain ou refusé garde son flux : le
+  /// cœur répond `PAYMENT_ALREADY_COMPLETED` au besoin.
   void ridePaidElsewhere(DriverRide paid) {
     if (!ref.mounted || paid.status != RideStatus.paid) return;
     if (paid.id != state.ride?.id) return;
     switch (state.phase) {
       case CashPhase.loading:
         _paidElsewhere = paid;
-      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued:
+      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued || CashPhase.expired:
         _settle(paid);
       case CashPhase.sending ||
           CashPhase.queued ||
           CashPhase.uncertain ||
           CashPhase.refused ||
-          CashPhase.expired ||
           CashPhase.paid:
         break;
+    }
+  }
+
+  /// Relecture régulière de la course quand aucun écran de la course ne la suit (écran
+  /// ouvert depuis le refus de fermeture) : si le cœur la dit `PAYEE`, la demande
+  /// d'espèces se retire comme pour [ridePaidElsewhere]. Sans effet hors des états où ce
+  /// retrait est permis ; un échec de lecture (hors réseau, refus, erreur) ne change rien :
+  /// la relecture suivante réessaie.
+  Future<void> followPayment() async {
+    final DriverRide? ride = state.ride;
+    if (!ref.mounted || _following || ride == null) return;
+    if (state.phase != CashPhase.ready &&
+        state.phase != CashPhase.notCollectable &&
+        state.phase != CashPhase.waveQueued &&
+        state.phase != CashPhase.expired) {
+      return;
+    }
+    _following = true;
+    final int generation = _generation;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      ridePaidElsewhere(fresh);
+      // Le cœur dit la course payée et l'encaissement s'est réglé sur cet état : l'écran de
+      // la course en est averti, comme sur les autres chemins. Sans boucle : l'écran de la
+      // course n'appelle [ridePaidElsewhere] que sur un changement de sa course, et cet
+      // appel est sans effet une fois l'encaissement payé.
+      if (fresh.status == RideStatus.paid && state.phase == CashPhase.paid && state.ride?.id == fresh.id) {
+        _notifyPaid(fresh.id);
+      }
+    } on Object {
+      // Hors réseau, refus ou réponse illisible : l'état affiché reste.
+    } finally {
+      // Libéré sans condition de génération : un verrou resté pris arrêterait le suivi
+      // sans bruit (réouverture pendant une relecture lente).
+      if (ref.mounted) _following = false;
     }
   }
 

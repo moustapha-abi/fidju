@@ -89,6 +89,38 @@ class StaffUserUpdateServiceTests {
     }
 
     /**
+     * Aucun compte du personnel ne reçoit un rôle technique (ADR 0086, {@code offline_access} pour les seuls passagers) :
+     * la modification n'appelle que l'attribution des rôles du contrat, jamais celle qui porte des rôles techniques.
+     */
+    @Test
+    void aStaffUpdateNeverAssignsATechnicalRole() {
+        StoredUser operator = operator();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(operator));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(operator));
+
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"SUPPORT\",\"ADMIN\",\"FLEET_MANAGER\"]}"), ADMIN);
+
+        verify(keycloak).assignRealmRoles(eq(ADMIN), eq(ACCOUNT), any());
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any(), any());
+    }
+
+    /**
+     * Un compte passager seul ne devient pas un compte du personnel par {@code updateUser} : la ligne du compte est
+     * cherchée parmi les comptes du personnel seulement ({@code lockStaffById}), un passager seul est inconnu ({@code 404}),
+     * sans aucun appel à Keycloak : il ne reçoit aucun rôle du personnel, et il n'y a donc rien à lui retirer.
+     */
+    @Test
+    void aPassengerAccountIsNotFoundByAnUpdateAndKeycloakIsNeverCalled() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(
+                        ACCOUNT, parse("{\"roles\":[\"ADMIN\"],\"firstName\":\"Nouveau\"}"), ADMIN))
+                .isInstanceOfSatisfying(AccountException.class,
+                        e -> assertThat(e.code()).isEqualTo(AccountException.Code.RESOURCE_NOT_FOUND));
+        verifyNoInteractions(keycloak);
+    }
+
+    /**
      * Sessions révoquées à tout changement de rôles (décision du product owner du 12 novembre 2026), une seule fois
      * après le changement quand aucun rôle du back-office n'est ajouté ; jamais sans changement de rôles.
      */
@@ -430,6 +462,54 @@ class StaffUserUpdateServiceTests {
 
         assertThat(transactional.noRollbackFor()).containsExactly(AccountException.class);
         assertThat(transactional.readOnly()).isFalse();
+    }
+
+    /**
+     * Changement de numéro (L1-ACC-01, issue #653) : verrou de l'annuaire, ligne du compte, puis verrou de l'ancien et du
+     * nouveau numéro (celui de la première connexion d'un passager), avant l'unicité et tout appel à Keycloak.
+     */
+    @Test
+    void aChangeOfNumberLocksTheOldAndTheNewNumberBeforeAnyCheckOrKeycloakCall() {
+        StoredUser driver = driver();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(driver));
+
+        service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000977\"}"), ADMIN);
+
+        InOrder order = inOrder(users, keycloak);
+        order.verify(users).lockDirectory();
+        order.verify(users).lockStaffById(ACCOUNT);
+        order.verify(users).lockPhoneNumbers(List.of(PhoneNumber.of("+221770000901"), PhoneNumber.of("+221770000977")));
+        order.verify(users).phoneNumberTakenByOther(PhoneNumber.of("+221770000977"), ACCOUNT);
+        order.verify(users).update(eq(ACCOUNT), any(StaffUserUpdate.Result.class), eq(ADMIN), eq(NOW_MILLIS));
+    }
+
+    /** Un numéro refusé (déjà pris) a tout de même été verrouillé avant la vérification : elle reste vraie jusqu'à la fin. */
+    @Test
+    void theNumberIsLockedBeforeTheUniquenessCheckThatRefusesIt() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver()));
+        when(users.phoneNumberTakenByOther(PhoneNumber.of("+221770000999"), ACCOUNT)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000999\"}"), ADMIN))
+                .isInstanceOf(AccountException.class);
+
+        InOrder order = inOrder(users);
+        order.verify(users).lockPhoneNumbers(List.of(PhoneNumber.of("+221770000901"), PhoneNumber.of("+221770000999")));
+        order.verify(users).phoneNumberTakenByOther(PhoneNumber.of("+221770000999"), ACCOUNT);
+    }
+
+    /** Aucun verrou de numéro quand le numéro ne change pas (champ absent, ou valeur identique). */
+    @Test
+    void noNumberLockWithoutAChangeOfNumber() {
+        StoredUser driver = driver();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(driver));
+
+        service.update(ACCOUNT, parse("{\"firstName\":\"Nouveau\"}"), ADMIN);
+        service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000901\"}"), ADMIN);
+
+        verify(users, never()).lockPhoneNumbers(any());
+        verify(users, never()).lockPhoneNumber(any());
     }
 
     private static StaffUserUpdate parse(String body) {

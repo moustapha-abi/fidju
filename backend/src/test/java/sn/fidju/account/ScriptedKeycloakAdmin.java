@@ -23,6 +23,8 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     }
 
     private volatile boolean failRoleAssignment;
+    private volatile boolean failAfterRoleAssignment;
+    private volatile boolean realmWithoutOfflineAccess;
     private volatile boolean failDeletion;
     private volatile boolean failSearch;
     private volatile boolean failEnabledChange;
@@ -33,6 +35,11 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failUpdate;
     private volatile boolean failRoleRemoval;
     private volatile LostCreation lostCreation = LostCreation.NONE;
+    private volatile Set<Role> concurrentCreationRoles;
+    private volatile Set<TechnicalRole> concurrentCreationTechnicalRoles = Set.of();
+    private volatile Runnable onSearch;
+    private volatile Runnable onCreate;
+    private volatile Runnable onUpdate;
 
     ScriptedKeycloakAdmin(Clock clock) {
         super(clock);
@@ -50,6 +57,22 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     void failRoleAssignment(boolean fail) {
         failRoleAssignment = fail;
+    }
+
+    /**
+     * L'attribution des rôles est appliquée par Keycloak, mais sa réponse est perdue ({@code 503}) : le compte porte ses
+     * rôles, l'appelant ne le sait pas et son échec annule sa transaction (aucune ligne locale).
+     */
+    void failAfterRoleAssignment(boolean fail) {
+        failAfterRoleAssignment = fail;
+    }
+
+    /**
+     * Le royaume n'a pas le rôle {@code offline_access} : l'attribution qui le demande est refusée <b>en bloc</b>, avant
+     * toute écriture, comme le fait {@link KeycloakHttpAdmin} (aucun des autres rôles demandés n'est attribué non plus).
+     */
+    void realmWithoutOfflineAccess(boolean without) {
+        realmWithoutOfflineAccess = without;
     }
 
     void failDeletion(boolean fail) {
@@ -90,9 +113,43 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         lostCreation = lost;
     }
 
+    /**
+     * Le prochain {@link #createUser} perd la course contre un autre appelant : le compte est créé par celui-ci, avec
+     * ces rôles, puis la création reçoit {@code 409} (nom d'utilisateur déjà pris). {@code null} pour l'arrêter.
+     */
+    void concurrentCreationWithRoles(Set<Role> roles) {
+        concurrentCreationWithRoles(roles, Set.of());
+    }
+
+    /** Comme {@link #concurrentCreationWithRoles(Set)}, le gagnant ayant aussi ces rôles techniques. */
+    void concurrentCreationWithRoles(Set<Role> roles, Set<TechnicalRole> technicalRoles) {
+        concurrentCreationRoles = roles;
+        concurrentCreationTechnicalRoles = technicalRoles;
+    }
+
+    /** Exécuté au début de chaque recherche de compte (par exemple pour sonder les verrous de la base) ; {@code null} pour l'arrêter. */
+    void onSearch(Runnable action) {
+        onSearch = action;
+    }
+
+    /**
+     * Exécuté au début de chaque création de compte, avant toute écriture (par exemple pour suspendre l'appelant pendant
+     * qu'il tient ses verrous) ; {@code null} pour l'arrêter.
+     */
+    void onCreate(Runnable action) {
+        onCreate = action;
+    }
+
+    /** Exécuté au début de chaque modification d'identité d'un compte ; {@code null} pour l'arrêter. */
+    void onUpdate(Runnable action) {
+        onUpdate = action;
+    }
+
     /** Aucun compte, aucun échec programmé. */
     void reset() {
         failRoleAssignment = false;
+        failAfterRoleAssignment = false;
+        realmWithoutOfflineAccess = false;
         failDeletion = false;
         failSearch = false;
         failEnabledChange = false;
@@ -103,11 +160,20 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failUpdate = false;
         failRoleRemoval = false;
         lostCreation = LostCreation.NONE;
+        concurrentCreationRoles = null;
+        concurrentCreationTechnicalRoles = Set.of();
+        onSearch = null;
+        onCreate = null;
+        onUpdate = null;
         clear();
     }
 
     @Override
     public void updateUser(UUID userId, UserChange change) {
+        Runnable probe = onUpdate;
+        if (probe != null) {
+            probe.run();
+        }
         if (failUpdate) {
             throw new KeycloakAdminException("Échec simulé : modification du compte.", 503);
         }
@@ -124,6 +190,17 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public UUID createUser(NewKeycloakUser user) {
+        Runnable probe = onCreate;
+        if (probe != null) {
+            probe.run();
+        }
+        Set<Role> winnerRoles = concurrentCreationRoles;
+        if (winnerRoles != null) {
+            concurrentCreationRoles = null;
+            UUID winner = super.createUser(user);
+            super.assignRealmRoles(winner, winnerRoles, concurrentCreationTechnicalRoles);
+            throw KeycloakAdminException.conflict(KeycloakAdminException.Conflict.USERNAME);
+        }
         switch (lostCreation) {
             case NONE -> {
                 return super.createUser(user);
@@ -144,6 +221,10 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public Optional<ExistingKeycloakUser> findUserByUsername(String username) {
+        Runnable probe = onSearch;
+        if (probe != null) {
+            probe.run();
+        }
         if (failSearch) {
             throw new KeycloakAdminException("Échec simulé : recherche du compte.", 503);
         }
@@ -151,11 +232,18 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     }
 
     @Override
-    public void assignRealmRoles(UUID userId, Set<Role> roles) {
+    public void assignRealmRoles(UUID userId, Set<Role> roles, Set<TechnicalRole> technicalRoles) {
         if (failRoleAssignment) {
             throw new KeycloakAdminException("Échec simulé : attribution des rôles.", 500);
         }
-        super.assignRealmRoles(userId, roles);
+        if (realmWithoutOfflineAccess && technicalRoles.contains(TechnicalRole.OFFLINE_ACCESS)) {
+            throw new KeycloakAdminException(
+                    "Rôle de royaume offline_access introuvable ou non attribuable dans Keycloak.", (Integer) null);
+        }
+        super.assignRealmRoles(userId, roles, technicalRoles);
+        if (failAfterRoleAssignment) {
+            throw new KeycloakAdminException("Échec simulé : réponse d'attribution des rôles perdue.", 503);
+        }
     }
 
     @Override

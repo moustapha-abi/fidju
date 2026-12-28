@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|signalement-perdu|course-annulee|mise-en-service|panne-connexion|course-carte|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : vingt et une captures dont huit à 130 % de taille de texte). « panne-connexion » (service de connexion en panne alors que le réseau marche : encaissement en espèces et déclaration Wave gardés, actions en attente d'envoi ; accueil « Hors service » après une coupure au démarrage, service non lu, options A et B, avec « Actualiser » : issue #699, proposition 63, vingt captures dont sept à 130 % ou 200 % de taille de texte). « signalement-perdu » (signalement resté sans suite parce qu'une course est passée devant l'écran de saisie, issue #635, proposition 66 : états à 100 % et à 130 % de taille de texte, options B comprises). « course-carte » (« Vers le passager » : carte indisponible et course sans point de prise en charge, issue #801 : sept captures dont trois à 130 % de taille de texte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -40,6 +40,8 @@ const KM = (n) => Array.from(String(n)).map((ch) => '.chf-clavier button[data-v=
 const CH = (act, n) => Array.from(String(n)).map((ch) => '.chf-clavier button[data-act="' + act + '"][data-v="' + ch + '"]');
 const WQR = ['button[data-go="wave-qr"]'];
 const PART = ['button[data-go="part-wave"]'];
+const PANNE = '.pn-bloc .var:has-text("service de connexion")';
+const PANNE_FILE = '.pn-bloc .var:has-text("service de connexion")';
 const PARTQR = PART.concat(CH('part', 200), ['[data-act="partValider"]']);
 const CAPTURES = [
   { lot: 'connexion', f: '01-connexion-nominal', hash: 'p4/connexion' },
@@ -195,10 +197,157 @@ const CAPTURES = [
   { lot: 'paye-en-file', f: '04-payee-en-ligne-wave-qr-reference', hash: 'p3/paiement', clics: WQR.concat(['[data-act="declarerWave"]']) },
   { lot: 'paye-en-file', f: '05-especes-en-file-texte-200', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="encaisser"]'], texte: 2 },
   { lot: 'paye-en-file', f: '06-wave-qr-en-file-texte-200', hash: 'p3/paiement', horsLigne: true, clics: WQR.concat(['[data-act="declarerWave"]']), texte: 2 },
+
+  // Annulation par le chauffeur : état « non confirmée » (c_annuler_incertain) et indice de défilement sous le champ du motif.
+  // Les trois premières captures sont les écrans de l'annulation tels qu'ils s'affichent après la mise en page « zone qui défile + bloc fixe ».
+  // « defiler: fin » : la zone qui défile est amenée en bas, l'indice doit disparaître.
+  { lot: 'annulation-incertaine', f: '01-annuler-motif-vide-reference', hash: 'p1/c-annuler' },
+  { lot: 'annulation-incertaine', f: '02-annuler-motif-saisi-reference', hash: 'p1/c-annuler-saisi' },
+  { lot: 'annulation-incertaine', f: '03-annuler-sans-reseau-reference', hash: 'p1/c-annuler-saisi', horsLigne: true },
+  { lot: 'annulation-incertaine', f: '04-non-confirmee-sans-reseau', hash: 'p1/c-annuler-incertain', horsLigne: true },
+  { lot: 'annulation-incertaine', f: '05-non-confirmee-reseau-de-retour', hash: 'p1/c-annuler-incertain' },
+  { lot: 'annulation-incertaine', f: '06-en-cours-de-traitement', hash: 'p1/c-annuler-incertain-cours' },
+  { lot: 'annulation-incertaine', f: '07-passager-absent-non-confirmee', hash: 'p1/c-annuler-sp-incertain', horsLigne: true },
+  { lot: 'annulation-incertaine', f: '08-parcours-reseau-perdu-a-l-envoi', hash: 'p1/c-annuler-perdu', clics: ['[data-ann-ok]'] },
+  { lot: 'annulation-incertaine', f: '09-parcours-renvoi-course-annulee', hash: 'p1/c-annuler-incertain', clics: ['[data-ann-ok]'] },
+  { lot: 'annulation-incertaine', f: '10-motif-saisi-texte-200-indice', hash: 'p1/c-annuler-saisi', texte: 2, indice: true },
+  { lot: 'annulation-incertaine', f: '11-non-confirmee-sans-reseau-texte-200-indice', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, indice: true },
+  { lot: 'annulation-incertaine', f: '12-non-confirmee-sans-reseau-texte-200-champ-et-indice', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, defiler: 'champ', indice: true },
+  { lot: 'annulation-incertaine', f: '13-non-confirmee-sans-reseau-texte-200-fin-de-zone', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, defiler: 'fin', indice: false },
+  // Rappel d'un encaissement en espèces en file ou refusé, sur « Disponible » et à la fermeture du service (L1-PAY-01, issue #199,
+  // proposition 52). Variantes : parcours 3 « De nouveau disponible » (0 en file sans réseau, 1 réseau revenu, 2 refusé, 3 reçu) et
+  // parcours 5 « Fin de journée » (2 en file, 3 refusé). La carte de rappel ouvre la course concernée (étape « enc-suivi »).
+  { lot: 'rappel-encaissement', f: '01-disponible-encaissement-en-file', hash: 'p3/dispo-apres', variante: 0 },
+  { lot: 'rappel-encaissement', f: '02-disponible-encaissement-refuse', hash: 'p3/dispo-apres', variante: 2 },
+  { lot: 'rappel-encaissement', f: '03-disponible-encaissement-en-file-reseau-revenu', hash: 'p3/dispo-apres', variante: 1 },
+  { lot: 'rappel-encaissement', f: '04-fermeture-rappel-encaissement-en-file', hash: 'p5/dispo', variante: 2, clics: ['[data-go="km-fin"]'] },
+  { lot: 'rappel-encaissement', f: '05-fermeture-rappel-encaissement-refuse', hash: 'p5/dispo', variante: 3, clics: ['[data-go="km-fin"]'] },
+  { lot: 'rappel-encaissement', f: '06-course-concernee-encaissement-en-file', hash: 'p3/dispo-apres', horsLigne: true, variante: 0, clics: ['.chf-rappel'] },
+  { lot: 'rappel-encaissement', f: '07-course-concernee-encaissement-refuse', hash: 'p3/dispo-apres', variante: 2, clics: ['.chf-rappel'] },
+  { lot: 'rappel-encaissement', f: '08-disponible-encaissement-refuse-texte-130', panneauDefile: true, hash: 'p3/dispo-apres', variante: 2, texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '09-disponible-encaissement-en-file-texte-130', panneauDefile: true, hash: 'p3/dispo-apres', variante: 0, texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '10-fermeture-rappel-encaissement-refuse-texte-130', hash: 'p5/dispo', variante: 3, clics: ['[data-go="km-fin"]'], texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '11-disponible-sans-rappel-reference', hash: 'p3/dispo-apres', variante: 3 },
+  { lot: 'rappel-encaissement', f: '12-disponible-sans-rappel-texte-130-reference', panneauDefile: true, hash: 'p3/dispo-apres', variante: 3, texte: 1.3 },
+
+  // Signalement resté sans suite parce qu'une course est passée devant (issue #635, proposition 66).
+  { lot: 'signalement-perdu', f: '01-non-envoye-course-annulee', hash: 'p1/sig-perdu', sansRouge: true },
+  { lot: 'signalement-perdu', f: '02-non-envoye-course-payee', hash: 'p1/sig-perdu-payee', sansRouge: true },
+  { lot: 'signalement-perdu', f: '03-non-confirme', hash: 'p1/sig-perdu-doute', sansRouge: true },
+  { lot: 'signalement-perdu', f: '04-refuse', hash: 'p1/sig-perdu-refus', sansRouge: true },
+  { lot: 'signalement-perdu', f: '05-non-envoye-sans-reseau', hash: 'p1/sig-perdu', horsLigne: true, sansRouge: true },
+  { lot: 'signalement-perdu', f: '06-refaire-saisie-vide', hash: 'p1/sig-perdu', clics: ['[data-act="sigRefaire"]'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '07-refaire-enregistre', hash: 'p1/sig-reprise-fait', sansRouge: true },
+  { lot: 'signalement-perdu', f: '08-option-b-choix-1-sur-course-payee', hash: 'p1/sig-perdu-paye-b', sansRouge: true },
+  { lot: 'signalement-perdu', f: '09-option-b-choix-2-sans-reprise', hash: 'p1/sig-perdu-sans-reprise', sansRouge: true },
+  { lot: 'signalement-perdu', f: '10-parcours-course-passe-devant', hash: 'p1/c-signaler-an-saisi', clics: ['.pn-bloc .var:has-text("nouvelle course arrive")'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '11-parcours-refus-puis-avis', hash: 'p1/c-signaler-an-saisi', clics: ['.pn-bloc .var:has-text("nouvelle course arrive")', '.appareil button[data-go="sig-perdu"]'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '12-non-envoye-texte-130', hash: 'p1/sig-perdu', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '13-non-confirme-texte-130', hash: 'p1/sig-perdu-doute', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '14-refuse-texte-130', hash: 'p1/sig-perdu-refus', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '15-non-envoye-sans-reseau-texte-130', hash: 'p1/sig-perdu', horsLigne: true, texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '16-non-envoye-course-payee-operateur-texte-130', hash: 'p2/sig-perdu-payee', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '17-option-b-choix-1-sur-course-payee-texte-130', hash: 'p1/sig-perdu-paye-b', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '18-option-b-choix-2-sans-reprise-texte-130', hash: 'p1/sig-perdu-sans-reprise', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '19-refaire-saisie-texte-130', hash: 'p1/sig-reprise-saisi', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '20-refaire-saisie-course-payee', hash: 'p1/sig-perdu-payee', clics: ['[data-act="sigRefaire"]'], saisie: 'Le passager a insulté le chauffeur pendant la course.', sansRouge: true },
+
+  // Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58) : porte d'entrée sur « Course payée » et sur
+  // « Disponible » après l'annulation, écran de saisie (vide, saisi, sans réseau), envoi en cours, enregistré, refus 409, 403 et 404,
+  // et trois captures à 130 % de taille de texte.
+  { lot: 'signalement', f: '01-course-payee-porte-d-entree', hash: 'p1/paye' },
+  { lot: 'signalement', f: '02-course-payee-porte-d-entree-sans-reseau', hash: 'p1/paye', horsLigne: true },
+  { lot: 'signalement', f: '03-disponible-apres-annulation-porte-d-entree', hash: 'p1/c-annulee' },
+  { lot: 'signalement', f: '04-signaler-champ-vide', hash: 'p1/c-signaler' },
+  { lot: 'signalement', f: '05-signaler-champ-rempli', hash: 'p1/c-signaler-saisi' },
+  { lot: 'signalement', f: '06-signaler-apres-annulation-champ-rempli', hash: 'p1/c-signaler-an-saisi' },
+  { lot: 'signalement', f: '07-signaler-sans-reseau', hash: 'p1/c-signaler-saisi', horsLigne: true },
+  { lot: 'signalement', f: '08-envoi-en-cours', hash: 'p1/c-signaler-envoi' },
+  { lot: 'signalement', f: '09-enregistre-course-payee', hash: 'p1/c-signaler-fait' },
+  { lot: 'signalement', f: '10-enregistre-disponible-apres-annulation', hash: 'p1/c-signaler-an-fait' },
+  { lot: 'signalement', f: '11-refus-409-statut-non-admis', hash: 'p1/c-signaler-409' },
+  { lot: 'signalement', f: '12-refus-403', hash: 'p1/c-signaler-403' },
+  { lot: 'signalement', f: '13-refus-404', hash: 'p1/c-signaler-404' },
+  { lot: 'signalement', f: '14-parcours-ouverture-saisie-et-envoi', hash: 'p1/paye', clics: ['[data-act="sigOuvrir"]'], envoyer: true, saisie: 'Le passager a insulté le chauffeur pendant la course.' },
+  { lot: 'signalement', f: '15-signaler-champ-rempli-texte-130', hash: 'p1/c-signaler-saisi', texte: 1.3 },
+  { lot: 'signalement', f: '16-signaler-sans-reseau-texte-130', hash: 'p1/c-signaler-saisi', horsLigne: true, texte: 1.3 },
+  { lot: 'signalement', f: '17-course-payee-porte-d-entree-texte-130', hash: 'p1/paye', texte: 1.3 },
+  // Course annulée par le passager ou l'opérateur, vue du chauffeur (L1-RID-04, issue #654, proposition 60) : l'écran « Course annulée »
+  // et son geste « Je suis disponible », depuis « vers le passager » et « sur place » ; l'annulation apprise après une coupure montre
+  // le même écran (code de l'écran comparé, pas de capture de plus). « sansRouge » : aucun rouge de la charte.
+  { lot: 'course-annulee', f: '01-annulee-par-le-passager', hash: 'p1/c-annulee-passager', sansRouge: true },
+  { lot: 'course-annulee', f: '02-annulee-par-l-operateur', hash: 'p2/c-annulee-operateur', sansRouge: true },
+  { lot: 'course-annulee', f: '03-annulee-auteur-non-precise', hash: 'p1/c-annulee-sans-auteur', sansRouge: true },
+  { lot: 'course-annulee', f: '04-annulee-par-le-passager-sans-reseau', hash: 'p1/c-annulee-passager', horsLigne: true, sansRouge: true },
+  { lot: 'course-annulee', f: '05-parcours-apres-je-suis-disponible', hash: 'p1/c-vers', clics: ['button[data-variante]:has-text("Le passager annule")', 'button[data-go="c-dispo-apres"]'], sansRouge: true },
+  { lot: 'course-annulee', f: '06-disponible-existant-sans-reseau-apres-annulation', hash: 'p1/c-dispo-apres', horsLigne: true, sansRouge: true },
+  { lot: 'course-annulee', f: '07-nouvelle-proposition-apres-disponible', hash: 'p1/c-dispo-apres', clics: ['[data-evt]'], sansRouge: true },
+  { lot: 'course-annulee', f: '08-proposition-recue-sur-l-ecran-d-annulation', hash: 'p1/c-annulee-passager', clics: ['button[data-variante]:has-text("nouvelle proposition arrive")'], sansRouge: true },
+  { lot: 'course-annulee', f: '09-attribution-recue-sur-l-ecran-d-annulation', hash: 'p2/c-annulee-operateur', clics: ['button[data-variante]:has-text("attribuée par")'], sansRouge: true },
+  { lot: 'course-annulee', f: '10-annulee-par-le-passager-texte-130', hash: 'p1/c-annulee-passager', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '11-annulee-par-l-operateur-texte-130', hash: 'p2/c-annulee-operateur', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '12-annulee-auteur-non-precise-texte-130', hash: 'p1/c-annulee-sans-auteur', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '13-annulee-sans-reseau-texte-130', hash: 'p1/c-annulee-passager', horsLigne: true, texte: 1.3, sansRouge: true },
+
+  // Mise en service du téléphone de test, APK de recette seulement (ADR 0087, issue #641, proposition 61) : saisie de l'identifiant de la fiche,
+  // format refusé, préparation de la clé, échec de création de la clé, clé publique et empreinte (identifiant verrouillé), redémarrage,
+  // connexion de recette avec sa porte « Identifiant et clé », clé remplacée et connexion refusée tant que l'enrôlement n'est pas fait ; sans réseau ; textes à 130 %.
+  { lot: 'mise-en-service', f: '01-saisie-champ-vide', hash: 'p4/ms-saisie' },
+  { lot: 'mise-en-service', f: '02-saisie-identifiant-colle', hash: 'p4/ms-saisie-pret' },
+  { lot: 'mise-en-service', f: '03-format-refuse', hash: 'p4/ms-saisie-mauvais', clics: ['[data-act="msValider"]'] },
+  { lot: 'mise-en-service', f: '04-preparation-de-la-cle', hash: 'p4/ms-prepare' },
+  { lot: 'mise-en-service', f: '05-echec-de-creation-de-la-cle', hash: 'p4/ms-echec' },
+  { lot: 'mise-en-service', f: '06-cle-creee-empreinte-a-comparer', hash: 'p4/ms-cle' },
+  { lot: 'mise-en-service', f: '08-porte-identifiant-et-cle-identifiant-verrouille', hash: 'p4/ms-connexion', clics: ['.ms-porte'] },
+  { lot: 'mise-en-service', f: '07-connexion-de-recette-avec-la-porte', hash: 'p4/ms-connexion' },
+  { lot: 'mise-en-service', f: '09-connexion-refusee-enrolement-pas-fait', hash: 'p4/ms-refus' },
+  { lot: 'mise-en-service', f: '10-saisie-champ-vide-sans-reseau', hash: 'p4/ms-saisie', horsLigne: true },
+  { lot: 'mise-en-service', f: '11-cle-creee-sans-reseau', hash: 'p4/ms-cle', horsLigne: true },
+  { lot: 'mise-en-service', f: '12-saisie-champ-vide-texte-130', hash: 'p4/ms-saisie', texte: 1.3 },
+  { lot: 'mise-en-service', f: '13-format-refuse-texte-130', hash: 'p4/ms-saisie-mauvais', clics: ['[data-act="msValider"]'], texte: 1.3 },
+  { lot: 'mise-en-service', f: '14-preparation-de-la-cle-texte-130', hash: 'p4/ms-prepare', texte: 1.3 },
+  { lot: 'mise-en-service', f: '15-echec-de-creation-de-la-cle-texte-130', hash: 'p4/ms-echec', texte: 1.3 },
+  { lot: 'mise-en-service', f: '16-cle-creee-texte-130', hash: 'p4/ms-cle', texte: 1.3 },
+  { lot: 'mise-en-service', f: '17-cle-creee-texte-130-bas-de-zone', hash: 'p4/ms-cle', texte: 1.3, defiler: 'fin' },
+  { lot: 'mise-en-service', f: '18-connexion-refusee-texte-130', hash: 'p4/ms-refus', texte: 1.3 },
+  { lot: 'mise-en-service', f: '19-cle-remplacee-telephone-a-enroler-de-nouveau', hash: 'p4/ms-cle-perdue' },
+  { lot: 'mise-en-service', f: '20-cle-remplacee-texte-130', hash: 'p4/ms-cle-perdue', texte: 1.3 },
+  { lot: 'mise-en-service', f: '21-connexion-de-recette-sans-reseau', hash: 'p4/ms-connexion', horsLigne: true },
+
+  // Service de connexion en panne alors que le réseau marche (issue #699, proposition 63). `PANNE` : cas à tester « Le service de connexion est en panne ».
+  // Les captures « hors réseau » servent de référence : même carte et même texte, avec le bandeau en plus.
+  { lot: 'panne-connexion', f: '01-especes-ouverture-reseau-present', hash: 'p3/encaisser', clics: [PANNE] },
+  { lot: 'panne-connexion', f: '02-especes-gardees-reseau-present', hash: 'p3/encaisser', clics: [PANNE, '[data-act="encaisser"]'] },
+  { lot: 'panne-connexion', f: '03-especes-gardees-hors-reseau-reference', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="encaisser"]'] },
+  { lot: 'panne-connexion', f: '04-especes-gardees-reseau-present-texte-200', hash: 'p3/encaisser', clics: [PANNE, '[data-act="encaisser"]'], texte: 2 },
+  { lot: 'panne-connexion', f: '05-wave-ouverture-reseau-present', hash: 'p3/paiement', clics: WQR.concat([PANNE]) },
+  { lot: 'panne-connexion', f: '06-wave-declaration-gardee-reseau-present', hash: 'p3/paiement', clics: WQR.concat([PANNE, '[data-act="declarerWave"]']) },
+  { lot: 'panne-connexion', f: '07-wave-declaration-gardee-hors-reseau-reference', hash: 'p3/paiement', horsLigne: true, clics: WQR.concat(['[data-act="declarerWave"]']) },
+  { lot: 'panne-connexion', f: '08-wave-declaration-gardee-reseau-present-texte-200', hash: 'p3/paiement', clics: WQR.concat([PANNE, '[data-act="declarerWave"]']), texte: 2 },
+  { lot: 'panne-connexion', f: '09-actions-en-attente-reseau-revenu', hash: 'p3/file', clics: [PANNE_FILE] },
+  { lot: 'panne-connexion', f: '10-actions-en-attente-apres-reessayer', hash: 'p3/file', clics: [PANNE_FILE, '[data-act="fileEssai"]'] },
+  { lot: 'panne-connexion', f: '11-actions-en-attente-hors-reseau-reference', hash: 'p3/file', horsLigne: true },
+  { lot: 'panne-connexion', f: '12-hors-service-service-lu', hash: 'p4/hors-service' },
+  { lot: 'panne-connexion', f: '13-service-non-lu-option-b-apres-coupure', hash: 'p4/hs-coupure', horsLigne: true },
+  { lot: 'panne-connexion', f: '14-lecture-du-service-en-cours', hash: 'p4/hs-lecture', horsLigne: true },
+  { lot: 'panne-connexion', f: '15-lecture-aboutie-reseau-revenu', hash: 'p4/hs-coupure', horsLigne: true, clics: ['[data-evt]', '[data-evt]'] },
+  { lot: 'panne-connexion', f: '16-service-non-lu-option-b-texte-130', hash: 'p4/hs-coupure', horsLigne: true, texte: 1.3 },
+  { lot: 'panne-connexion', f: '17-service-non-lu-option-b-texte-200', hash: 'p4/hs-coupure', horsLigne: true, texte: 2 },
+  { lot: 'panne-connexion', f: '19-hors-service-option-a-apres-coupure', hash: 'p4/hs-coupure', horsLigne: true, variante: 0 },
+  { lot: 'panne-connexion', f: '20-hors-service-option-a-texte-200', hash: 'p4/hs-coupure', horsLigne: true, variante: 0, texte: 2 },
+  { lot: 'panne-connexion', f: '18-wave-ouverture-reseau-present-texte-130', hash: 'p3/paiement', clics: WQR.concat([PANNE]), texte: 1.3 },
+  // « Vers le passager » avec la carte réelle : carte indisponible et course sans point (issue #801)
+  { lot: 'course-carte', f: '01-carte-indisponible', hash: 'p1/c-vers-carte-indispo' },
+  { lot: 'course-carte', f: '02-carte-indisponible-texte-130', hash: 'p1/c-vers-carte-indispo', texte: 1.3 },
+  { lot: 'course-carte', f: '03-carte-indisponible-hors-reseau', hash: 'p1/c-vers-carte-indispo', horsLigne: true },
+  { lot: 'course-carte', f: '04-carte-indisponible-hors-reseau-texte-130', hash: 'p1/c-vers-carte-indispo', horsLigne: true, texte: 1.3 },
+  { lot: 'course-carte', f: '05-course-sans-point', hash: 'p1/c-vers-sans-point' },
+  { lot: 'course-carte', f: '06-course-sans-point-texte-130', hash: 'p1/c-vers-sans-point', texte: 1.3 },
+  { lot: 'course-carte', f: '07-course-sans-point-hors-reseau', hash: 'p1/c-vers-sans-point', horsLigne: true },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
-function controleDansLaPage({ L, H, texte }) {
+function controleDansLaPage({ L, H, texte, indice }) {
   const app = document.querySelector('.appareil.app-chf');
   const boite = app.getBoundingClientRect();
   const lum = ([r, g, b]) => {
@@ -229,6 +378,27 @@ function controleDansLaPage({ L, H, texte }) {
   app.querySelectorAll('.chf-bas, .chf-cnx, .chf-pan, .chf-dispo, .chf-corps').forEach((z) => {
     if (!texte && z.scrollHeight > z.clientHeight + 1) pb.push('la zone ' + decrit(z) + ' défile (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
   });
+  // Avis « signalement non envoyé » : tout tient sans défilement, à 100 % comme à 130 %
+  app.querySelectorAll('.chf-dispo.avec-retour .chf-pan').forEach((z) => {
+    if (z.scrollHeight > z.clientHeight + 1 || z.getBoundingClientRect().top < boite.top + 31 || z.getBoundingClientRect().bottom > boite.bottom + 0.5) pb.push('avis de signalement : le panneau dépasse ou défile (' + z.scrollHeight + ' / ' + z.clientHeight + ', haut ' + Math.round(z.getBoundingClientRect().top - boite.top) + ')');
+  });
+  app.querySelectorAll('.chf-dispo.avec-retour .btn').forEach((b) => { const r = b.getBoundingClientRect(); if (r.bottom > boite.bottom + 0.5 || r.top < boite.top) pb.push('bouton hors écran : ' + decrit(b)); });
+  // Indice de défilement : visible exactement quand la zone qui défile a du contenu en dessous (et seulement alors), sans toucher ni lecture
+  app.querySelectorAll('.chf-defile').forEach((z) => {
+    const ind = z.parentElement.querySelector('.indice-defile');
+    const reste = z.scrollTop < z.scrollHeight - z.clientHeight - 1;
+    if (!ind) { pb.push('indice de défilement absent'); return; }
+    const visible = !ind.hidden && ind.getBoundingClientRect().height > 0;
+    if (visible !== reste) pb.push('indice de défilement ' + (visible ? 'visible sans contenu dessous' : 'absent alors qu\'il reste du contenu'));
+    if (indice === true && !visible) pb.push('indice de défilement attendu (texte agrandi) mais absent');
+    if (indice === false && visible) pb.push('indice de défilement attendu masqué (fin de zone) mais visible');
+    if (indice == null && !texte && z.scrollHeight > z.clientHeight + 1) pb.push('la zone .chf-defile défile à la taille de texte par défaut');
+    if (visible) {
+      const r = ind.getBoundingClientRect(), zr = z.getBoundingClientRect();
+      if (Math.abs(r.height - 24) > 0.5 || Math.abs(r.bottom - zr.bottom) > 0.5) pb.push('indice de défilement : 24 dp au pied de la zone attendus');
+      if (getComputedStyle(ind).pointerEvents !== 'none' || ind.getAttribute('aria-hidden') !== 'true') pb.push('indice de défilement : doit ignorer le toucher et rester muet pour la lecture d\'écran');
+    }
+  });
   // 2. Zones tactiles
   const tactiles = [];
   app.querySelectorAll('button, input').forEach((el) => {
@@ -243,9 +413,21 @@ function controleDansLaPage({ L, H, texte }) {
   });
   // Espace d'au moins 8 dp entre deux boutons, et aucun chevauchement
   const boutons = Array.from(app.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
+  // Taille de texte agrandie : un bouton coupé par sa zone qui défile n'est compté que pour sa partie visible
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    let h = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    if (!texte) return h;
+    for (let n = el.parentElement; n && n !== app; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === 'auto' || oy === 'scroll') { const z = n.getBoundingClientRect(); h = { top: Math.max(h.top, z.top), bottom: Math.min(h.bottom, z.bottom), left: h.left, right: h.right }; }
+    }
+    return h;
+  };
   for (let i = 0; i < boutons.length; i++) {
     for (let j = i + 1; j < boutons.length; j++) {
-      const a = boutons[i].getBoundingClientRect(), b = boutons[j].getBoundingClientRect();
+      const a = visible(boutons[i]), b = visible(boutons[j]);
+      if (a.bottom <= a.top || b.bottom <= b.top) continue;
       const ecartX = Math.max(b.left - a.right, a.left - b.right), ecartY = Math.max(b.top - a.bottom, a.top - b.bottom);
       if (Math.max(ecartX, ecartY) < 8 - 0.5) pb.push('boutons trop proches (' + Math.round(Math.max(ecartX, ecartY)) + ' dp) : ' + decrit(boutons[i]) + ' / ' + decrit(boutons[j]));
     }
@@ -303,22 +485,46 @@ function controleDansLaPage({ L, H, texte }) {
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       for (const sel of cap.clics || []) await page.click(sel);
+      // Signalement : saisie du texte au clavier dans le champ, puis envoi (la mise à jour du bouton passe par l'événement de saisie)
+      if (cap.saisie) await page.fill('[data-sig]', cap.saisie);
+      if (cap.envoyer) await page.click('[data-sig-ok]');
       await page.waitForSelector('.appareil.app-chf');
       if (cap.texte) {
         // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
         await page.evaluate((k) => {
           const app = document.querySelector('.appareil.app-chf');
-          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
+          // Texte agrandi : classe lue par le style (les compteurs se replient sous l'avis « signalement non envoyé », comme dans la maquette)
+          app.classList.add('texte-grand');
+          // Annulation : au-delà de 130 %, la raison passe dans la zone qui défile, sous le compteur, comme dans l'app (seuls les boutons restent fixés)
+          const raison = app.querySelector('.chf-ann .chf-fixe .chf-raison');
+          if (raison && k > 1.3) app.querySelector('.chf-ann .chf-defile').appendChild(raison);
+          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *, .chf-rec .chf-actions *, .chf-def .chf-actions *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
           const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
           els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
+          // Mise en service : le champ de l'identifiant, même vide (son indication de saisie), suit la taille de texte
+          app.querySelectorAll('.ms-champ textarea').forEach((t) => { t.style.fontSize = (15.5 * k) + 'px'; });
         }, cap.texte);
-        await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; }' });
+        // « panneauDefile » : sur « Disponible », le panneau noir prend la hauteur restante et défile (la carte disparaît), comme l'app à grande taille de texte
+        if (cap.panneauDefile) await page.addStyleTag({ content: '.appareil.app-chf .chf-dispo .chf-pan { flex: 0 1 auto !important; min-height: 0; margin-top: 0 !important; border-radius: 0 !important; } .appareil.app-chf .chf-dispo .chf-pan > * { flex: none !important; } .appareil.app-chf .chf-dispo .chf-carte { min-height: 0 !important; flex: 0 1 0px !important; }' });
+        await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; } .appareil.app-chf .chf-ann .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-ann .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-dispo:has(.chf-ann) .chf-carte { min-height: 0 !important; } .appareil.app-chf .chf-pan.chf-ann { margin-top: 0 !important; } .appareil.app-chf .chf-ann .champ.ann { min-height: 0; } .appareil.app-chf .chf-ann .champ.ann textarea { height: 160px !important; line-height: 1.25; } .appareil.app-chf .chf-rec .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-rec .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-rec .ms-champ textarea { height: 100px !important; line-height: 1.3; } .appareil.app-chf .chf-rec .ms-champ.ms-err textarea { height: 94px !important; }' });
       }
+      // « defiler: champ » : le champ du motif est amené en haut de la zone, l'indice reste visible sous lui (reste : compteur, raison)
+      if (cap.defiler === 'champ') await page.evaluate(() => { document.querySelectorAll('.appareil.app-chf .chf-defile').forEach((z) => { const c = z.querySelector('.champ.ann'); z.scrollTop += c.getBoundingClientRect().top - z.getBoundingClientRect().top - 40; }); });
+      if (cap.defiler === 'fin') await page.evaluate(() => { document.querySelectorAll('.appareil.app-chf .chf-defile').forEach((z) => { z.scrollTop = z.scrollHeight; }); });
       if (cap.focus) await page.focus(cap.focus);
       await page.mouse.move(0, 0); // pas de survol : la couleur du bouton reste celle de la charte
       await page.waitForTimeout(250);
       const el = page.locator('.appareil.app-chf');
-      const res = await page.evaluate(controleDansLaPage, { L, H, texte: !!cap.texte });
+      const res = await page.evaluate(controleDansLaPage, { L, H, texte: !!cap.texte, indice: cap.indice });
+      if (cap.sansRouge) {
+        // Le rouge (#B42318) et son fond clair (#FCE9E7) sont réservés à l'alerte : aucun élément de l'écran ne les emploie
+        const rouges = await page.evaluate(() => {
+          const app = document.querySelector('.appareil.app-chf'); const trouve = [];
+          app.querySelectorAll('*').forEach((el) => { const cs = getComputedStyle(el); [cs.color, cs.backgroundColor, cs.borderTopColor, cs.fill, cs.boxShadow].forEach((v) => { if (/rgb\(180, 35, 24\)|rgb\(252, 233, 231\)/.test(v || '')) trouve.push(el.className || el.tagName); }); });
+          return trouve;
+        });
+        rouges.forEach((r) => res.pb.push('rouge utilisé hors alerte : ' + r));
+      }
       const nom = cap.f + '-' + lang + '.png';
       await el.screenshot({ path: path.join(sortie, nom), animations: 'disabled' });
       const ok = res.cadre[0] === L && res.cadre[1] === H && res.pb.length === 0;

@@ -677,6 +677,84 @@ void main() {
       expect(waveQr.declared, isEmpty);
     });
 
+    group('ouverture, réseau actif et point de jeton de Keycloak en panne (#699)', () {
+      FakeRideGateway down([DriverRide? known]) =>
+          FakeRideGateway(ride: known ?? completedRide())..loadError = const TokenRefreshUnavailable();
+
+      test('le geste reste offert avec le montant de la course connue, et la déclaration part en file', () async {
+        await openWith(completedRide(amount: 700), fakeRides: down(completedRide(amount: 700)), fake: queuedGateway());
+
+        expect(state().phase, WaveQrPhase.ready);
+        expect(state().readFailure, isNull);
+        expect(state().offline, isFalse, reason: 'le réseau est actif : pas de bandeau « Hors réseau »');
+        expect(state().shownAmountXof, 700);
+        await controller().declare();
+        expect(waveQr.declared.single, (demoRideId, 700, demoNow));
+        expect(state().phase, WaveQrPhase.queued);
+        expect(state().phase, isNot(WaveQrPhase.paid), reason: 'jamais « Course payée » avant le cœur');
+      });
+
+      test('une seule déclaration, une seule clé : un second toucher n’envoie rien', () async {
+        await openWith(completedRide(), fakeRides: down(), fake: queuedGateway());
+
+        await controller().declare();
+        await controller().declare();
+
+        expect(waveQr.declared, hasLength(1));
+        expect(waveQr.pending, 'k1');
+      });
+
+      test('retour de Keycloak : le résultat tardif de la même clé règle la déclaration', () async {
+        await openWith(completedRide(), fakeRides: down(), fake: queuedGateway());
+        await controller().declare();
+
+        waveQr.emit('k1', WaveQrDone(demoWavePayment()));
+        await settle();
+
+        expect(state().phase, WaveQrPhase.paid);
+        expect(waveQr.declared, hasLength(1));
+      });
+
+      test('course jamais lue (montant dû non servi) : aucun montant inventé, aucun geste', () async {
+        final DriverRide unread = completedRide(amount: null);
+        await openWith(unread, fakeRides: down(unread));
+
+        expect(state().phase, WaveQrPhase.notDeclarable);
+        await controller().declare();
+        expect(waveQr.declared, isEmpty);
+      });
+
+      test('déclaration déjà en file : son suivi passe avant, le geste n’est pas rendu', () async {
+        await openWith(completedRide(), fakeRides: down(), fake: FakeWaveQrGateway()..pending = 'k0');
+
+        expect(state().phase, WaveQrPhase.queued);
+        await controller().declare();
+        expect(waveQr.declared, isEmpty);
+      });
+
+      test('encaissement espèces déjà en file : aucun geste', () async {
+        await openWith(completedRide(), fakeRides: down(), cash: FakeCashGateway()..pending = 'c1');
+
+        expect(state().phase, WaveQrPhase.cashQueued);
+        await controller().declare();
+        expect(waveQr.declared, isEmpty);
+      });
+
+      test('vrai refus (401 définitif, téléphone révoqué, compte désactivé) : aucun geste, comme avant', () async {
+        for (final ApiProblem refusal in <ApiProblem>[
+          const ApiProblem(status: 401, code: 'UNAUTHENTICATED', title: 'x'),
+          const ApiProblem(status: 403, code: 'TABLET_REVOKED', title: 'x'),
+          const ApiProblem(status: 403, code: 'ACCOUNT_DISABLED', title: 'x'),
+        ]) {
+          await openWith(completedRide(), fakeRides: FakeRideGateway(ride: completedRide())..loadError = refusal);
+
+          expect(state().phase, WaveQrPhase.notDeclarable, reason: '${refusal.code}');
+          await controller().declare();
+          expect(waveQr.declared, isEmpty, reason: '${refusal.code}');
+        }
+      });
+    });
+
     test('ouverture sans réseau, course locale déjà payée (paymentRecorded) : état payé, aucun geste', () async {
       final DriverRide captured = completedRide();
       await openWith(captured);

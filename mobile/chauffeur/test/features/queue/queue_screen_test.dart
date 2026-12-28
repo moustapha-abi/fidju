@@ -53,6 +53,21 @@ void main() {
       expect(find.text(fr.queueTitleDone), findsNothing);
     });
 
+    testWidgets('une alerte de sécurité gardée a son libellé, sans montant ni course affichée', (tester) async {
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[alertAction()]));
+
+      expect(find.text(fr.queueActionAlert), findsOneWidget);
+      expect(find.text(fr.queueActionOther), findsNothing);
+      expect(find.text(fr.queueTagWaiting), findsOneWidget);
+      expect(find.text('10:09'), findsOneWidget);
+    });
+
+    testWidgets('une action autre que l\'alerte n\'est pas prise pour une alerte', (tester) async {
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]));
+
+      expect(find.text(fr.queueActionAlert), findsNothing);
+    });
+
     testWidgets('une seule action : le sous-titre est au singulier', (tester) async {
       await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]));
       expect(find.text(fr.queueSubWaiting(1)), findsOneWidget);
@@ -160,6 +175,27 @@ void main() {
   });
 
   group('tout est envoyé (critère 3)', () {
+    testWidgets('une action purgée sans résultat : ni « Tout est envoyé » ni « Les actions ont été envoyées »', (tester) async {
+      final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[
+        completeAction(),
+        cashAction(),
+      ]);
+      await pumpQueue(tester, gateway);
+      gateway.onRetry = () async {
+        // Purgée par la file sans résultat (âge maximal) ; l'autre part.
+        gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+        gateway.publish();
+        return <OutboxOutcome>[gateway.deliver('k-cash')];
+      };
+      await tester.tap(service(fr.queueRetry));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.queueTitleDone), findsNothing);
+      expect(find.text(fr.queueSubDone), findsNothing);
+      expect(find.text(fr.queueTitleEnded), findsOneWidget);
+      expect(find.text(fr.queueTagSent), findsOneWidget);
+    });
+
     testWidgets('au retour du réseau, la file se vide : « Tout est envoyé », lignes « Envoyée »', (tester) async {
       final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[
         completeAction(),

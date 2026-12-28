@@ -96,6 +96,15 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/complete',
   );
 
+  /// Annulation de la course avec un motif obligatoire (`ACCEPTEE` ou `SUR_PLACE` pour le
+  /// chauffeur, sinon `409 RIDE_NOT_CANCELLABLE`). Porte `Idempotency-Key`, obligatoire.
+  /// L'app chauffeur l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation cancelRide = ApiOperation(
+    operationId: 'cancelRide',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/cancel',
+  );
+
   /// Course hélée (L1-RID-03) : crée la course directement `EN_COURSE`, départ à la
   /// position du téléphone, sur le service ouvert du chauffeur (`DRIVER`). Porte
   /// `Idempotency-Key`.
@@ -210,6 +219,26 @@ class ApiOperation {
     path: '/api/v1/driver/planned-shifts',
   );
 
+  /// Signalement d'un problème après la course (`DRIVER` ou `PASSENGER`) : course `TERMINEE`,
+  /// `PAYEE`, ou `ANNULEE` après attribution (sinon `409 RIDE_NOT_FINISHED`). La course est dans
+  /// le corps (`rideId`), pas dans le chemin. Porte `Idempotency-Key`, obligatoire. L'app
+  /// chauffeur l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation reportRideIssue = ApiOperation(
+    operationId: 'reportRideIssue',
+    method: 'POST',
+    path: '/api/v1/safety/reports',
+  );
+
+  /// Le passager note la course : note de 1 à 5 et commentaire facultatif, course `TERMINEE` ou
+  /// `PAYEE` (sinon `409 RIDE_NOT_FINISHED`) ; une note par personne et par course (`409
+  /// RATING_ALREADY_SUBMITTED`). La course est dans le corps (`rideId`). Porte `Idempotency-Key`,
+  /// obligatoire. L'app passager l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation rateRide = ApiOperation(
+    operationId: 'rateRide',
+    method: 'POST',
+    path: '/api/v1/safety/ratings',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -225,6 +254,7 @@ class ApiOperation {
     markRideArrived,
     startRide,
     completeRide,
+    cancelRide,
     createHailedRide,
     setRideDropoff,
     openShift,
@@ -239,6 +269,8 @@ class ApiOperation {
     recordCashPayment,
     declareWaveQrPayment,
     listMyPlannedShifts,
+    reportRideIssue,
+    rateRide,
   ];
 
   @override

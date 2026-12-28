@@ -19,7 +19,14 @@
 #      remet à jour les rôles du cœur dans la base (postgres/roles-coeur.sh) avant le démarrage
 #      du cœur ;
 #   5. attente de la santé de chaque service, puis de la fin des réglages des royaumes Keycloak
-#      (keycloak/demarrer.sh), contrôle local de la console Keycloak (tunnel) ;
+#      (keycloak/demarrer.sh), annonce de l'état de la clé du ticket passager (absente : avertissement,
+#      jamais un échec), état du client `fidju-backend` du cœur (secret absent : avertissement, le cœur garde
+#      le faux annuaire des comptes, jamais un échec ; secret posé : un vrai jeton de service est demandé à
+#      Keycloak, et un refus fait échouer le déploiement avec sa cause), fournisseur de SMS du cœur (identifiants
+#      LAfricaMobile absents : faux fournisseur, avertissement, jamais un échec ; aucun appel à LAfricaMobile),
+#      état de la connexion du passager (routes requestOtp et verifyOtp ouvertes ou fermées ensemble, d'après la clé
+#      privée de signature du ticket ; jamais un échec),
+#      contrôle local de la console Keycloak (tunnel) ;
 #   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
 #      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
@@ -34,6 +41,12 @@
 # Si les sauvegardes sont activées, ajouter COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml devant
 # `docker compose` (sans cela, la base repart sans archivage des WAL) ; une version précédente qui n'a pas
 # le fichier compose.sauvegarde.yaml revient sans sauvegarde.
+# Client `fidju-backend` du cœur (#702) : une version précédente qui ne connaît pas ce client ne le règle ni ne le
+# ferme plus, et son cœur n'y est plus branché (faux annuaire). Le client RESTE donc actif dans Keycloak avec son
+# secret si on ne l'a pas fermé. AVANT un retour vers une telle version, lancer
+#   sudo -u deploy bash /opt/fidju/infra/recette/keycloak/generer-secret-coeur.sh --fermer
+# (le client désactivé le reste : la version précédente ne le rouvre pas), ou, si le script n'est plus utilisable, la
+# fermeture à la main de la fiche docs/backlog/actions/recette-secret-coeur-keycloak.md, « Secours par la console ».
 set -euo pipefail
 
 readonly racine=/opt/fidju
@@ -67,7 +80,7 @@ secrets_dir="$(valeur_env FIDJU_SECRETS_DIR)"
 for s in "${secrets_requis[@]}"; do
   [ -s "$secrets_dir/$s" ] || die "secret manquant : $secrets_dir/$s. Lancer infra/scripts/preparer-deploiement.sh (compte d'administration)."
 done
-for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE; do
+for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE FIDJU_KEYCLOAK_IMAGE; do
   [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
     die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
 done
@@ -85,6 +98,55 @@ if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
   install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
   log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
 fi
+
+# Clé PUBLIQUE du ticket de connexion du passager (L1-ACC-01) : montée dans Keycloak (secret
+# passenger_ticket_public_keys). Créée VIDE si elle manque : un fichier absent ferait échouer le démarrage de
+# la pile. Vide, aucun ticket n'est accepté et le déploiement réussit ; le geste humain qui la remplit est
+# docs/backlog/actions/recette-cle-ticket-passager.md. Un fichier déjà rempli n'est jamais touché.
+if [ ! -e "$secrets_dir/passenger_ticket_public_keys" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+  log "   secret passenger_ticket_public_keys créé, vide (aucun ticket passager accepté tant qu'il est vide)"
+fi
+
+# Clé PRIVÉE du ticket de connexion du passager : montée dans le cœur seul (secret passenger_ticket_private_key, lu par
+# configtree). Créée VIDE si elle manque : un fichier absent ferait échouer le démarrage de la pile. Vide, le cœur garde
+# FERMÉES les deux routes de connexion du passager (requestOtp et verifyOtp, coeur/demarrer.sh) et le déploiement
+# réussit. Un fichier déjà rempli n'est jamais touché, et ce script ne le lit pas. Le geste humain qui la remplit,
+# SUR PLACE, est docs/backlog/actions/recette-cle-ticket-passager.md (keycloak/generer-cle-ticket.sh, qui traite un fichier
+# vide comme une clé absente).
+if [ ! -e "$secrets_dir/passenger_ticket_private_key" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_ticket_private_key"
+  log "   secret passenger_ticket_private_key créé, vide (connexion du passager fermée tant qu'il est vide)"
+fi
+
+# Interrupteur d'ouverture de la connexion du passager : créé VIDE s'il manque, jamais touché s'il existe. Seul le geste du
+# titulaire (keycloak/generer-cle-ticket.sh) y écrit OUVERT : une clé déjà présente sur le serveur n'ouvre rien sans lui.
+if [ ! -e "$secrets_dir/passenger_login_open" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_login_open"
+  log "   secret passenger_login_open créé, vide (connexion du passager fermée tant qu'il n'est pas écrit par le geste du titulaire)"
+fi
+
+# Secret du client `fidju-backend` du cœur (C22, #702) : monté dans Keycloak (qui règle le client) et dans le cœur
+# (qui le lit par configtree). Créé VIDE s'il manque : un fichier absent ferait échouer le démarrage de la pile. Vide,
+# aucun client actif et le cœur garde le faux annuaire des comptes (coeur/demarrer.sh) ; le déploiement réussit. Le
+# geste humain qui le remplit est docs/backlog/actions/recette-secret-coeur-keycloak.md. Un fichier déjà rempli
+# n'est jamais touché.
+if [ ! -e "$secrets_dir/fidju_backend_client_secret" ]; then
+  install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
+  log "   secret fidju_backend_client_secret créé, vide (le cœur garde le faux annuaire des comptes tant qu'il est vide)"
+fi
+
+# SMS LAfricaMobile du cœur (#353, ADR 0062) : identifiants, liste fermée des numéros de test et plafond quotidien, lus
+# par le cœur (configtree). Créés VIDES s'ils manquent (un fichier absent ferait échouer le démarrage de la pile). Vides,
+# le cœur garde le faux fournisseur de SMS et le déploiement réussit ; le geste humain qui les remplit est
+# docs/backlog/actions/recette-sms-lafricamobile.md (infra/recette/coeur/saisir-sms.sh). Un fichier déjà rempli n'est
+# jamais touché, et ce script n'en lit aucun.
+for s in fidju_sms_account_id fidju_sms_password fidju_sms_allowed_numbers fidju_sms_daily_cap; do
+  if [ ! -e "$secrets_dir/$s" ]; then
+    install -m 0444 /dev/null "$secrets_dir/$s"
+    log "   secret $s créé, vide (le cœur garde le faux fournisseur de SMS tant que les identifiants ne sont pas posés)"
+  fi
+done
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
 # Les messages (état, avertissement) vont sur la sortie d'erreur, le choix sur la sortie standard.
@@ -211,7 +273,94 @@ until reglages | grep -qF 'réglages terminés'; do
   fi
   sleep 5
 done
-log "   Keycloak : royaumes master et fidju réglés (double facteur du back-office, client fidju-backoffice)"
+log "   Keycloak : royaumes master et fidju réglés (double facteur du back-office, client fidju-backoffice, connexion du passager)"
+# État de la clé du ticket passager, lu dans ces mêmes lignes : sans clé, le déploiement réussit mais aucun
+# passager ne peut se connecter. Annoncé, jamais bloquant.
+etat_cle="$(reglages | sed -n 's/^.*\[fidju-keycloak\] \(ticket passager : .*\)$/\1/p' | tail -n 1)" || etat_cle=""
+log "   ${etat_cle:-ticket passager : état de la clé inconnu}"
+case "$etat_cle" in
+  *"clé(s) publique(s) réglée(s)"*) ;;
+  *) echo "::warning title=Ticket passager : aucune clé acceptée::Aucun passager ne peut se connecter à la recette : la clé publique du ticket n'est pas posée sur le serveur (ou son fichier est illisible). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+esac
+
+# Client `fidju-backend` du cœur (C22, #702), lu dans les mêmes lignes. Sans secret : le déploiement réussit, le cœur
+# garde le faux annuaire des comptes (annoncé, jamais bloquant). Avec secret : un vrai jeton de service est demandé à
+# Keycloak par la boucle locale ; un refus (secret refusé, client absent ou désactivé) est une erreur du déploiement,
+# car le cœur est alors branché sur Keycloak et toute création de compte échouerait. Un secret illisible fait déjà
+# échouer l'étape précédente (ligne ATTENTION de keycloak/demarrer.sh).
+etat_coeur="$(reglages | sed -n 's/^.*\[fidju-keycloak\] \(client fidju-backend : .*\)$/\1/p' | tail -n 1)" || etat_coeur=""
+etat_mode_coeur="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(administration des comptes : .*\)$/\1/p' | tail -n 1)" || etat_mode_coeur=""
+log "COEUR : ${etat_coeur:-client fidju-backend : état inconnu}"
+log "COEUR : ${etat_mode_coeur:-administration des comptes : mode du cœur inconnu}"
+case "$etat_coeur" in
+  *"client fidju-backend : réglé"*)
+    verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
+      printf '%s\n' "$verification" >&2
+      echo "::error title=Cœur : secret du client fidju-backend refusé::Keycloak refuse le jeton de service du cœur : la création de comptes échouerait. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md, « En cas de problème »."
+      die "client fidju-backend : le secret posé sur le serveur n'est pas accepté par Keycloak (cause ci-dessus)."
+    }
+    log "COEUR : $verification"
+    ;;
+  *"client fidju-backend : fermé"*)
+    # Geste d'urgence en vigueur : le déploiement réussit, mais le cœur reste en mode Keycloak et ses appels
+    # d'administration échouent (jamais le faux annuaire). La preuve de fermeture est redemandée.
+    verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
+      printf '%s\n' "$verification" >&2
+      echo "::error title=Cœur : fermeture du client fidju-backend non prouvée::Le secret est fermé, mais Keycloak ne refuse pas clairement le client (cause dans le journal)."
+      die "client fidju-backend : fermeture non prouvée (cause ci-dessus)."
+    }
+    log "COEUR : $verification"
+    case "$etat_mode_coeur" in
+      *FERMÉ*) ;;
+      *) echo "::warning title=Cœur : mode du cœur inattendu::Le client fidju-backend est fermé mais le cœur n'a pas annoncé le mode fermé." ;;
+    esac
+    echo "::warning title=Cœur : client fidju-backend fermé::Le geste d'urgence est en vigueur : aucun compte ne peut être créé ni modifié depuis le back-office. Pour reprendre : generer-secret-coeur.sh sans option. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
+    ;;
+  *"client fidju-backend : secret absent"*)
+    echo "::warning title=Cœur : faux annuaire des comptes::Le secret du client fidju-backend n'est pas posé sur le serveur : les comptes créés au back-office n'existent pas dans Keycloak et personne ne peut s'y connecter. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
+    ;;
+  *)
+    echo "::warning title=Cœur : état du client fidju-backend inconnu::Les lignes de keycloak/demarrer.sh n'indiquent pas l'état du client fidju-backend."
+    ;;
+esac
+
+# Fournisseur de SMS du cœur (#353), lu dans le journal du cœur (ligne écrite par coeur/demarrer.sh, sans identifiant,
+# mot de passe ni numéro). Jamais bloquant : sans identifiants, le déploiement réussit avec le faux fournisseur (accord
+# écrit du titulaire du 19 novembre 2026), annoncé en annotation. Ce script n'appelle jamais LAfricaMobile.
+etat_sms="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(SMS : .*\)$/\1/p' | tail -n 1)" || etat_sms=""
+log "COEUR : ${etat_sms:-SMS : fournisseur du cœur inconnu}"
+case "$etat_sms" in
+  *"SMS : LAfricaMobile"*"AUCUN SMS RÉEL"*)
+    echo "::warning title=Cœur : SMS réels refusés, liste ou plafond absent ou mal formé::Le cœur est sur LAfricaMobile, mais la liste fermée ou le plafond quotidien est absent ou mal formé : il refuse tout envoi réel (refus par défaut, refus journalisés). Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *"SMS : LAfricaMobile"*) ;;
+  *"SMS : faux fournisseur"*)
+    echo "::warning title=Cœur : faux fournisseur de SMS::Les identifiants LAfricaMobile ne sont pas posés sur le serveur : aucun SMS ne part et personne ne peut se connecter par SMS. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *"SMS : ATTENTION"*)
+    echo "::warning title=Cœur : identifiants SMS incomplets::L'identifiant ou le mot de passe LAfricaMobile manque ou est illisible : le cœur reste sur le faux fournisseur de SMS (saisie pas finie). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *)
+    echo "::warning title=Cœur : fournisseur de SMS inconnu::Le journal du cœur n'indique pas le fournisseur de SMS retenu." ;;
+esac
+
+# Connexion du passager (L1-ACC-01, #671), lue dans le journal du cœur (ligne écrite par coeur/demarrer.sh, qui ne contient
+# jamais la clé). Les deux routes, requestOtp et verifyOtp, sont ouvertes ou fermées ensemble. Jamais bloquant : fermée, le
+# déploiement réussit ; ouverte, il l'annonce clairement (elle n'est ouverte que par le geste du titulaire).
+etat_passager="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(connexion du passager : .*\)$/\1/p' | tail -n 1)" || etat_passager=""
+log "COEUR : ${etat_passager:-connexion du passager : état inconnu}"
+case "$etat_passager" in
+  *"connexion du passager : OUVERTE"*)
+    echo "::warning title=Connexion du passager OUVERTE::Les routes requestOtp et verifyOtp sont ouvertes sur la recette (clé de signature du ticket posée et geste d'ouverture fait) : des SMS peuvent partir si les identifiants SMS sont posés. Pour refermer : docs/backlog/actions/recette-cle-ticket-passager.md, « En cas de soupçon »." ;;
+  *"connexion du passager : FERMÉE, ATTENTION"*)
+    echo "::warning title=Connexion du passager fermée, clé ou administration des comptes en défaut::La clé de signature du ticket est posée mais mal formée, illisible, ou l'administration des comptes n'est pas sur le vrai Keycloak : requestOtp et verifyOtp restent fermées (401). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *"connexion du passager : FERMÉE, clé de signature posée mais le geste d'ouverture n'est pas fait"*)
+    echo "::notice title=Connexion du passager fermée, clé posée sans geste d'ouverture::La clé de signature du ticket est posée, mais l'interrupteur d'ouverture n'est pas à OUVERT : requestOtp et verifyOtp répondent 401. Le geste du titulaire (generer-cle-ticket.sh, passage complet) l'écrit. Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *"connexion du passager : FERMÉE"*)
+    echo "::notice title=Connexion du passager fermée::La clé de signature du ticket n'est pas posée : requestOtp et verifyOtp répondent 401 (état attendu avant le geste du titulaire). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *)
+    echo "::warning title=Connexion du passager : état inconnu::Le journal du cœur n'indique pas l'état de la connexion du passager." ;;
+esac
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.
 # Le royaume master doit annoncer l'adresse du tunnel (réglage de keycloak/demarrer.sh), sinon la

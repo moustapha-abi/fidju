@@ -57,7 +57,8 @@ class AlertRulesTests {
     @Test
     void operatorAndSupportDoNotSeeTheRestrictedTypes() {
         Set<AlertType> common = EnumSet.of(
-                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE);
+                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE,
+                AlertType.HELD_SAFETY_ALERT);
 
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.OPERATOR))).isEqualTo(common);
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.SUPPORT))).isEqualTo(common);
@@ -67,7 +68,8 @@ class AlertRulesTests {
     void adminSeesTheDriverLicenceButNotTheDriverActivity() {
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.ADMIN)))
                 .contains(AlertType.TABLET_SILENT, AlertType.DRIVER_LICENSE_EXPIRING)
-                .doesNotContain(AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT);
+                .doesNotContain(
+                        AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT, AlertType.HELD_DRIVER_ACTIONS);
     }
 
     @Test
@@ -195,7 +197,8 @@ class AlertRulesTests {
     @Test
     void theAcknowledgerRoleFollowsTheTypeRestrictions() {
         for (AlertType common : EnumSet.of(
-                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE)) {
+                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE,
+                AlertType.HELD_SAFETY_ALERT)) {
             assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.OPERATOR))).contains(Role.OPERATOR);
             assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.FLEET_MANAGER)))
                     .contains(Role.FLEET_MANAGER);
@@ -211,7 +214,8 @@ class AlertRulesTests {
         assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.FLEET_MANAGER))).contains(Role.FLEET_MANAGER);
         assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.ADMIN))).contains(Role.ADMIN);
 
-        for (AlertType activity : EnumSet.of(AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT)) {
+        for (AlertType activity : EnumSet.of(
+                AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT, AlertType.HELD_DRIVER_ACTIONS)) {
             assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.OPERATOR, Role.ADMIN))).isEmpty();
             assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.FLEET_MANAGER)))
                     .contains(Role.FLEET_MANAGER);

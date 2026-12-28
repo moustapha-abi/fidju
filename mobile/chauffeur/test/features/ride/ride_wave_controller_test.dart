@@ -321,6 +321,43 @@ void main() {
     });
   });
 
+  group('échéance d’une autre course (issue #765)', () {
+    testWidgets('minuteur posé pour la course A, course B affichée : l’écran de B ne change pas', (tester) async {
+      const String otherRideId = 'b1111111-2222-4333-8444-555555555555';
+      now = demoNow;
+      gateway = FakeRideGateway(ride: waveCompleted(deadline: demoDeadline));
+      // Relecture très espacée : seule l'échéance se déclenche pendant le test.
+      container = rideContainer(gateway, clock: () => now, waveInterval: const Duration(hours: 1));
+      await controller().open(demoRideId);
+      await tester.pump();
+
+      // Aucun chemin public ne change de course sans arrêter les minuteurs : l'état est posé
+      // à la main pour jouer le déclenchement tardif. L'échéance de B est dépassée au
+      // déclenchement : sans la garde, son étape passerait à « non reçu ».
+      final RideState other = RideState(
+        rideId: otherRideId,
+        phase: RidePhase.completed,
+        ride: DriverRide(
+          id: otherRideId,
+          status: RideStatus.completed,
+          amountDueXof: 500,
+          paymentMethod: OfferPaymentMethod.wave,
+          mobilePaymentDeadlineAt: demoDeadline,
+          revision: 5,
+        ),
+        waveStage: RideWaveStage.waiting,
+      );
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      controller().state = other;
+
+      now = demoDeadline;
+      await tester.pump(demoDeadline.difference(demoNow));
+
+      expect(state(), same(other));
+      controller().stopWave();
+    });
+  });
+
   group('relecture régulière', () {
     waveTest('une seule lecture à la fois : une lecture lente n’en déclenche pas une seconde', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));

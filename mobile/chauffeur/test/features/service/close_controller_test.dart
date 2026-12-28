@@ -393,6 +393,84 @@ void main() {
     });
   });
 
+  group('refus « paiement Wave en attente » : courses désignées (contrat 3.22.0)', () {
+    const PendingWaveRide one = PendingWaveRide(rideId: 'r-1', amountDueXof: 500);
+    const PendingWaveRide two = PendingWaveRide(rideId: 'r-2', amountDueXof: 700);
+
+    Future<ProviderContainer> refusedWith(List<PendingWaveRide> rides) async {
+      close.answer = (int km) => CloseRefused(CloseFailure.wavePaymentPending, pendingWaveRides: rides);
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      return c;
+    }
+
+    test('une seule course : elle est à encaisser depuis le refus', () async {
+      final ProviderContainer c = await refusedWith(const <PendingWaveRide>[one]);
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).cashableWaveRide?.rideId, 'r-1');
+      expect(stateOf(c).cashableWaveRide?.amountDueXof, 500);
+    });
+
+    test('plusieurs courses : aucune course à encaisser (question ouverte de l’issue #583)', () async {
+      final ProviderContainer c = await refusedWith(const <PendingWaveRide>[one, two]);
+
+      expect(stateOf(c).pendingWaveRides, hasLength(2));
+      expect(stateOf(c).cashableWaveRide, isNull);
+    });
+
+    test('liste absente ou vide : comportement d’avant, aucune course à encaisser', () async {
+      final ProviderContainer c = await refusedWith(const <PendingWaveRide>[]);
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).cashableWaveRide, isNull);
+    });
+
+    test('un autre refus ne propose jamais d’encaissement', () async {
+      close.answer = (int km) => const CloseRefused(
+        CloseFailure.rideInProgress,
+        pendingWaveRides: <PendingWaveRide>[one],
+      );
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      expect(stateOf(c).cashableWaveRide, isNull);
+    });
+
+    test('refus au renvoi : même règle, une seule course', () async {
+      close.answer = (int km) => const CloseQueued('k1');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      close.emit(
+        'k1',
+        const CloseRefused(CloseFailure.wavePaymentPending, pendingWaveRides: <PendingWaveRide>[one]),
+      );
+      await pumpEventQueue();
+
+      expect(stateOf(c).refusedOnReplay, isTrue);
+      expect(stateOf(c).cashableWaveRide?.rideId, 'r-1');
+    });
+
+    test('« Revenir au service » efface les courses désignées ; une nouvelle fermeture repart de zéro', () async {
+      final ProviderContainer c = await refusedWith(const <PendingWaveRide>[one]);
+
+      controllerOf(c).cancel();
+      expect(stateOf(c).pendingWaveRides, isEmpty);
+      expect(close.closedWith, <int>[12538], reason: 'aucune fermeture relancée d’elle-même');
+
+      close.answer = null;
+      controllerOf(c).start(demoShift());
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(close.closedWith, <int>[12538, 12538]);
+    });
+  });
+
   group('sans réseau : seulement « enregistrée sur le téléphone »', () {
     Future<ProviderContainer> queuedClose() async {
       close.answer = (int km) => const CloseQueued('k1');

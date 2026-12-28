@@ -248,11 +248,11 @@
   },
   "loginChangeNumber": "Changer de numéro",
   "@loginChangeNumber": {
-    "description": "Lien pour revenir à la saisie du numéro."
+    "description": "Lien pour revenir à la saisie du numéro ; bouton principal quand le compte est refusé après un code correct."
   },
   "loginAskNewCode": "Demander un nouveau code",
   "@loginAskNewCode": {
-    "description": "Bouton affiché quand le code a expiré."
+    "description": "Bouton affiché quand le code a expiré, ou quand il est consommé et que le service d’identité était en panne."
   },
   "loginErrorInvalidPhone": "Ce numéro n’est pas valide. Saisissez 9 chiffres, par exemple 77 123 45 67.",
   "@loginErrorInvalidPhone": {
@@ -262,9 +262,9 @@
   "@loginErrorOtpInvalid": {
     "description": "Erreur sous le champ du code (code incorrect)."
   },
-  "loginErrorOtpExpired": "Ce code a expiré. Demandez un nouveau code.",
+  "loginErrorOtpExpired": "Ce code a expiré et n’est plus utilisable.",
   "@loginErrorOtpExpired": {
-    "description": "Erreur quand le code n’est plus valable."
+    "description": "Erreur quand le code n’est plus valable (OTP_EXPIRED à la vérification) : le code est consommé, un nouveau code est à demander."
   },
   "loginErrorOtpLocked": "Trop d’essais. La saisie est bloquée, réessayez dans {time}.",
   "@loginErrorOtpLocked": {
@@ -312,6 +312,14 @@
   "@loginErrorAccountDisabled": {
     "description": "Erreur d’un compte désactivé."
   },
+  "loginErrorAccountRefused": "La connexion est refusée pour ce numéro. Contactez le support FIDJU.",
+  "@loginErrorAccountRefused": {
+    "description": "Refus (403) après un code correct, sans le code ACCOUNT_DISABLED : le code est consommé. Ne dit ni la raison, ni le rôle du compte, ni s’il est désactivé."
+  },
+  "loginErrorVerifyUnavailable": "Le service est momentanément indisponible. Votre code n’est plus utilisable.",
+  "@loginErrorVerifyUnavailable": {
+    "description": "Panne du service d’identité (502 IDENTITY_PROVIDER_ERROR, ou réponse illisible) après un code correct : le code est consommé, un nouveau code est à demander."
+  },
   "loginErrorServiceUnavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
   "@loginErrorServiceUnavailable": {
     "description": "Erreur d’un fournisseur SMS ou d’un serveur en panne ; ne dit rien sur le numéro."
@@ -324,9 +332,9 @@
   "@loginOfflineBanner": {
     "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de demander le code."
   },
-  "loginErrorSessionFailed": "La session n’a pas pu être ouverte sur ce téléphone. Réessayez.",
+  "loginErrorSessionFailed": "La connexion n’a pas pu s’ouvrir sur ce téléphone. Votre code n’est plus utilisable.",
   "@loginErrorSessionFailed": {
-    "description": "Erreur quand les jetons reçus ne peuvent pas être gardés sur l’appareil."
+    "description": "Erreur quand le code est accepté mais que les jetons reçus ne peuvent pas être gardés sur l’appareil : le code est consommé, un nouveau code est à demander."
   },
   "loginErrorGeneric": "Une erreur est survenue. Réessayez.",
   "@loginErrorGeneric": {
@@ -339,6 +347,10 @@
   "loginOfflineBannerVerify": "Pas de réseau. Le code ne peut pas être vérifié.",
   "@loginOfflineBannerVerify": {
     "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de vérifier le code."
+  },
+  "loginSessionEndedBanner": "Votre session a pris fin. Saisissez votre numéro pour vous reconnecter.",
+  "@loginSessionEndedBanner": {
+    "description": "Bandeau d’information en haut de l’écran du numéro quand il s’ouvre parce que la session a pris fin sans que le passager l’ait demandé (30 jours sans ouvrir l’app, 90 jours, refus du serveur d’identité). Absent à l’étape du code, après une déconnexion volontaire, à la première installation et pour un compte désactivé."
   },
   "loginPhoneSemanticsLabel": "Numéro de téléphone, 9 chiffres après +221",
   "@loginPhoneSemanticsLabel": {
@@ -564,6 +576,14 @@
   "@trackingSearchingText": {
     "description": "Texte du premier état du suivi."
   },
+  "trackingOperatorDispatchTitle": "Tous les tricycles sont occupés",
+  "@trackingOperatorDispatchTitle": {
+    "description": "Titre du suivi quand la course est au statut DISPATCH_OPERATEUR (maquette p_aucun, clé p.aucun.titre)."
+  },
+  "trackingOperatorDispatchText": "Un opérateur FIDJU a reçu votre demande et vous attribue le prochain tricycle libre. Restez sur cet écran, nous vous prévenons.",
+  "@trackingOperatorDispatchText": {
+    "description": "Texte du suivi quand la course est au statut DISPATCH_OPERATEUR (maquette p_aucun, clé p.aucun.texte)."
+  },
   "trackingSummaryLabel": "Votre course",
   "@trackingSummaryLabel": {
     "description": "Libellé d'accessibilité du rappel de la destination, du montant et du mode de paiement."
@@ -578,7 +598,16 @@
   },
   "trackingAcceptedTitle": "Votre chauffeur arrive",
   "@trackingAcceptedTitle": {
-    "description": "Bandeau noir du suivi, statut ACCEPTEE. Le temps d'arrivée estimé viendra avec les positions du chauffeur."
+    "description": "Bandeau noir du suivi, statut ACCEPTEE, quand le cœur ne sert pas de temps d'arrivée (ou que le direct est coupé) : jamais de durée inventée."
+  },
+  "trackingAcceptedEtaTitle": "Votre chauffeur arrive dans {minutes} min",
+  "@trackingAcceptedEtaTitle": {
+    "description": "Bandeau noir du suivi, statut ACCEPTEE, avec le temps d'arrivée servi par le cœur, en minutes entières (arrondi à la minute supérieure, jamais 0).",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
   },
   "trackingArrivedTitle": "Votre chauffeur est arrivé",
   "@trackingArrivedTitle": {
@@ -596,6 +625,87 @@
         "type": "String"
       }
     }
+  },
+  "trackingMapSemantics": "Carte du suivi : position du tricycle.",
+  "@trackingMapSemantics": {
+    "description": "Début du texte lu par le lecteur d'écran pour la carte du suivi (équivalent texte de la carte)."
+  },
+  "trackingMapSemanticsPickup": "Point de départ : {place}.",
+  "@trackingMapSemanticsPickup": {
+    "description": "Suite du texte de la carte du suivi, avant la prise en charge, avec le nom du point de départ.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingMapSemanticsDropoff": "Destination : {place}.",
+  "@trackingMapSemanticsDropoff": {
+    "description": "Suite du texte de la carte du suivi, en course, avec le nom de la destination.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionAt": "Position du tricycle à {time}.",
+  "@trackingPositionAt": {
+    "description": "Ligne sous la carte du suivi quand la position vient du direct ; l'heure est celle de la mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionLive": "Position du tricycle reçue en direct.",
+  "@trackingPositionLive": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
+  "trackingPositionOldAt": "Direct coupé. Dernière position connue à {time}.",
+  "@trackingPositionOldAt": {
+    "description": "Ligne sous la carte du suivi quand le direct est coupé : la position est ancienne, pas actuelle ; l'heure est celle de la mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionOld": "Direct coupé. Dernière position connue.",
+  "@trackingPositionOld": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
+  "trackingPositionStaleAt": "Pas de nouvelle position. Dernière connue à {time}.",
+  "@trackingPositionStaleAt": {
+    "description": "Ligne de la carte du suivi quand le direct est ouvert mais qu'aucune nouvelle position n'est arrivée depuis 60 secondes (PR #737) ; l'heure est celle de la dernière mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionStale": "Pas de nouvelle position. Dernière position connue.",
+  "@trackingPositionStale": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
+  "trackingPositionWaiting": "La position du tricycle n'est pas encore arrivée.",
+  "@trackingPositionWaiting": {
+    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) tant qu'aucune position du chauffeur n'a été reçue, ou quand le direct de la position est coupé avant la première position."
+  },
+  "trackingPositionUnavailable": "La position du tricycle n'est pas disponible pour le moment.",
+  "@trackingPositionUnavailable": {
+    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) quand la position du chauffeur n'est plus demandée après les refus consécutifs du direct : le suivi du statut continue."
+  },
+  "trackingMapLabelPickup": "Départ",
+  "@trackingMapLabelPickup": {
+    "description": "Légende du repère de départ sur la carte du suivi (épingle noire), lisible sans la couleur."
+  },
+  "trackingMapLabelDropoff": "Destination",
+  "@trackingMapLabelDropoff": {
+    "description": "Légende du repère de destination sur la carte du suivi (épingle verte), lisible sans la couleur."
+  },
+  "trackingMapUnavailable": "La carte ne s'affiche pas. Le suivi continue.",
+  "@trackingMapUnavailable": {
+    "description": "Message sur la carte du suivi quand elle ne peut pas démarrer (configuration ou style) ; les étapes et les boutons restent utilisables."
   },
   "trackingStepAccepted": "Acceptée",
   "@trackingStepAccepted": {
@@ -720,6 +830,14 @@
   "@trackingCancelledText": {
     "description": "Texte de la course annulée : le paiement a lieu après la course (ADR 0009)."
   },
+  "trackingCancelledByDriver": "Votre chauffeur a annulé la course.",
+  "@trackingCancelledByDriver": {
+    "description": "Ligne sous « Course annulée » quand le chauffeur a annulé la course (cancellation.cancelledBy.role DRIVER ; proposition 59 du design, ADR 0084)."
+  },
+  "trackingCancelledByOperator": "Un opérateur FIDJU a annulé la course.",
+  "@trackingCancelledByOperator": {
+    "description": "Ligne sous « Course annulée » quand un opérateur a annulé la course (cancellation.cancelledBy.role OPERATOR ; proposition 59 du design, ADR 0084)."
+  },
   "trackingUnknownStatus": "Votre course est en cours de traitement.",
   "@trackingUnknownStatus": {
     "description": "Statut que cette version de l'app ne connaît pas."
@@ -759,5 +877,447 @@
         "type": "String"
       }
     }
+  },
+  "alertButton": "Alerte",
+  "@alertButton": {
+    "description": "Bouton rouge du suivi (`ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) : ouvre la confirmation de l'alerte de sécurité (L1-SAF-01, ADR 0024)."
+  },
+  "alertConfirmTitle": "Déclencher une alerte ?",
+  "@alertConfirmTitle": {
+    "description": "Titre de la fenêtre de confirmation de l'alerte."
+  },
+  "alertConfirmText": "FIDJU transmettra votre alerte à l'opérateur, avec les informations de votre course.",
+  "@alertConfirmText": {
+    "description": "Conséquence de l'alerte, en une phrase. Ne promet aucun rappel (proposition 14 de docs/design/README.md, choix ouvert) et ne parle pas de position (non jointe, choix ouvert)."
+  },
+  "alertSend": "Oui, envoyer l'alerte",
+  "@alertSend": {
+    "description": "Bouton rouge de la confirmation : le seul geste qui envoie l'alerte."
+  },
+  "alertSending": "Envoi de l'alerte…",
+  "@alertSending": {
+    "description": "Raison affichée sous le bouton d'envoi pendant l'envoi."
+  },
+  "alertCancel": "Annuler",
+  "@alertCancel": {
+    "description": "Bouton de la confirmation : ferme la fenêtre sans rien envoyer."
+  },
+  "alertOfflineReason": "Pas de réseau : l'alerte ne peut pas être envoyée pour le moment. Elle n'est pas gardée sur le téléphone.",
+  "@alertOfflineReason": {
+    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Sans base locale seulement (elle ne s'est pas ouverte) : ne promet aucun envoi ultérieur."
+  },
+  "alertRetry": "Réessayer l'envoi",
+  "@alertRetry": {
+    "description": "Bouton après un échec qui ne dit pas si l'alerte est partie : renvoie avec la même clé d'idempotence."
+  },
+  "alertBackToTracking": "Retour au suivi",
+  "@alertBackToTracking": {
+    "description": "Bouton : ferme la fenêtre d'échec ou l'écran « Alerte envoyée » et retrouve le suivi de la course."
+  },
+  "alertFailedTitle": "Alerte non envoyée",
+  "@alertFailedTitle": {
+    "description": "Titre quand le cœur a refusé l'alerte : rien n'a été créé."
+  },
+  "alertUncertainTitle": "Envoi non confirmé",
+  "@alertUncertainTitle": {
+    "description": "Titre quand le cœur n'a pas répondu : on ne sait pas si l'alerte est partie."
+  },
+  "alertSentTitle": "Alerte envoyée",
+  "@alertSentTitle": {
+    "description": "Titre de l'écran « Alerte envoyée » : seulement après la réponse 201 du cœur."
+  },
+  "alertSentText": "FIDJU a bien reçu votre alerte et la transmet à l'opérateur. Gardez votre téléphone près de vous.",
+  "@alertSentText": {
+    "description": "Texte de l'écran « Alerte envoyée » : formule neutre de la proposition 14 de docs/design/README.md, sans promesse de rappel (choix ouvert)."
+  },
+  "alertFailureNotActive": "Cette course n'est plus en cours : l'alerte n'a pas été envoyée.",
+  "@alertFailureNotActive": {
+    "description": "409 RIDE_NOT_ACTIVE."
+  },
+  "alertFailureForbidden": "Votre compte ne peut pas envoyer d'alerte pour cette course. L'alerte n'a pas été envoyée.",
+  "@alertFailureForbidden": {
+    "description": "403."
+  },
+  "alertFailureSessionRequired": "Votre session a pris fin : l'alerte n'a pas été envoyée. Connectez-vous de nouveau.",
+  "@alertFailureSessionRequired": {
+    "description": "401."
+  },
+  "alertFailureNotFound": "Cette course est introuvable : l'alerte n'a pas été envoyée.",
+  "@alertFailureNotFound": {
+    "description": "404."
+  },
+  "alertFailureRefused": "FIDJU a refusé l'alerte : elle n'a pas été envoyée.",
+  "@alertFailureRefused": {
+    "description": "Autre refus définitif du cœur, code inconnu compris."
+  },
+  "alertFailureNetwork": "FIDJU n'a pas répondu : nous ne savons pas si l'alerte est partie. Touchez « Réessayer l'envoi ».",
+  "@alertFailureNetwork": {
+    "description": "Coupure ou délai dépassé pendant l'envoi."
+  },
+  "alertFailureServerBusy": "FIDJU est occupé : nous ne savons pas si l'alerte est partie. Touchez « Réessayer l'envoi ».",
+  "@alertFailureServerBusy": {
+    "description": "Panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "alertFailureInProgress": "FIDJU traite déjà l'alerte. Patientez un instant, puis touchez « Réessayer l'envoi ».",
+  "@alertFailureInProgress": {
+    "description": "Requête de même clé déjà en cours."
+  },
+  "alertFailureUnexpected": "L'envoi n'est pas confirmé. Touchez « Réessayer l'envoi ».",
+  "@alertFailureUnexpected": {
+    "description": "Réponse illisible, succès hors 201 ou erreur interne."
+  },
+  "alertOfflineQueuedReason": "Pas de réseau : l'alerte sera gardée sur le téléphone et partira au retour du réseau, si FIDJU reste ouverte.",
+  "@alertOfflineQueuedReason": {
+    "description": "Raison écrite sous le texte de la confirmation quand le téléphone n'a pas de réseau et que la base locale est ouverte : le bouton reste actif, l'alerte est gardée sur le téléphone (formulation validée de l'app chauffeur, L1-SAF-01 partie 2)."
+  },
+  "alertQueuedTitle": "Alerte en attente d'envoi",
+  "@alertQueuedTitle": {
+    "description": "Titre de la fenêtre et du bandeau du suivi quand l'alerte est gardée sur le téléphone : jamais « envoyée » tant que le cœur n'a pas répondu 201."
+  },
+  "alertQueuedTextOffline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira au retour du réseau.",
+  "@alertQueuedTextOffline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone n'a pas de réseau."
+  },
+  "alertQueuedTextOnline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira dès que possible.",
+  "@alertQueuedTextOnline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone a du réseau (cœur occupé, essai en attente) : ne promet aucune durée."
+  },
+  "alertStripQueuedText": "L'opérateur ne l'a pas encore reçue. Gardez FIDJU ouverte : elle partira sans rien refaire.",
+  "@alertStripQueuedText": {
+    "description": "Texte du bandeau du suivi quand une alerte est gardée sur le téléphone."
+  },
+  "alertStripUnconfirmed": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie. Touchez « Alerte » pour la renvoyer.",
+  "@alertStripUnconfirmed": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi d'alerte est inconnue et que le bouton « Alerte » est visible."
+  },
+  "alertStripUnconfirmedNoButton": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi est inconnue et que le bouton « Alerte » n'est plus offert (course close)."
+  },
+  "alertStripSeen": "Compris",
+  "@alertStripSeen": {
+    "description": "Bouton du bandeau du suivi : le passager a lu que l'alerte est partie ou ne l'est pas, le bandeau se retire."
+  },
+  "alertStripSeenSemantics": "Compris, fermer le message sur l'alerte",
+  "@alertStripSeenSemantics": {
+    "description": "Libellé accessible du bouton « Compris » du bandeau de l'alerte."
+  },
+  "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
+  "@alertFailureExpired": {
+    "description": "Alerte gardée au-delà de l'âge maximal de la file (72 heures, ADR 0014) : purgée sans envoi."
+  },
+  "alertStripAwaitingLoginText": "L'opérateur ne l'a pas encore reçue. Reconnectez-vous avec le même compte et gardez FIDJU ouverte : elle partira sans rien refaire.",
+  "@alertStripAwaitingLoginText": {
+    "description": "Texte du bandeau quand la session a pris fin avec une alerte gardée : elle reste à l'écart et ne part qu'à la reconnexion de son auteur (ADR 0014, arbitrage 3)."
+  },
+  "alertFailureAccountDisabled": "Ce compte est désactivé : l'alerte n'a pas été envoyée.",
+  "@alertFailureAccountDisabled": {
+    "description": "403 ACCOUNT_DISABLED avec une alerte en attente ou en cours d'envoi."
+  },
+  "cancelRequestButton": "Annuler la demande",
+  "@cancelRequestButton": {
+    "description": "Bouton de la recherche et de l'attente de l'opérateur (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`) : ouvre l'écran d'annulation (L1-RID-04, proposition 59 du design). Rien ne part avant « Confirmer l'annulation »."
+  },
+  "cancelRideLink": "Annuler",
+  "@cancelRideLink": {
+    "description": "Lien du suivi en `ACCEPTEE` et `SUR_PLACE` : ouvre l'écran d'annulation. Absent en `EN_COURSE` et après."
+  },
+  "cancelRideLinkSemantics": "Annuler la course",
+  "@cancelRideLinkSemantics": {
+    "description": "Nom du lien « Annuler » pour un lecteur d'écran ; contient le libellé visible."
+  },
+  "cancelTitleRide": "Annuler la course ?",
+  "@cancelTitleRide": {
+    "description": "Titre de l'écran d'annulation quand un chauffeur est attribué (`ACCEPTEE`, `SUR_PLACE`)."
+  },
+  "cancelTitleRequest": "Annuler la demande ?",
+  "@cancelTitleRequest": {
+    "description": "Titre de l'écran d'annulation avant l'attribution (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`)."
+  },
+  "cancelQuestion": "Pourquoi annulez-vous ?",
+  "@cancelQuestion": {
+    "description": "Question au-dessus des cinq raisons ; nom du groupe de choix pour un lecteur d'écran."
+  },
+  "cancelReasonChangedMind": "J'ai changé d'avis",
+  "@cancelReasonChangedMind": {
+    "description": "Raison à toucher (ADR 0084, décision 1). Ce libellé est aussi le motif envoyé au cœur (`RideCancellation.reason`)."
+  },
+  "cancelReasonWaitTooLong": "L'attente est trop longue",
+  "@cancelReasonWaitTooLong": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonWrongRoute": "Le trajet n'est pas le bon",
+  "@cancelReasonWrongRoute": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonOtherTransport": "J'ai trouvé un autre moyen de transport",
+  "@cancelReasonOtherTransport": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonOther": "Autre raison",
+  "@cancelReasonOther": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif, sans précision."
+  },
+  "cancelHintChoose": "Choisissez une raison pour pouvoir confirmer.",
+  "@cancelHintChoose": {
+    "description": "Ligne d'état tant qu'aucune raison n'est choisie : dit pourquoi « Confirmer l'annulation » est inactif."
+  },
+  "cancelHintRide": "Votre chauffeur sera prévenu.",
+  "@cancelHintRide": {
+    "description": "Ligne d'état, raison choisie, chauffeur attribué."
+  },
+  "cancelHintRequest": "Votre demande de course sera arrêtée.",
+  "@cancelHintRequest": {
+    "description": "Ligne d'état, raison choisie, avant l'attribution."
+  },
+  "cancelConfirm": "Confirmer l'annulation",
+  "@cancelConfirm": {
+    "description": "Bouton jaune de l'écran d'annulation : le seul geste qui envoie la demande. Inactif sans raison choisie ou sans réseau."
+  },
+  "cancelRetry": "Réessayer l'envoi",
+  "@cancelRetry": {
+    "description": "Bouton après une annulation non confirmée : renvoie la demande avec la même clé d'idempotence et la même raison."
+  },
+  "cancelBack": "Retour au suivi",
+  "@cancelBack": {
+    "description": "Bouton qui quitte l'écran d'annulation sans rien envoyer et relit la course quand une annulation reste incertaine ou refusée."
+  },
+  "cancelSending": "Annulation en cours…",
+  "@cancelSending": {
+    "description": "Ligne d'état pendant l'envoi : la liste et les deux boutons sont verrouillés."
+  },
+  "cancelOfflineBanner": "Pas de réseau",
+  "@cancelOfflineBanner": {
+    "description": "Bandeau noir de l'écran d'annulation sans réseau. Ne dit pas que les actions seront envoyées au retour du réseau : l'annulation n'est jamais gardée (ADR 0084, décision 2)."
+  },
+  "cancelOfflineReason": "Pas de réseau : l'annulation ne peut pas partir pour le moment. Elle n'est pas gardée sur le téléphone : votre course n'est pas annulée.",
+  "@cancelOfflineReason": {
+    "description": "Ligne d'état sans réseau, avant tout envoi : rien n'est gardé, la course n'est pas annulée."
+  },
+  "cancelUncertainTitle": "Annulation non confirmée",
+  "@cancelUncertainTitle": {
+    "description": "Titre quand la demande est partie sans réponse (ou quand un refus arrive au renvoi) : on ne sait pas si la course est annulée."
+  },
+  "cancelUncertainNetwork": "FIDJU n'a pas répondu : nous ne savons pas si l'annulation est partie. Touchez « Réessayer l'envoi ».",
+  "@cancelUncertainNetwork": {
+    "description": "Cause : aucune réponse du cœur (coupure, délai dépassé, réponse illisible)."
+  },
+  "cancelUncertainServerBusy": "FIDJU est occupé : nous ne savons pas si l'annulation est partie. Touchez « Réessayer l'envoi ».",
+  "@cancelUncertainServerBusy": {
+    "description": "Cause : panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "cancelUncertainInProgress": "FIDJU traite déjà l'annulation. Patientez un instant, puis touchez « Réessayer l'envoi ».",
+  "@cancelUncertainInProgress": {
+    "description": "Cause : le cœur traite déjà une requête de même clé."
+  },
+  "cancelUncertainOffline": "Pas de réseau : nous ne savons pas si l'annulation est partie. Au retour du réseau, touchez « Réessayer l'envoi ».",
+  "@cancelUncertainOffline": {
+    "description": "Ligne d'état quand le réseau manque pendant un doute : bouton inactif, jamais « votre course n'est pas annulée »."
+  },
+  "cancelNotCancellableTitle": "Annulation impossible",
+  "@cancelNotCancellableTitle": {
+    "description": "Titre du refus `409 RIDE_NOT_CANCELLABLE`."
+  },
+  "cancelNotCancellableText": "Cette course ne peut plus être annulée : elle est déjà en cours, terminée ou annulée.",
+  "@cancelNotCancellableText": {
+    "description": "Texte du refus `409 RIDE_NOT_CANCELLABLE`."
+  },
+  "cancelNotCancellableNext": "Le suivi affiche l'état à jour de votre course. Votre demande n'a rien annulé.",
+  "@cancelNotCancellableNext": {
+    "description": "Suite du refus 409 au premier envoi."
+  },
+  "cancelNotCancellableNextResent": "Votre premier envoi a peut-être été enregistré. Le suivi affiche l'état à jour de votre course.",
+  "@cancelNotCancellableNextResent": {
+    "description": "Suite du refus 409 reçu au renvoi : le premier envoi a pu aboutir."
+  },
+  "cancelRefusedTitle": "Annulation refusée",
+  "@cancelRefusedTitle": {
+    "description": "Titre d'un refus 401, 403, 404 ou 400 au premier envoi."
+  },
+  "cancelRefusedSession": "Votre session a pris fin. Votre demande n'a rien annulé. Connectez-vous de nouveau.",
+  "@cancelRefusedSession": {
+    "description": "Refus 401 au premier envoi."
+  },
+  "cancelRefusedForbidden": "Votre compte ne peut pas annuler cette course. Votre demande n'a rien annulé.",
+  "@cancelRefusedForbidden": {
+    "description": "Refus 403 au premier envoi."
+  },
+  "cancelRefusedNotFound": "Cette course est introuvable. Votre demande n'a rien annulé.",
+  "@cancelRefusedNotFound": {
+    "description": "Refus 404 au premier envoi (course inconnue ou d'un autre compte : le cœur répond 404 dans les deux cas)."
+  },
+  "cancelRefusedOther": "FIDJU a refusé l'annulation. Votre demande n'a rien annulé.",
+  "@cancelRefusedOther": {
+    "description": "Refus 400 ou autre refus définitif au premier envoi."
+  },
+  "cancelResentSession": "Votre session a pris fin. Votre premier envoi a peut-être été enregistré. Connectez-vous de nouveau pour voir l'état de votre course.",
+  "@cancelResentSession": {
+    "description": "Refus 401 reçu au renvoi."
+  },
+  "cancelResentForbidden": "Votre compte ne peut pas annuler cette course. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentForbidden": {
+    "description": "Refus 403 reçu au renvoi."
+  },
+  "cancelResentNotFound": "Cette course est introuvable. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentNotFound": {
+    "description": "Refus 404 reçu au renvoi."
+  },
+  "cancelResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentOther": {
+    "description": "Refus 400 ou autre reçu au renvoi."
+  },
+  "rateTitle": "Notez votre course",
+  "@rateTitle": {
+    "description": "Intitulé de la saisie de la note, sur « Course payée » (L1-SAF-02, proposition 62 du design). Nomme aussi les cinq étoiles pour le lecteur d’écran."
+  },
+  "rateUncertainTitle": "Note non confirmée",
+  "@rateUncertainTitle": {
+    "description": "Intitulé quand la note est partie sans réponse : étoiles et commentaire sont verrouillés, le renvoi garde la même clé d’idempotence. Titre aussi d’un refus reçu au renvoi."
+  },
+  "rateStars": "{count, plural, =1{1 étoile sur 5} other{{count} étoiles sur 5}}",
+  "@rateStars": {
+    "description": "Valeur d’une note, écrite sous les étoiles et lue par le lecteur d’écran pour chaque étoile.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "rateNoStar": "Aucune étoile choisie",
+  "@rateNoStar": {
+    "description": "Valeur écrite sous les étoiles tant qu’aucune n’est choisie."
+  },
+  "rateCommentLabel": "Un commentaire ? (facultatif)",
+  "@rateCommentLabel": {
+    "description": "Libellé du champ du commentaire."
+  },
+  "rateCommentCounter": "{count} / 1 000",
+  "@rateCommentCounter": {
+    "description": "Compteur de caractères du commentaire ; {count} est déjà groupé par trois chiffres.",
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "38"
+      }
+    }
+  },
+  "rateCommentNotice": "FIDJU peut lire votre commentaire. Le chauffeur ne le voit pas dans son application, mais il peut demander à le connaître. N’écrivez ni nom, ni numéro de téléphone, ni détail de santé.",
+  "@rateCommentNotice": {
+    "description": "Avertissement permanent entre le libellé et le champ (formule demandée par conformité, proposition 62, choix 3)."
+  },
+  "rateReady": "Votre note sera envoyée à FIDJU.",
+  "@rateReady": {
+    "description": "Ligne d’état quand la note peut partir. Masquée clavier ouvert."
+  },
+  "rateChoose": "Choisissez une note pour pouvoir envoyer. Vous pouvez aussi repartir sans noter.",
+  "@rateChoose": {
+    "description": "Ligne d’état sans étoile : dit pourquoi le bouton est inactif."
+  },
+  "rateSending": "Envoi de la note…",
+  "@rateSending": {
+    "description": "Ligne d’état pendant l’envoi."
+  },
+  "rateOfflineBanner": "Pas de réseau",
+  "@rateOfflineBanner": {
+    "description": "Bandeau noir de l’écran de note sans réseau."
+  },
+  "rateOfflineNotice": "Pas de réseau : la note ne peut pas partir. Elle n’est pas gardée : si vous quittez cet écran, elle est perdue.",
+  "@rateOfflineNotice": {
+    "description": "Ligne d’état sans réseau : la note n’est jamais mise en file (proposition 62, choix 2)."
+  },
+  "rateSend": "Envoyer et terminer",
+  "@rateSend": {
+    "description": "Bouton d’envoi de la note."
+  },
+  "rateRetry": "Réessayer l’envoi",
+  "@rateRetry": {
+    "description": "Bouton après une note non confirmée : renvoie la même note avec la même clé d’idempotence."
+  },
+  "rateSavedTitle": "Note enregistrée",
+  "@rateSavedTitle": {
+    "description": "Titre de la réponse `201`."
+  },
+  "rateSavedText": "FIDJU l’a reçue. Merci.",
+  "@rateSavedText": {
+    "description": "Texte de la note enregistrée : rien sur le chauffeur ni sur une suite."
+  },
+  "rateSavedYours": "Votre note : {value}",
+  "@rateSavedYours": {
+    "description": "Rappel de la note enregistrée ; {value} est la valeur écrite en toutes lettres (« 4 étoiles sur 5 »).",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "4 étoiles sur 5"
+      }
+    }
+  },
+  "rateUncertainNetwork": "FIDJU n’a pas répondu : nous ne savons pas si la note est partie. Touchez « Réessayer l’envoi ».",
+  "@rateUncertainNetwork": {
+    "description": "Cause : aucune réponse du cœur (coupure, délai dépassé, réponse illisible)."
+  },
+  "rateUncertainOffline": "Pas de réseau : nous ne savons pas si la note est partie. Au retour du réseau, touchez « Réessayer l’envoi ».",
+  "@rateUncertainOffline": {
+    "description": "Note non confirmée et téléphone sans réseau."
+  },
+  "rateUncertainServerBusy": "FIDJU est occupé : nous ne savons pas si la note est partie. Touchez « Réessayer l’envoi ».",
+  "@rateUncertainServerBusy": {
+    "description": "Cause : panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "rateUncertainInProgress": "FIDJU traite déjà votre note. Patientez un instant, puis touchez « Réessayer l’envoi ».",
+  "@rateUncertainInProgress": {
+    "description": "Cause : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`."
+  },
+  "rateAlreadyTitle": "Course déjà notée",
+  "@rateAlreadyTitle": {
+    "description": "Titre du refus `409 RATING_ALREADY_SUBMITTED`."
+  },
+  "rateAlreadyText": "Vous avez déjà noté cette course. Une course ne se note qu’une fois : la première note est gardée.",
+  "@rateAlreadyText": {
+    "description": "Texte vrai que le refus arrive au premier envoi ou au renvoi."
+  },
+  "rateNotFinishedTitle": "Note impossible",
+  "@rateNotFinishedTitle": {
+    "description": "Titre du refus `409 RIDE_NOT_FINISHED`."
+  },
+  "rateNotFinishedText": "Cette course n’est pas encore terminée. Votre note n’a pas été enregistrée.",
+  "@rateNotFinishedText": {
+    "description": "Texte du refus `409 RIDE_NOT_FINISHED` (sans variante au renvoi : le premier envoi aurait reçu le même refus)."
+  },
+  "rateRefusedTitle": "Note refusée",
+  "@rateRefusedTitle": {
+    "description": "Titre des refus 401, 403, 404, 400 au premier envoi."
+  },
+  "rateRefusedSession": "Votre session a pris fin. Votre note n’a pas été enregistrée. Connectez-vous de nouveau.",
+  "@rateRefusedSession": {
+    "description": "Refus `401` au premier envoi."
+  },
+  "rateRefusedForbidden": "Votre compte ne peut pas noter cette course. Votre note n’a pas été enregistrée.",
+  "@rateRefusedForbidden": {
+    "description": "Refus `403` au premier envoi."
+  },
+  "rateRefusedNotFound": "Cette course est introuvable. Votre note n’a pas été enregistrée.",
+  "@rateRefusedNotFound": {
+    "description": "Refus `404` au premier envoi (aussi pour la course d’un autre compte)."
+  },
+  "rateRefusedOther": "FIDJU a refusé la note. Votre note n’a pas été enregistrée.",
+  "@rateRefusedOther": {
+    "description": "Refus `400` ou autre au premier envoi."
+  },
+  "rateResentSession": "Votre session a pris fin. Votre premier envoi a peut-être été enregistré. Connectez-vous de nouveau.",
+  "@rateResentSession": {
+    "description": "Refus `401` reçu au renvoi : jamais « n’a pas été enregistrée »."
+  },
+  "rateResentForbidden": "Votre compte ne peut pas noter cette course. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentForbidden": {
+    "description": "Refus `403` reçu au renvoi."
+  },
+  "rateResentNotFound": "Cette course est introuvable. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentNotFound": {
+    "description": "Refus `404` reçu au renvoi."
+  },
+  "rateResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentOther": {
+    "description": "Refus `400` ou autre reçu au renvoi."
   }
 }

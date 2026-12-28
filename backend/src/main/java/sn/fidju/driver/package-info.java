@@ -4,6 +4,11 @@
  * <p>L1-DRV-01, partie 1 : prise et fin de service (routes {@code /api/v1/driver/shifts},
  * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
  *
+ * <p>L1-DRV-01 et L1-TRK-01, fermeture d'un service oublié par le gestionnaire de flotte (route
+ * {@code /api/v1/shifts/{shiftId}/close}, {@code closeShiftByManager}, ADR 0021, issue #735) : le chemin de
+ * {@code closeShift}, sans la condition de la tablette appelante ; l'auteur de la fermeture est gardé sur le service
+ * ({@code Shift.closedByRole}, V56).
+ *
  * <p>L1-DRV-01, récapitulatif d'un service (route {@code /api/v1/shifts/{shiftId}/summary}, {@code getShiftSummary},
  * et réponse de {@code closeShift}) : courses lues par la SPI {@link sn.fidju.driver.ShiftRideStatistics}, espèces à
  * remettre égales au montant attendu de la remise de caisse (ADR 0012), paiements mobiles lus par la SPI
@@ -20,6 +25,8 @@
  * Le module applique la fenêtre (12 mois glissants), le seuil (5 notes) et l'arrondi entier ({@code DriverRatingRules})
  * au nombre et à la somme des notes que lui rend la SPI {@link sn.fidju.driver.DriverRatingProvider}, implémentée par
  * le module {@code safety}. Fenêtre et seuil : {@code fidju.driver.rating.*} ({@link sn.fidju.driver.DriverRatingPolicy}).
+ * Ce calcul est aussi offert au module Courses par l'API publique {@link sn.fidju.driver.DriverRatings#averageAt}, pour la
+ * note du chauffeur dans la vue du passager (L1-RID-04, issue #714).
  *
  * <p>L1-DRV-02, partie 1 : remise de caisse créée par le système à la fermeture du service, dans la transaction de
  * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table
@@ -54,7 +61,9 @@
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et la SPI
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service par origine, annulées et non payées), implémentées
  * par le module Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base
- * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement. Implémente les SPI
+ * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement, et la SPI
+ * {@link sn.fidju.driver.ShiftWavePayments} (courses du service dont le paiement Wave est en attente, pour le refus
+ * {@code 409 WAVE_PAYMENT_PENDING} de {@code closeShift}, issue #583), implémentée par le module Paiement. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte, et la
  * SPI {@link sn.fidju.account.AccountDeactivationGuard} du module Comptes (chauffeur en course : refus de sa
  * désactivation, L1-ACC-02). Entités, dépôts, services, contrôleur et corps de requête et de réponse restent en
@@ -64,8 +73,8 @@
  * {@code /api/v1/drivers}, {@code listDrivers}), lue dans l'annuaire du module Comptes.
  *
  * <p>L1-FLT-02, partie 5a : les relevés de kilométrage de prise et de fin de service sont enregistrés dans le module
- * Flotte ({@link sn.fidju.fleet.OdometerReadingService#recordShiftReading}), dans la transaction de {@code openShift} et
- * de {@code closeShift}, et le kilométrage saisi est contrôlé contre le dernier relevé valide du véhicule.
+ * Flotte ({@link sn.fidju.fleet.OdometerReadingService#recordShiftReading}), dans la transaction de {@code openShift},
+ * de {@code closeShift} et de {@code closeShiftByManager}, et le kilométrage saisi est contrôlé contre le dernier relevé valide du véhicule.
  *
  * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
  * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard},

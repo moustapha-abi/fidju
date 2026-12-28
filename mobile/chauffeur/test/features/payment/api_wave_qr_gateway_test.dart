@@ -153,6 +153,17 @@ void main() {
       }
     });
 
+    test('422 PAYMENT_PROVIDER_NOT_AVAILABLE (réglage inactif, ADR 0089) : refus propre, trace gardée', () async {
+      transport.enqueueResult = const Rejected(
+        ApiProblem(status: 422, code: 'PAYMENT_PROVIDER_NOT_AVAILABLE', traceId: 'T-3'),
+      );
+
+      final WaveQrRefused refused = (await declare()) as WaveQrRefused;
+
+      expect(refused.failure, WaveQrFailure.providerNotAvailable);
+      expect(refused.traceId, 'T-3');
+    });
+
     test('sans code : le statut HTTP range le refus', () async {
       for (final (int, WaveQrFailure) row in <(int, WaveQrFailure)>[
         (401, WaveQrFailure.sessionRequired),
@@ -200,6 +211,25 @@ void main() {
       expect((seen[1] as WaveQrRefused).failure, WaveQrFailure.amountMismatch);
       expect((seen[1] as WaveQrRefused).traceId, 'T-2');
       expect(seen[2], isA<WaveQrUnknown>());
+    });
+
+    test('refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE rendu par la file : même refus propre', () async {
+      final List<WaveQrResult> seen = <WaveQrResult>[];
+      final StreamSubscription<WaveQrResult> watch = gateway
+          .queuedOutcomes('k1', rideId: demoRideId)
+          .listen(seen.add);
+      addTearDown(watch.cancel);
+      transport.outcomeController.add(
+        OutboxOutcome(
+          'k1',
+          const Rejected(ApiProblem(status: 422, code: 'PAYMENT_PROVIDER_NOT_AVAILABLE', traceId: 'T-4')),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(seen, hasLength(1));
+      expect((seen.single as WaveQrRefused).failure, WaveQrFailure.providerNotAvailable);
+      expect((seen.single as WaveQrRefused).traceId, 'T-4');
     });
   });
 }

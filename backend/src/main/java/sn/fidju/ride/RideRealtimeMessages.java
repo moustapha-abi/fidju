@@ -1,8 +1,8 @@
 package sn.fidju.ride;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -11,6 +11,7 @@ import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.ActorView;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
+import sn.fidju.shared.PassengerAccountMask;
 import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimePublisher;
 import sn.fidju.shared.RealtimePublisher.Delivery;
@@ -48,8 +49,15 @@ import sn.fidju.shared.RealtimePublisher.Delivery;
  * driver.averageRating} comme {@code getRide}). Les deux vues portent les mêmes {@code type}, {@code messageId},
  * {@code sentAt} et {@code revision}. Dans la vue du passager, {@code data.actor.userId} et {@code
  * data.payment.recordedBy.userId} sont absents (rôle seulement), comme l'auteur d'un événement du journal ; aucune
- * vue du passager n'est construite pour une course sans compte passager. La vue du chauffeur viendra avec la partie
- * suivante.
+ * vue du passager n'est construite pour une course sans compte passager.
+ *
+ * <p>La <strong>vue du chauffeur</strong> (ADR 0069, décision 3 ; contrat 3.15.0) est la troisième : {@code data.ride} est
+ * celle que {@code getRide} sert au chauffeur ({@link RideReader#driverOf}, même construction), puis le contenu est
+ * passé par {@link PassengerAccountMask}, comme les réponses REST du chauffeur : {@code data.ride.passenger.id} est
+ * absent, ainsi que {@code data.actor.userId}, {@code data.ride.cancellation.cancelledBy.userId} et {@code
+ * data.payment.recordedBy.userId} quand l'auteur est le passager (le rôle reste). Elle n'est construite que pour une
+ * course attribuée (chauffeur et véhicule connus) et remise sur le statut de la course seulement : jamais sur {@code
+ * /topic/fleet/rides}.
  *
  * <p>{@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5 ; {@code websocket.md}, sections 3.2 et 3.4) : émis une seule fois, à
  * l'échéance du paiement mobile d'une course {@code TERMINEE} non payée ({@link #paymentTimeout}, appelé par {@link
@@ -103,17 +111,19 @@ class RideRealtimeMessages {
     private final RealtimePublisher publisher;
     private final FleetService fleet;
     private final RideDrivers drivers;
+    private final ObjectMapper mapper;
 
-    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet, RideDrivers drivers) {
+    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet, RideDrivers drivers, ObjectMapper mapper) {
         this.publisher = publisher;
         this.fleet = fleet;
         this.drivers = drivers;
+        this.mapper = mapper;
     }
 
     /** Vue du back-office de {@code ride}, chauffeur compris (un seul message pour tous les abonnés du back-office). */
-    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle) {
+    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle, RideDrivers.Lookups lookups) {
         RideReader audience = RideReader.FLEET_RIDES_AUDIENCE;
-        return RideView.of(ride, vehicle, drivers.of(ride, audience, new HashMap<>()), audience);
+        return RideView.of(ride, vehicle, drivers.of(ride, audience, lookups), audience);
     }
 
     /** Destination STOMP du statut de la course {@code rideId}. */
@@ -130,12 +140,13 @@ class RideRealtimeMessages {
     }
 
     /**
-     * Publie un message de course sous ses deux vues ({@code websocket.md}, section 3.4, « Filtrage de la destination
-     * partagée ») : la vue du back-office sur {@code staffDestinations}, la vue du passager sur le statut de la course
-     * seulement. {@code data} construit le contenu de chaque catégorie à partir de la vue {@code Ride} de cette
+     * Publie un message de course sous ses trois vues ({@code websocket.md}, section 3.4, « Filtrage de la destination
+     * partagée ») : la vue du back-office sur {@code staffDestinations}, les vues du passager et du chauffeur sur le
+     * statut de la course seulement. {@code data} construit le contenu de chaque catégorie à partir de la vue {@code Ride} de cette
      * catégorie ; les deux vues portent le même {@code type}, le même {@code messageId} et la même {@code revision}.
-     * La vue du passager n'est construite que si la course a un compte passager : une course hélée ou saisie par
-     * l'opérateur n'a personne à qui la remettre.
+     * La vue du passager n'est construite que si la course a un compte passager (une course hélée ou saisie par
+     * l'opérateur n'a personne à qui la remettre), celle du chauffeur que si la course est attribuée à un chauffeur sur
+     * un véhicule.
      */
     private void publish(
             String type,
@@ -145,17 +156,30 @@ class RideRealtimeMessages {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        List<Delivery> deliveries = new ArrayList<>(2);
+        // Un seul jeu de lectures pour les vues du message : le chauffeur et sa note ne sont lus qu'une fois.
+        RideDrivers.Lookups lookups = drivers.lookups();
+        List<Delivery> deliveries = new ArrayList<>(3);
         deliveries.add(new Delivery(
                 RealtimeAudience.BACK_OFFICE,
                 staffDestinations,
-                data.apply(backOfficeView(ride, vehicle), RealtimeAudience.BACK_OFFICE)));
+                data.apply(backOfficeView(ride, vehicle, lookups), RealtimeAudience.BACK_OFFICE)));
         if (ride.passengerId() != null) {
-            RideView passengerView = RideView.of(ride, vehicle, RideReader.passengerOf(ride.passengerId()));
+            // Prénom et note du chauffeur pendant ACCEPTEE, SUR_PLACE et EN_COURSE (ADR 0033) : dans cette vue seulement,
+            // jamais dans celle du back-office ni du chauffeur (construite plus bas sans chauffeur).
+            RideReader passenger = RideReader.passengerOf(ride.passengerId());
+            RideView passengerView = RideView.of(ride, vehicle, drivers.of(ride, passenger, lookups), passenger);
             deliveries.add(new Delivery(
                     RealtimeAudience.PASSENGER,
                     List.of(statusDestination(ride.id())),
                     data.apply(passengerView, RealtimeAudience.PASSENGER)));
+        }
+        if (ride.driverId() != null && ride.vehicleId() != null) {
+            RideView driverView = RideView.of(ride, vehicle, RideReader.driverOf(ride.driverId(), ride.vehicleId()));
+            deliveries.add(new Delivery(
+                    RealtimeAudience.DRIVER,
+                    List.of(statusDestination(ride.id())),
+                    // Clés absentes, non écrites à null : la même règle que les réponses REST du chauffeur.
+                    PassengerAccountMask.applyTo(mapper.valueToTree(data.apply(driverView, RealtimeAudience.DRIVER)))));
         }
         publisher.publishAfterCommit(type, deliveries);
     }

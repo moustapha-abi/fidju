@@ -10,9 +10,17 @@
 #     http://localhost:8180/auth <client de service> [--royaume fidju] [--adresse-retour sn.fidju.chauffeur:/retour]
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh controler <id> [--cle-publique cle.pem] <adresse> <client de service>
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh desactiver <id> <adresse> <client de service>
+#   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh controler-tous <adresse> <client de service>
 #
-#   <id>              identifiant FIDJU de la fiche `Tablet` (UUID en minuscules) ; le client s'appelle
-#                     fidju-tablette-<id> (motif `^fidju-tablette-[a-z0-9-]+$` du cœur) ;
+#   <id>              identifiant de la fiche `Tablet`, tel que le copie le back-office : `fidju-tablette-<UUID>`
+#                     (ADR 0087), ou l'<UUID> seul. Dans les deux cas le client visé est le même,
+#                     fidju-tablette-<UUID> (motif `^fidju-tablette-[a-z0-9-]+$` du cœur), nom affiché, kid
+#                     et JWKS compris. Un seul préfixe est retiré. Sont refusés, avant tout appel réseau (code 2) :
+#                     valeur vide, préfixe seul, préfixe doublé, majuscule, espace, retour à la ligne, tout
+#                     caractère hors minuscules, chiffres et tirets. Le script n'exige pas la forme UUID
+#                     (identifiants courts de essayer-connexion-chauffeur.sh, `dev-1` du développement). L'<id>
+#                     vient de la fiche du back-office, jamais du message qui porte la clé. Pas-à-pas :
+#                     docs/backlog/actions/recette-enrolement-telephone-test.md ;
 #   --cle-publique    clé publique de la tablette, EC P-256, au format PEM (SubjectPublicKeyInfo) : celle
 #                     que génère l'Android Keystore. Keycloak ne connaît que la clé publique ;
 #   <adresse>         adresse de l'API d'administration : http://localhost:8180/auth (tunnel SSH, recette)
@@ -24,6 +32,10 @@
 #   creer       crée le client, ou le remet à l'état voulu s'il existe (rejouable : remplace la clé).
 #   controler   lit le client sur le royaume déployé et vérifie chaque réglage ci-dessous ; sort en
 #               erreur au moindre écart. Avec --cle-publique, vérifie aussi que la clé est celle donnée.
+#   controler-tous  (sans <id>) lit TOUS les clients fidju-tablette-* du royaume déployé et refuse tout
+#               client public, à connexion directe par mot de passe ou à fullScopeAllowed true ou absent
+#               (ADR 0055 point 70, issue #523), même créé à la main. `creer` et `controler` la lancent
+#               aussi en fin d'exécution : un client voisin en écart fait échouer l'enrôlement.
 #   desactiver  désactive le client (révocation d'une tablette volée, ADR 0040 point 9) : plus aucun
 #               jeton ni renouvellement. Il n'existe aucune action de réactivation, et `creer` refuse
 #               un client désactivé : la remise en service d'un client révoqué n'est pas décidée.
@@ -49,8 +61,11 @@ set -uo pipefail
 
 action="${1:-}"
 shift || true
-id_tablette="${1:-}"
-shift || true
+id_tablette=""
+if [ "$action" != controler-tous ]; then
+  id_tablette="${1:-}"
+  shift || true
+fi
 cle_publique=""
 royaume=fidju
 adresse_retour='sn.fidju.chauffeur:/retour'
@@ -67,17 +82,37 @@ done
 admin="${positionnels[0]:-}"
 client_service="${positionnels[1]:-}"
 
+# Les classes [a-z] dépendent de la langue du poste (tri de la locale) : les motifs d'identifiants se
+# contrôlent en locale C, sans toucher à l'affichage des accents du reste du script.
+motif_c() { local LC_ALL=C; [[ "$1" =~ $2 ]]; }
+
 usage() {
-  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id> [--cle-publique cle.pem] <adresse /auth> <client de service>" >&2
+  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id : fidju-tablette-<UUID> ou <UUID>> [--cle-publique cle.pem] <adresse /auth> <client de service> (ou controler-tous <adresse /auth> <client de service>)" >&2
   exit 2
 }
-[[ "$action" =~ ^(creer|controler|desactiver)$ ]] || usage
-[[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]] || { echo "identifiant de tablette invalide (minuscules, chiffres et tirets)" >&2; exit 2; }
+[[ "$action" =~ ^(creer|controler|desactiver|controler-tous)$ ]] || usage
+if [ "$action" = controler-tous ]; then
+  [ -z "$cle_publique" ] || usage
+else
+  # Identifiant copié du back-office (fidju-tablette-<UUID>) ou UUID seul : un seul préfixe est retiré, de sorte
+  # que le client visé est toujours fidju-tablette-<UUID>. Tout est refusé ici, avant le moindre appel réseau.
+  id_saisi="$id_tablette"
+  id_tablette="${id_saisi#fidju-tablette-}"
+  if [ -z "$id_saisi" ]; then
+    echo "identifiant de tablette vide : copiez-le depuis la fiche du back-office (fidju-tablette-<UUID>)" >&2; exit 2
+  elif [ -z "$id_tablette" ] || [ "$id_tablette" = fidju-tablette ]; then
+    echo "identifiant de tablette incomplet : le préfixe fidju-tablette- seul ne suffit pas, il manque l'UUID de la fiche" >&2; exit 2
+  elif [[ "$id_tablette" == fidju-tablette-* ]]; then
+    echo "identifiant de tablette invalide : le préfixe fidju-tablette- est répété ($(printf '%q' "$id_saisi")) ; collez l'identifiant de la fiche une seule fois" >&2; exit 2
+  elif ! motif_c "$id_tablette" '^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$'; then
+    echo "identifiant de tablette invalide ($(printf '%q' "$id_saisi")) : fidju-tablette-<UUID> ou <UUID> seul, en minuscules, chiffres et tirets, sans espace ni retour à la ligne" >&2; exit 2
+  fi
+fi
 [[ "$admin" =~ ^http://(localhost|127\.0\.0\.1):[0-9]+(/auth)?$ ]] || usage
 [ -n "$client_service" ] || usage
-[[ "$royaume" =~ ^[a-z0-9-]+$ ]] || usage
+motif_c "$royaume" '^[a-z0-9-]+$' || usage
 # Adresse de retour : schéma privé de l'app seulement, chemin exact, ni joker ni paramètre.
-[[ "$adresse_retour" =~ ^sn\.fidju\.chauffeur:/[a-z0-9-]+$ ]] || { echo "adresse de retour invalide : schéma sn.fidju.chauffeur: et chemin exact seulement" >&2; exit 2; }
+motif_c "$adresse_retour" '^sn\.fidju\.chauffeur:/[a-z0-9-]+$' || { echo "adresse de retour invalide : schéma sn.fidju.chauffeur: et chemin exact seulement" >&2; exit 2; }
 if [ "$action" = creer ] && [ -z "$cle_publique" ]; then echo "--cle-publique obligatoire pour creer" >&2; exit 2; fi
 if [ -n "$cle_publique" ] && [ ! -s "$cle_publique" ]; then echo "clé publique illisible : $cle_publique" >&2; exit 2; fi
 
@@ -87,6 +122,8 @@ umask 077
 cat >"$dossier/secret"
 [ -s "$dossier/secret" ] || { echo "secret du compte de service attendu sur l'entrée standard" >&2; exit 2; }
 client="fidju-tablette-$id_tablette"
+# shellcheck source=SCRIPTDIR/controler-clients-tablette.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/controler-clients-tablette.sh"
 
 ok() { printf '  [ok]     %s\n' "$*"; }
 echecs=0
@@ -233,6 +270,26 @@ if [ "$action" = desactiver ]; then
   exit 1
 fi
 
+# --- controler-tous ------------------------------------------------------------------------------
+# Tous les clients fidju-tablette-* du royaume déployé (ADR 0055 point 70, issue #523), y compris
+# ceux créés à la main dans la console : aucun public, à connexion directe ou à portée de rôles complète.
+controler_tous() {
+  local liste ecarts ligne
+  liste="$(api GET "$REQUETE_CLIENTS_TABLETTE")"
+  if ! ecarts="$(ecarts_clients_tablette <<<"$liste" 2>/dev/null)"; then
+    ko "clients du royaume $royaume : liste illisible ou peut-être tronquée, clients fidju-tablette-* non contrôlés"
+  elif [ -n "$ecarts" ]; then
+    while IFS= read -r ligne; do ko "$ligne"; done <<<"$ecarts"
+  else
+    ok "tous les clients fidju-tablette-* du royaume $royaume : ni public, ni connexion directe, portée limitée ($(nombre_clients_tablette <<<"$liste") contrôlé(s))"
+  fi
+}
+if [ "$action" = controler-tous ]; then
+  controler_tous
+  [ "$echecs" -eq 0 ] || { printf '%d écart(s).\n' "$echecs"; exit 1; }
+  exit 0
+fi
+
 # --- controler -----------------------------------------------------------------------------------
 id="$(id_client)"
 if [ -z "$id" ]; then echo "client $client introuvable" >&2; exit 1; fi
@@ -267,5 +324,6 @@ if [ -n "$cle_publique" ]; then
   attendue="$(jwks_depuis_pem "$cle_publique" x | jq -c '.keys[0] | {x, y}')"
   if [ "$(jq -c '.attributes["jwks.string"] | fromjson | .keys[0] | {x, y}' <<<"$c")" = "$attendue" ]; then ok "la clé inscrite est celle de la clé publique donnée"; else ko "la clé inscrite n'est pas celle de la clé publique donnée"; fi
 fi
+controler_tous
 [ "$echecs" -eq 0 ] || { printf '%d réglage(s) en écart.\n' "$echecs"; exit 1; }
 printf 'Client %s conforme.\n' "$client"

@@ -17,11 +17,19 @@ import 'package:flutter_test/flutter_test.dart';
 import '../ride/ride_fakes.dart';
 
 /// Course `TERMINEE` fictive : montant dû 500 FCFA servi par le cœur, révision 5.
-DriverRide completedRide({int? amount = 500, int revision = 5, RideStatus status = RideStatus.completed}) =>
+DriverRide completedRide({
+  int? amount = 500,
+  int revision = 5,
+  RideStatus status = RideStatus.completed,
+  RideOrigin? origin = RideOrigin.app,
+  DateTime? completedAt,
+}) =>
     demoRide(
       status: status,
+      origin: origin,
       revision: revision,
       amountDueXof: amount,
+      completedAt: completedAt,
       // Mode espèces : l'attente du paiement Wave (L1-PAY-02) est testée à part.
       paymentMethod: OfferPaymentMethod.cash,
     );
@@ -136,6 +144,7 @@ ProviderContainer cashContainer(
   FakeRideGateway rides, {
   FakeNetworkStatus? network,
   WaveQrGateway? waveQr,
+  List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
@@ -144,6 +153,7 @@ ProviderContainer cashContainer(
       rideGatewayProvider.overrideWithValue(rides),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       rideClockProvider.overrideWithValue(() => demoNow),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -162,6 +172,7 @@ Future<ProviderContainer> pumpCash(
   VoidCallback? onAvailable,
   double textScale = 1.0,
   Key? boundaryKey,
+  List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
   final DriverRide shown = ride ?? completedRide();
@@ -170,6 +181,7 @@ Future<ProviderContainer> pumpCash(
     rides ?? FakeRideGateway(ride: shown),
     network: network,
     waveQr: waveQr,
+    extra: extra,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,

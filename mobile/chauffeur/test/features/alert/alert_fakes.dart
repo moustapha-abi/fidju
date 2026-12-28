@@ -16,9 +16,11 @@ import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../ride/ride_fakes.dart';
 
 export '../payment/cash_fakes.dart' show FakeNetworkStatus;
-export '../ride/ride_fakes.dart' show demoRide, demoRideId, frTexts, usePhonePortrait, FakeRideGateway;
+export '../ride/ride_fakes.dart' show demoNow, demoRide, demoRideId, frTexts, usePhonePortrait, FakeRideGateway;
 
-/// Faux accès au cœur : le test décide de chaque réponse et on retient ce qui est parti.
+/// Faux accès au cœur par la file : le test décide de chaque réponse et on retient ce qui est
+/// demandé. Comme la vraie file, une alerte déjà gardée pour la course est retrouvée au lieu
+/// d'être recréée.
 class FakeAlertGateway implements AlertGateway {
   /// Réponse de [send] ; par défaut, le cœur répond `201`.
   AlertResult Function()? answer;
@@ -29,16 +31,80 @@ class FakeAlertGateway implements AlertGateway {
   /// Si posé, [send] attend ce signal : l'état « envoi en cours » est visible.
   Completer<void>? gate;
 
-  /// Envois partis : course et clé d'idempotence.
-  final List<(String rideId, String key)> sent = <(String, String)>[];
+  /// Demandes d'alerte reçues (course), y compris celles qui retrouvent une alerte gardée.
+  final List<String> sent = <String>[];
+
+  /// Alertes réellement créées dans la file (course, clé).
+  /// Relances immédiates demandées (réouverture de l'écran d'une alerte gardée).
+  int retries = 0;
 
   @override
-  Future<AlertResult> send(String rideId, {required String idempotencyKey}) async {
-    sent.add((rideId, idempotencyKey));
+  Future<void> retryNow() async => retries++;
+
+  final List<(String rideId, String key)> created = <(String, String)>[];
+
+  /// Alertes gardées dans la file.
+  final List<PendingAlert> inQueue = <PendingAlert>[];
+
+  final StreamController<List<PendingAlert>> _pending = StreamController<List<PendingAlert>>.broadcast();
+  final StreamController<AlertOutcome> _outcomes = StreamController<AlertOutcome>.broadcast();
+  int _counter = 0;
+
+  @override
+  Future<AlertResult> send(String rideId) async {
+    sent.add(rideId);
     if (gate != null) await gate!.future;
     if (error != null) throw error!;
-    return answer?.call() ?? const AlertSent();
+    for (final PendingAlert alert in inQueue) {
+      if (alert.rideId == rideId) return AlertQueued(alert.idempotencyKey);
+    }
+    final AlertResult result = answer?.call() ?? const AlertSent();
+    if (result is AlertQueued) {
+      final String key = result.idempotencyKey ?? 'cle-${++_counter}';
+      created.add((rideId, key));
+      keep(rideId, key);
+      return AlertQueued(key);
+    }
+    created.add((rideId, 'cle-direct-${++_counter}'));
+    return result;
   }
+
+  /// Une alerte est gardée dans la file (mise en file par l'app, ou restée là avant un redémarrage).
+  void keep(String rideId, String key, {DateTime? at}) {
+    inQueue.add(PendingAlert(idempotencyKey: key, rideId: rideId, createdAt: at ?? demoNow));
+    _pending.add(List<PendingAlert>.of(inQueue));
+  }
+
+  /// La file a répondu pour l'alerte [key] : elle quitte la file et son résultat est publié.
+  void finish(String key, AlertResult result) {
+    inQueue.removeWhere((PendingAlert a) => a.idempotencyKey == key);
+    _outcomes.add(AlertOutcome(key, result));
+    _pending.add(List<PendingAlert>.of(inQueue));
+  }
+
+  /// Publie un résultat de la file sans toucher à la liste (résultat tardif, après la sortie de la file).
+  void publish(AlertOutcome outcome) => _outcomes.add(outcome);
+
+  /// Fin de session : la file du compte n'est plus lue (isolée ou purgée), la liste est vidée sans résultat.
+  void clearForSessionEnd() => inQueue.clear();
+
+  /// L'alerte [key] quitte la file sans résultat (purge, mise à l'écart).
+  void vanish(String key) {
+    inQueue.removeWhere((PendingAlert a) => a.idempotencyKey == key);
+    _pending.add(List<PendingAlert>.of(inQueue));
+  }
+
+  @override
+  Stream<List<PendingAlert>> watchPending() => Stream<List<PendingAlert>>.multi((
+    MultiStreamController<List<PendingAlert>> controller,
+  ) {
+    controller.add(List<PendingAlert>.of(inQueue));
+    final StreamSubscription<List<PendingAlert>> subscription = _pending.stream.listen(controller.add);
+    controller.onCancel = subscription.cancel;
+  });
+
+  @override
+  Stream<AlertOutcome> get outcomes => _outcomes.stream;
 }
 
 /// Conteneur de test : faux accès au cœur de l'alerte et de la course, faux état du réseau.
@@ -69,6 +135,8 @@ Future<ProviderContainer> pumpAlert(
   bool open = true,
   double textScale = 1.0,
   Key? boundaryKey,
+  bool hailed = false,
+  DriverRide? initialRide,
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer container = alertContainer(
@@ -86,7 +154,7 @@ Future<ProviderContainer> pumpAlert(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: const RideScreen(rideId: demoRideId),
+    home: RideScreen(rideId: demoRideId, hailed: hailed, initialRide: initialRide),
   );
   if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
   await tester.pumpWidget(UncontrolledProviderScope(container: container, child: app));

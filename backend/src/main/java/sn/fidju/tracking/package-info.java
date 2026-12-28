@@ -20,7 +20,14 @@
  * {@code ALERT_UPDATED} ; paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings},
  * {@code /api/v1/admin/tracking/settings}, L1-TRK-01, partie 1 : saisie et journal des modifications seulement ;
  * le cœur lit encore {@code fidju.tracking.*} pour la taille des lots et le délai de la tablette silencieuse, jusqu'à la
- * partie 2). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * partie 2) ; signalement des actions gardées sur un téléphone pour un chauffeur déconnecté
+ * ({@code reportHeldDriverActions}, rôle {@code TABLET}, ADR 0092, L1-DRV-01) et alerte {@code HELD_DRIVER_ACTIONS},
+ * visible de {@code FLEET_MANAGER} seulement (migration V57), avec ses messages {@code ALERT_RAISED} et
+ * {@code ALERT_UPDATED} sur {@code /topic/alerts/driver-activity} ({@code websocket.md}, section 3.8) ; alerte {@code HELD_SAFETY_ALERT}
+ * (alerte de sécurité gardée, ADR 0093, migration V58), visible comme {@code SAFETY} sur {@code /topic/alerts}, fermée
+ * par l'accusé de réception quand l'alerte gardée est perdue, et d'elle-même à l'arrivée de l'alerte réelle
+ * ({@link sn.fidju.tracking.AlertRegistry#closeHeldSafetyAlert}). Plus tard : positions hors service (rôle {@code
+ * TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
@@ -64,9 +71,8 @@
  *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
  * la tablette non tranchée), alertes de sortie de zone et de
- * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
- * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et
- * 3.8).
+ * circulation hors service (parties suivantes de L1-TRK-03), destination réservée des alertes
+ * {@code /topic/alerts/driver-records} ({@code websocket.md}, section 3.7).
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module
  * Chauffeurs ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod} pour rattacher un lot au service

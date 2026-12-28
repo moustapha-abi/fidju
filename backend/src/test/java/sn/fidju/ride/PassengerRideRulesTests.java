@@ -272,24 +272,29 @@ class PassengerRideRulesTests {
                 .isTrue();
     }
 
-    /** Contrat muet : le passager reçoit le rôle de l'auteur de l'annulation, jamais son compte. */
+    /**
+     * Contrat 3.25.0 et ADR 0084 (décision 3) : le passager reçoit le rôle de l'auteur de l'annulation, jamais son
+     * compte, et jamais le motif écrit par le chauffeur ; le chauffeur et le back-office reçoivent toujours le motif.
+     */
     @Test
-    void thePassengerNeverReceivesTheAccountThatCancelled() {
+    void thePassengerNeverReceivesTheAccountNorTheReasonOfTheDriverWhoCancelled() {
         UUID driver = UUID.randomUUID();
         StoredRide cancelled = appRide().cancelled(driver, Role.DRIVER, "Motif fictif", NOW);
 
         RideView seenByPassenger = RideView.of(cancelled, null, new RideReader(PASSENGER, Set.of(Role.PASSENGER)));
         assertThat(seenByPassenger.cancellation().cancelledBy().userId()).isNull();
         assertThat(seenByPassenger.cancellation().cancelledBy().role()).isEqualTo("DRIVER");
-        assertThat(seenByPassenger.cancellation().reason()).isEqualTo("Motif fictif");
+        assertThat(seenByPassenger.cancellation().reason()).isNull();
         assertThat(seenByPassenger.passenger().id()).isEqualTo(PASSENGER);
 
         for (Role role : List.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT)) {
             RideView backOffice = RideView.of(cancelled, null, new RideReader(UUID.randomUUID(), Set.of(role)));
             assertThat(backOffice.cancellation().cancelledBy().userId()).as(role.name()).isEqualTo(driver);
+            assertThat(backOffice.cancellation().reason()).as(role.name()).isEqualTo("Motif fictif");
         }
         RideView seenByDriver = RideView.of(cancelled, null, new RideReader(driver, Set.of(Role.DRIVER)));
         assertThat(seenByDriver.cancellation().cancelledBy().userId()).isEqualTo(driver);
+        assertThat(seenByDriver.cancellation().reason()).isEqualTo("Motif fictif");
     }
 
     // ---------------------------------------------------------------- données masquées

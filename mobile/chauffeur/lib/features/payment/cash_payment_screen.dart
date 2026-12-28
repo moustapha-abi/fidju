@@ -8,12 +8,14 @@ import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../queue/queue_screen.dart';
+import '../report/widgets/report_entry.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
 import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
+import '../service/widgets/day_counters_view.dart';
 import 'cash_controller.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
@@ -31,22 +33,52 @@ import 'widgets/cash_parts.dart';
 /// motif d'écart (le trop-perçu est une question ouverte, ADR 0023), l'attente du
 /// paiement Wave (L1-PAY-02), les compteurs du jour et le reçu.
 class CashPaymentScreen extends ConsumerStatefulWidget {
-  const CashPaymentScreen({super.key, required this.ride, required this.onAvailable});
+  const CashPaymentScreen({
+    super.key,
+    required this.ride,
+    required this.onAvailable,
+    this.followPayment = false,
+    this.canReport = false,
+  });
 
   final DriverRide ride;
 
+  /// Vrai quand « Course payée » offre « Signaler le passager » sous « Je suis disponible »
+  /// (L1-SAF-02) : course d'un passager, jamais une course hélée, jamais l'ouverture depuis
+  /// la fin de service ni depuis le rappel d'un encaissement en file.
+  final bool canReport;
+
   /// « Je suis disponible » : l'appelant revient à l'état Disponible.
   final VoidCallback onAvailable;
+
+  /// Vrai quand aucun écran de la course ne suit le paiement Wave (ouverture depuis le
+  /// refus de fermeture) : l'écran relit lui-même la course, à la cadence de l'attente
+  /// Wave, tant qu'il est ouvert.
+  final bool followPayment;
 
   @override
   ConsumerState<CashPaymentScreen> createState() => _CashPaymentScreenState();
 }
 
 class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
+  Timer? _follow;
+
   @override
   void initState() {
     super.initState();
     _open();
+    if (widget.followPayment) {
+      _follow = Timer.periodic(
+        ref.read(waveRefreshIntervalProvider),
+        (Timer _) => unawaited(ref.read(cashControllerProvider.notifier).followPayment()),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _follow?.cancel();
+    super.dispose();
   }
 
   @override
@@ -186,6 +218,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 amount: amountText,
                 text: l10n.cashQueuedNotPaid,
               ),
+              // Les compteurs ne changent pas sur « Payée · en file » (charte) : valeurs du cœur,
+              // sans cet encaissement tant qu'il n'est pas reçu. Clé propre à cet état : au
+              // passage à « Course payée », la vue est recréée et les compteurs relus.
+              const SizedBox(height: FidjuSpacing.md),
+              const DayCountersView(key: ValueKey<String>('compteurs-en-file')),
               if (readFailure != null) ...<Widget>[
                 const SizedBox(height: FidjuSpacing.md),
                 Text(
@@ -305,10 +342,15 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               else
                 // Course trouvée déjà payée : ni mode ni montant affirmés.
                 CashPaidCard(title: l10n.cashPaidTitle, text: l10n.cashPaidAlreadyText),
+              // Les deux compteurs du jour, avant « Je suis disponible » (charte).
+              const SizedBox(height: FidjuSpacing.md),
+              const DayCountersView(key: ValueKey<String>('compteurs-payee')),
             ],
           ),
           actions: <Widget>[
             RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+            if (widget.canReport)
+              ReportPaidEntry(rideId: widget.ride.id, pickupLabel: widget.ride.pickupLabel),
           ],
         );
       case CashPhase.waveQueued:

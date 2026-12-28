@@ -95,6 +95,48 @@ class ShiftCursorAndEntityTests {
     }
 
     @Test
+    void anOpenShiftHasNoClosingAuthorAndTheDriverClosureIsMarkedAsSuch() {
+        ShiftEntity shift = ShiftEntity.of(ID, UUID.randomUUID(), UUID.randomUUID(), T0, 1_000, null);
+        assertThat(shift.closedBy()).isNull();
+        assertThat(shift.closedByUserId()).isNull();
+
+        shift.close(T0.plusSeconds(60), 1_010, null);
+
+        assertThat(shift.closedBy()).isEqualTo(ShiftClosedBy.DRIVER);
+        assertThat(shift.closedByUserId()).isNull();
+    }
+
+    @Test
+    void aManagerClosureRecordsTheRoleAndTheManagerWithoutAnyDeviceTime() {
+        UUID manager = UUID.randomUUID();
+        ShiftEntity shift = ShiftEntity.of(ID, UUID.randomUUID(), UUID.randomUUID(), T0, 1_000, null);
+
+        shift.closeByManager(T0.plusSeconds(3_600), 1_042, manager);
+
+        assertThat(shift.isOpen()).isFalse();
+        assertThat(shift.closedBy()).isEqualTo(ShiftClosedBy.FLEET_MANAGER);
+        assertThat(shift.closedByUserId()).isEqualTo(manager);
+        assertThat(shift.endedAt()).isEqualTo(T0.plusSeconds(3_600));
+        assertThat(shift.endOdometerKm()).isEqualTo(1_042L);
+        assertThat(shift.endOccurredAt()).isNull();
+    }
+
+    @Test
+    void aManagerClosureNeedsTheManagerAndKeepsTheRulesOfAnyClosure() {
+        ShiftEntity shift = ShiftEntity.of(ID, UUID.randomUUID(), UUID.randomUUID(), T0, 100, null);
+        assertThatThrownBy(() -> shift.closeByManager(T0, 100, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> shift.closeByManager(T0, 99, UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(shift.isOpen()).isTrue();
+
+        shift.closeByManager(T0, 100, UUID.randomUUID());
+        assertThatThrownBy(() -> shift.closeByManager(T0, 100, UUID.randomUUID()))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> shift.close(T0, 100, null)).isInstanceOf(IllegalStateException.class);
+        assertThat(shift.closedBy()).isEqualTo(ShiftClosedBy.FLEET_MANAGER);
+    }
+
+    @Test
     void aShiftBelongsToItsDriverOnly() {
         UUID driver = UUID.randomUUID();
         ShiftEntity shift = ShiftEntity.of(ID, driver, UUID.randomUUID(), T0, 0, null);

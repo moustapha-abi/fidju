@@ -215,6 +215,208 @@ void main() {
       expect(r.state.phase, OrderPhase.placed);
     });
 
+    test('un simple renouvellement de la session ne lance pas la commande en attente', () async {
+      final Rig r = await start();
+      await r.controller.order(signedIn: false);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+
+      // La session déjà ouverte est republiée avec des jetons neufs : ce n'est pas une connexion.
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, isEmpty);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+    });
+
+    test('session finie pendant l\'envoi : la commande attend la connexion, repart une fois, même clé', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.fakeSession.ended, <SessionEndReason>[SessionEndReason.unauthorized]);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+      expect(r.backend.rides, hasLength(2), reason: 'envoi, puis renvoi après le renouvellement');
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, hasLength(3));
+      expect(r.backend.rides[2].idempotencyKey, testKeys[0], reason: 'la même tentative, la même clé');
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('session finie pendant l\'envoi, autre compte à la reconnexion : rien n\'est envoyé sous lui', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+
+      r.fakeSession.openSession(userId: 'u-2');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, hasLength(2));
+      expect(r.state.phase, OrderPhase.idle);
+    });
+
+    test('connexion fermée sans se connecter : la commande est abandonnée, « Commander » repart', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+
+      r.controller.abandonLogin();
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.sessionExpired);
+
+      // Une connexion sans rapport ensuite ne lance rien.
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(r.backend.rides, hasLength(2));
+      expect(r.state.phase, OrderPhase.failed);
+    });
+
+    test('sans session au départ, connexion fermée : retour à l\'état libre, même clé au nouvel appui', () async {
+      final Rig r = await start(session: signedOutSession());
+      await r.controller.order(signedIn: false);
+
+      r.controller.abandonLogin();
+      expect(r.state.phase, OrderPhase.idle);
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      expect(r.backend.rides, isEmpty);
+
+      await r.controller.order(signedIn: true);
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.backend.rides.single.idempotencyKey, testKeys[0]);
+    });
+
+    test('réponse 201 arrivée après la fin de session : pas gardée, un autre compte ne la voit pas', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      r.backend.rideScript.add(held);
+      final Future<void> ordering = r.controller.order(signedIn: true);
+      await pumpEventQueue();
+      expect(r.backend.rides, hasLength(1));
+
+      r.fakeSession.closeSession();
+      held.complete(rideResponse());
+      await ordering;
+
+      expect(r.state.phase, OrderPhase.awaitingLogin, reason: 'même clé à la reconnexion');
+      expect(r.state.ride, isNull);
+
+      r.fakeSession.openSession(userId: 'u-2');
+      await pumpEventQueue();
+
+      expect(r.state.ride, isNull);
+      expect(r.state.phase, OrderPhase.idle);
+      expect(r.backend.rides, hasLength(1), reason: 'rien n\'est envoyé sous u-2');
+    });
+
+    test('course retrouvée après un 409 sous un autre compte : oubliée', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      r.backend.rideScript.add(held);
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide()]));
+      final Future<void> ordering = r.controller.order(signedIn: true);
+      await pumpEventQueue();
+
+      r.fakeSession.openSession(userId: 'u-2');
+      held.completeError(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      await ordering;
+
+      expect(r.state.ride, isNull);
+      expect(r.state.phase, OrderPhase.idle);
+    });
+
+    test('resume() sous un autre compte : la tentative est abandonnée, la suivante a une clé neuve', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+
+      r.fakeSession.openSession(userId: 'u-2');
+      await pumpEventQueue();
+      expect(r.state.phase, OrderPhase.idle);
+      expect(r.backend.rides, hasLength(2));
+
+      await r.controller.order(signedIn: true);
+      expect(r.backend.rides.last.idempotencyKey, testKeys[1]);
+      expect(r.generatedKeys, hasLength(2));
+      expect(r.estimateKeys, hasLength(2), reason: 'estimation neuve aussi');
+    });
+
+    test('order() sous un autre compte que celui de la tentative gardée : clé et estimation neuves', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+      r.controller.abandonLogin();
+      expect(r.state.phase, OrderPhase.failed);
+
+      r.fakeSession.openSession(userId: 'u-2');
+      await pumpEventQueue();
+      expect(r.backend.rides, hasLength(2), reason: 'la connexion seule ne lance rien');
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides.last.idempotencyKey, testKeys[1]);
+      expect(r.estimateKeys, hasLength(2));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('compte désactivé pendant l\'envoi : échec « compte désactivé », pas d\'attente de connexion', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      r.backend.rideScript.add(held);
+      r.fakeSession.endsSession = true;
+      final Future<void> ordering = r.controller.order(signedIn: true);
+      await pumpEventQueue();
+
+      await r.fakeSession.endBecause(SessionEndReason.accountDisabled);
+      held.complete(rideResponse());
+      await ordering;
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.accountDisabled);
+    });
+
+    test('connexion fermée pendant l\'envoi : la fin de session ne laisse pas une commande en attente', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      r.backend.rideScript.add(held);
+      final Future<void> ordering = r.controller.order(signedIn: true);
+      await pumpEventQueue();
+
+      r.fakeSession.closeSession();
+      r.controller.abandonLogin();
+      held.complete(rideResponse());
+      await ordering;
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.sessionExpired);
+    });
+
     test('une session ouverte sans commande en attente n\'envoie rien', () async {
       final Rig r = await start(session: signedOutSession());
 
@@ -397,6 +599,55 @@ void main() {
 
       expect(r.state.phase, OrderPhase.failed);
       expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
+    });
+
+    test('deux demandes en même temps (lancement et suivi) : une seule lecture, même résultat', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> page = Completer<ApiResponse>();
+      r.backend.listScript.add(page);
+
+      final Future<bool> first = r.controller.recoverOpenRide();
+      final Future<bool> second = r.controller.reopenOpenRide();
+      page.complete(ridePage(<Map<String, Object?>>[listedRide()]));
+
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(r.backend.listCalls, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('une lecture partie sous une autre session n\'est pas partagée avec la nouvelle', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> stale = Completer<ApiResponse>();
+      r.backend.listScript
+        ..add(stale)
+        ..add(ridePage(<Map<String, Object?>>[listedRide()]));
+
+      final Future<bool> before = r.controller.recoverOpenRide();
+      r.fakeSession.epoch++;
+      final Future<bool> after = r.controller.recoverOpenRide();
+      // La lecture de l'ancienne session rend la course d'un autre compte.
+      stale.complete(
+        ridePage(<Map<String, Object?>>[
+          <String, Object?>{...listedRide(), 'id': 'dddddddd-1111-4222-8333-444455556666'},
+        ]),
+      );
+
+      expect(await before, isFalse);
+      expect(await after, isTrue);
+      expect(r.backend.listCalls, hasLength(2));
+      expect(r.state.phase, OrderPhase.placed);
+      expect(r.state.ride!.id, rideId, reason: 'seule la course du nouveau compte est gardée');
+    });
+
+    test('une lecture terminée n\'empêche pas la suivante', () async {
+      final Rig r = await start();
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[]));
+
+      expect(await r.controller.recoverOpenRide(), isFalse);
+      expect(await r.controller.recoverOpenRide(), isFalse);
+
+      expect(r.backend.listCalls, hasLength(2));
     });
 
     test('au lancement : une commande déjà en cours n\'est pas écrasée, aucune lecture', () async {

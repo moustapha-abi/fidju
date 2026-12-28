@@ -150,6 +150,11 @@ export class FakeFleetMap implements FleetMapView {
   selectedAlertId: string | null = null;
   readonly centered: Position[] = [];
   destroyed = false;
+  resizes = 0;
+
+  resize(): void {
+    this.resizes += 1;
+  }
 
   showZones(zones: readonly Zone[]): void {
     this.zones = zones;
@@ -175,6 +180,19 @@ export class FakeFleetMap implements FleetMapView {
     this.centered.push(position);
   }
 
+  /** Réponse de `contains` : le repère demandé est-il dans la vue ? */
+  inView = true;
+  /** Recentrages sans changement de zoom, avec le nombre de redimensionnements déjà faits. */
+  readonly panned: { readonly position: Position; readonly resizes: number }[] = [];
+
+  contains(): boolean {
+    return this.inView;
+  }
+
+  panTo(position: Position): void {
+    this.panned.push({ position, resizes: this.resizes });
+  }
+
   destroy(): void {
     this.destroyed = true;
   }
@@ -185,4 +203,61 @@ export class FakeFleetMap implements FleetMapView {
       return this;
     };
   }
+}
+
+/**
+ * Alerte « actions gardées sur un téléphone » fictive conforme au schéma `Alert` du contrat :
+ * chauffeur et tricycle de démonstration, nombres par type seulement. `shiftId` et `tabletId` sont
+ * là pour vérifier que l'écran ne les garde pas.
+ */
+export function heldAlert(overrides: Partial<Alert> = {}): Alert {
+  // `tabletId` est au contrat mais pas au modèle du back-office, qui ne le lit jamais.
+  const received: Alert & { tabletId: string } = {
+    id: '0193f0c2-0000-7000-8000-0000000000d1',
+    type: 'HELD_DRIVER_ACTIONS',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Modou', lastName: 'Démo' },
+    heldActions: [
+      { type: 'CASH_PAYMENT', count: 2 },
+      { type: 'RIDE_STATUS', count: 3 },
+    ],
+    heldSince: '2026-12-26T17:40:00Z',
+    heldExpiresAt: '2026-12-29T17:40:00Z',
+    expiredActions: [],
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b2',
+    tabletId: '0193f0c2-0000-7000-8000-0000000000e2',
+    createdAt: '2026-12-27T09:00:00Z',
+  };
+  return { ...received, ...overrides };
+}
+
+/**
+ * Alerte de sécurité gardée sur le téléphone (`HELD_SAFETY_ALERT`) ouverte, en cours ; `tabletId`
+ * est au contrat mais n'est jamais lu.
+ */
+export function heldSafetyAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000a9',
+    type: 'HELD_SAFETY_ALERT',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Modou', lastName: 'DÉMO' },
+    heldActions: [{ type: 'SAFETY_ALERT', count: 1 }],
+    heldSince: '2026-12-27T09:12:00Z',
+    heldExpiresAt: '2026-12-30T09:12:00Z',
+    heldSafetyOutcome: null,
+    position: null,
+    rideId: null,
+    createdAt: '2026-12-27T09:20:00Z',
+    ...overrides,
+  };
 }

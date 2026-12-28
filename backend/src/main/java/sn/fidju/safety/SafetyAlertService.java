@@ -2,6 +2,7 @@ package sn.fidju.safety;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,9 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
  * sans verrou : une transition de la course concurrente (fin de course, annulation) peut passer entre la lecture et
  * l'écriture ; l'alerte est alors créée sur une course que le serveur vient de clore, ce qui est sans danger pour la
  * personne et laisse à l'opérateur le soin de la constater.
+ *
+ * <p>Une alerte du chauffeur, créée ou rejouée, ferme aussi l'alerte de sécurité gardée en cours de son téléphone
+ * ({@link AlertRegistry#closeHeldSafetyAlert}, ADR 0093).
  *
  * <p>Aucune position, aucun nom, aucun numéro dans les journaux : la course, l'alerte, le compte de l'auteur et son rôle
  * seulement. L'escalade par SMS se prépare ici (partie 2b-2a) : si les
@@ -97,6 +101,10 @@ class SafetyAlertService {
                 role,
                 order.position()));
         recordEscalationDeadline(opened, timeout);
+        // Alerte réelle arrivée (ADR 0093) : après l'ouverture, pour que son ALERT_RAISED parte avant la fermeture.
+        if (role == Role.DRIVER) {
+            closeHeldSafetyAlert(caller, opened.id());
+        }
         log.info(
                 "Alerte de sécurité {} ouverte pour la course {} par le compte {} ({}).",
                 opened.id(),
@@ -107,6 +115,29 @@ class SafetyAlertService {
         // PASSENGER et DRIVER (aucun accès au titre du back-office) : le rôle effectif de l'auteur décide, même si son
         // jeton porte aussi un rôle du back-office.
         return role == Role.DRIVER ? PassengerAccountMask.applyTo(opened.alert()) : opened.alert();
+    }
+
+    /**
+     * Rejeu d'un succès mémorisé de {@code triggerSafetyAlert} (réponse perdue) : l'alerte {@code SAFETY} existe déjà,
+     * mais le téléphone la compte encore comme gardée. Si elle a été déclenchée par le chauffeur, ferme l'alerte gardée
+     * en cours de ce téléphone et de ce chauffeur, sans créer d'alerte, dans la transaction du rejeu, donc avant la
+     * réponse (ADR 0093, point 6).
+     *
+     * @param stored réponse mémorisée de succès
+     * @return la réponse à rejouer à cet appelant ({@link SafetyRules#replayedFor})
+     */
+    @Transactional
+    JsonNode replayed(SafetyCaller caller, JsonNode stored) {
+        if (Role.DRIVER.name().equals(stored.path("raisedBy").path("role").asText())) {
+            closeHeldSafetyAlert(caller, UUID.fromString(stored.path("id").asText()));
+        }
+        return SafetyRules.replayedFor(caller, stored);
+    }
+
+    private void closeHeldSafetyAlert(SafetyCaller caller, UUID safetyAlertId) {
+        if (caller.callingTabletId() != null) {
+            alerts.closeHeldSafetyAlert(caller.callingTabletId(), caller.userId(), safetyAlertId);
+        }
     }
 
     /**

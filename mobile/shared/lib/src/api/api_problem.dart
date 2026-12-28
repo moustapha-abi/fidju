@@ -65,6 +65,7 @@ class ApiProblem implements Exception {
     this.errors = const <ApiFieldError>[],
     this.retryAfter,
     this.replayed = false,
+    this.body,
   });
 
   /// Construit l'erreur depuis la réponse : statut, en-têtes (clés en
@@ -98,6 +99,7 @@ class ApiProblem implements Exception {
       errors: errors,
       retryAfter: parseRetryAfter(headers['retry-after'], now: now),
       replayed: headers['idempotent-replayed']?.toLowerCase() == 'true',
+      body: map,
     );
   }
 
@@ -121,9 +123,32 @@ class ApiProblem implements Exception {
   /// Vrai si le serveur a rejoué une réponse mémorisée (`Idempotent-Replayed`).
   final bool replayed;
 
+  /// Corps de la réponse quand c'est un objet JSON, `null` sinon. Sert à lire les
+  /// membres propres à un refus (par exemple `pendingWaveRides` de `closeShift`,
+  /// schéma `ShiftCloseProblem`) que les champs ci-dessus ne reprennent pas.
+  /// Jamais journalisé ni repris par `toString`.
+  final Map<String, Object?>? body;
+
   static const String keyInProgress = 'IDEMPOTENCY_REQUEST_IN_PROGRESS';
   static const String keyReused = 'IDEMPOTENCY_KEY_REUSED';
   static const String keyMissing = 'IDEMPOTENCY_KEY_MISSING';
+
+  /// Compte désactivé (`403 ACCOUNT_DISABLED`).
+  static const String accountDisabled = 'ACCOUNT_DISABLED';
+
+  /// Téléphone (tablette) révoqué (`403 TABLET_REVOKED`).
+  static const String tabletRevoked = 'TABLET_REVOKED';
+
+  /// Téléphone non reconnu comme tablette de la flotte (`403 TABLET_IDENTITY_REQUIRED`).
+  static const String tabletIdentityRequired = 'TABLET_IDENTITY_REQUIRED';
+
+  /// Vrai pour `403 ACCOUNT_DISABLED`, `403 TABLET_REVOKED` et `403 TABLET_IDENTITY_REQUIRED` :
+  /// le refus vise le compte ou le téléphone, pas l'action. Le cœur le rend avant de lire la clé
+  /// `Idempotency-Key` et ne le mémorise jamais (contrat, section « Sécurité et
+  /// rôles ») : l'action n'a pas été jugée et ne doit pas être supprimée de la file
+  /// (ADR 0014, point 7). Les autres `403` (`FORBIDDEN`) ne sont pas concernés.
+  bool get isAccessRefusal =>
+      status == 403 && (code == accountDisabled || code == tabletRevoked || code == tabletIdentityRequired);
 
   /// Classement pour l'interface, d'après le contrat (section « Idempotence »)
   /// puis le statut :

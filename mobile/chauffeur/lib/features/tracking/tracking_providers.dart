@@ -17,12 +17,18 @@ import '../service/shift_models.dart';
 import 'geolocator_location_reader.dart';
 import 'position_store.dart';
 import 'position_tracker.dart';
+import 'shared_access_location_reader.dart';
 import 'tracking_gateway.dart';
 import 'tracking_models.dart';
 
-/// Lecteur de position du suivi. Remplaçable en test.
+/// Lecteur de position du téléphone. Remplaçable en test.
+///
+/// Un seul pour toute l'app : le suivi et, quand les positions sont allumées, la course
+/// hélée (`hailedLocationReaderProvider`, branché dans `chauffeurAppOverrides`) le lisent.
+/// Les demandes d'autorisation simultanées n'en font qu'une ([SharedAccessLocationReader]).
+/// Tant que les positions sont éteintes (`DriverPositionConfig`), personne ne le lit.
 final Provider<LocationReader> trackingLocationReaderProvider = Provider<LocationReader>(
-  (Ref ref) => const GeolocatorLocationReader(),
+  (Ref ref) => SharedAccessLocationReader(const GeolocatorLocationReader()),
 );
 
 /// Horloge du suivi (heure de la mesure), remplaçable en test.
@@ -31,7 +37,8 @@ final Provider<DateTime Function()> trackingClockProvider = Provider<DateTime Fu
 );
 
 /// Intervalle entre deux relectures de la configuration d'envoi. Paramètre fourni par
-/// l'app (aucune valeur n'est fixée au contrat ni dans ce code) : tant qu'il manque,
+/// l'app quand les positions sont allumées (`DriverPositionConfig`, réglage de compilation ;
+/// aucune valeur n'est fixée au contrat ni dans ce code) : tant qu'il manque,
 /// le suivi reste à l'arrêt.
 final Provider<Duration> trackingConfigRefreshIntervalProvider = Provider<Duration>(
   (Ref ref) => throw UnimplementedError('trackingConfigRefreshIntervalProvider doit être fourni par l\'app'),
@@ -53,18 +60,19 @@ final Provider<TrackingInputs> trackingInputsProvider = Provider<TrackingInputs>
   final SessionState? session = ref.watch(sessionControllerProvider).value;
   if (session is! SessionSignedIn) return const TrackingInputs();
   final Shift? shift = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shift));
+  final bool shiftClosed = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shiftClosed));
   final ClosePhase closePhase = ref.watch(closeControllerProvider.select((CloseState state) => state.phase));
   final RideStatus? rideStatus = ref.watch(rideControllerProvider.select((RideState state) => state.ride?.status));
   final RideStatus? hailedStatus = ref.watch(
     hailedControllerProvider.select((HailedState state) => state.ride?.status),
   );
-  final bool open = shift != null && closePhase != ClosePhase.closed;
+  final bool open = shift != null && !shiftClosed && closePhase != ClosePhase.closed;
   final bool onRide = rideStatus == RideStatus.inProgress || hailedStatus == RideStatus.inProgress;
   return TrackingInputs(userId: session.userId, shiftId: open ? shift.id : null, onRide: open && onRide);
 });
 
 /// [PositionStore] qui lit la base locale à chaque appel : tant que l'app ne la fournit
-/// pas (mission 6), l'échec se produit dans l'appel, où le suivi le traite (rien n'est
+/// pas, l'échec se produit dans l'appel, où le suivi le traite (rien n'est
 /// mesuré), et non au démarrage.
 class ProviderPositionStore implements PositionStore {
   const ProviderPositionStore(this._ref);
@@ -102,6 +110,9 @@ class ProviderPositionStore implements PositionStore {
   Future<int> removeNotOwnedBy(String userId) async => _real.removeNotOwnedBy(userId);
 
   @override
+  Future<int> removeAll() async => _real.removeAll();
+
+  @override
   Future<int> count() async => _real.count();
 }
 
@@ -118,6 +129,12 @@ final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTrack
     baseBackoff: outbox.baseBackoff,
     maxBackoff: outbox.maxBackoff,
     maxAge: outbox.maxAge,
+    // Points rejetés hors de la période du service que l'app tient pour ouvert : le service a pu
+    // être fermé ailleurs, il est relu une fois (`ServiceController.recheckOpenShift`).
+    onShiftPeriodRefused: (String shiftId) {
+      if (!ref.exists(serviceControllerProvider)) return;
+      unawaited(ref.read(serviceControllerProvider.notifier).recheckOpenShift(shiftId: shiftId));
+    },
   );
   ref.onDispose(() => unawaited(tracker.dispose()));
   return tracker;
@@ -147,8 +164,8 @@ PositionProblem? positionProblemOf(TrackingStatus status) => switch (status) {
   TrackingStatus.tabletRevoked => null,
 };
 
-/// Le suivi s'il est fourni par l'app, `null` sinon (limite connue, #286) : la lecture est
-/// synchrone et ne lève jamais.
+/// Le suivi s'il est fourni par l'app, `null` sinon (positions éteintes à la compilation,
+/// ADR 0087, C34) : la lecture est synchrone et ne lève jamais.
 final Provider<PositionTracker?> optionalPositionTrackerProvider = Provider<PositionTracker?>((Ref ref) {
   try {
     return ref.watch(positionTrackerProvider);
@@ -227,6 +244,32 @@ final Provider<TrackingRunner?> trackingRunnerProvider = Provider<TrackingRunner
   return runner;
 });
 
+/// Positions éteintes à la compilation : vide, une fois au démarrage, la file des positions
+/// que l'app aurait gardées quand elles étaient allumées (leurs purges par âge et par compte
+/// vivent dans `PositionTracker`, jamais créé ici). Sans lecture GPS, sans demande
+/// d'autorisation, sans envoi, et sans toucher à la file des actions (autre base).
+///
+/// Allumées (`trackingConfigRefreshIntervalProvider` fourni), ne fait rien : le suivi gère
+/// lui-même sa file. Un échec (base illisible) ne bloque pas l'app et n'est pas retenté avant
+/// le prochain démarrage : les points restent alors sur le téléphone, chiffrés.
+final Provider<void> positionQueueCleanupProvider = Provider<void>((Ref ref) {
+  try {
+    ref.read(trackingConfigRefreshIntervalProvider);
+    return;
+  } on Object {
+    // Pas de paramètre : positions éteintes.
+  }
+  unawaited(_clearPositionQueue(ref));
+});
+
+Future<void> _clearPositionQueue(Ref ref) async {
+  try {
+    await ref.read(positionStoreProvider).removeAll();
+  } on Object {
+    // Rien n'est dit ni affiché : l'app démarre, la file sera revue au prochain démarrage.
+  }
+}
+
 /// Place le suivi dans l'arbre de l'app (`main.dart`) : le lanceur vit tant que l'app.
 /// Absent des tests des écrans, qui n'ont donc ni minuteur ni écoute du réseau.
 class TrackingHost extends ConsumerWidget {
@@ -237,6 +280,7 @@ class TrackingHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(trackingRunnerProvider);
+    ref.watch(positionQueueCleanupProvider);
     return child;
   }
 }

@@ -4,7 +4,8 @@
  * <p>API publique : liste des rôles {@link sn.fidju.account.Role} ; code SMS de connexion du passager
  * ({@link sn.fidju.account.OtpService}, {@link sn.fidju.account.OtpRequestCreated},
  * {@link sn.fidju.account.VerifiedPhoneNumber}, {@link sn.fidju.account.OtpException} et son code
- * {@link sn.fidju.account.OtpErrorCode}) ; annuaire des comptes {@link sn.fidju.account.UserDirectory} et
+ * {@link sn.fidju.account.OtpErrorCode}) ; {@link sn.fidju.account.PassengerLoginAvailability} (un émetteur de jetons du
+ * passager est-il configuré ? lu par la sécurité pour garder {@code verifyOtp} fermée sans clé de signature du ticket) ; annuaire des comptes {@link sn.fidju.account.UserDirectory} et
  * {@link sn.fidju.account.DirectoryUser} (L1-ACC-02), avec la liste des comptes chauffeurs triée par nom
  * ({@link sn.fidju.account.UserDirectory#findDriversByName}, {@link sn.fidju.account.DriverSelection}), lue par le
  * module Chauffeurs pour {@code listDrivers} (L1-DSP-02) ; SPI {@link sn.fidju.account.AccountDeactivationGuard}

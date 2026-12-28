@@ -41,6 +41,17 @@ OutboxPendingAction cashAction({String key = 'k-cash', int amountXof = 500, Date
       lastErrorCode: 'NETWORK',
     );
 
+/// Action « Alerte de sécurité » (L1-SAF-01) gardée dans la file : la course est dans le corps.
+OutboxPendingAction alertAction({String key = 'k-alert', DateTime? at}) => OutboxPendingAction(
+  idempotencyKey: key,
+  method: 'POST',
+  path: '/api/v1/safety/alerts',
+  createdAt: at ?? queuedAt1,
+  body: <String, Object?>{'rideId': 'ride-1'},
+  attempts: 1,
+  lastErrorCode: 'NETWORK',
+);
+
 OutboxOutcome sentOutcome(String key) => OutboxOutcome(
   key,
   const Sent(ApiResponse(status: 201, headers: <String, String>{}, json: <String, Object?>{})),

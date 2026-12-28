@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -44,8 +45,8 @@ import sn.fidju.tracking.AlertRepository.MaintenanceDue;
 import sn.fidju.tracking.AlertRepository.StoredAlert;
 
 /**
- * {@code ALERT_RAISED} et {@code ALERT_UPDATED} sur {@code /topic/alerts} ({@code docs/api/websocket.md}, section 3.3),
- * sans base : destination selon le type (types réservés jamais publiés, sections 3.7 et 3.8), contenu égal à la vue de
+ * {@code ALERT_RAISED} et {@code ALERT_UPDATED} sur {@code /topic/alerts} et {@code /topic/alerts/driver-activity}
+ * ({@code docs/api/websocket.md}, sections 3.3 et 3.8), sans base : destination selon le type, contenu égal à la vue de
  * {@code getAlert}, envoi après la validation seulement, rien après une annulation, {@code toString} masqué.
  *
  * <p>Vrai {@link sn.fidju.shared.RealtimePublisher} sur un courtier simulé ; la synchronisation des transactions est
@@ -83,12 +84,13 @@ class AlertMessagesTests {
     // ---------------------------------------------------------------- destination selon le type
 
     @ParameterizedTest
-    @EnumSource(value = AlertType.class, names = {"TABLET_SILENT", "OUT_OF_ZONE", "SAFETY", "MAINTENANCE_DUE"})
+    @EnumSource(value = AlertType.class, names = {"TABLET_SILENT", "OUT_OF_ZONE", "SAFETY", "MAINTENANCE_DUE",
+            "HELD_SAFETY_ALERT"})
     void theAlertsOfTheBackOfficeGoToTopicAlerts(AlertType type) {
         assertThat(AlertMessages.destination(type)).contains("/topic/alerts");
     }
 
-    /** Sections 3.7 et 3.8 : jamais {@code /topic/alerts} ; leurs destinations ne sont pas encore servies. */
+    /** Section 3.7 pas encore servie ; types de la section 3.8 pas encore produits : jamais {@code /topic/alerts}. */
     @ParameterizedTest
     @EnumSource(
             value = AlertType.class,
@@ -110,18 +112,46 @@ class AlertMessagesTests {
     }
 
     /**
-     * Ce qui passe sur {@code /topic/alerts} est vu par REST de chacun des abonnés admis (section 4) : le courtier ne
+     * Ce qui passe sur une destination est vu par REST de chacun de ses abonnés admis (section 4) : le courtier ne
      * filtre pas par rôle, rien n'est publié qu'un de ces rôles ne verrait pas par {@code getAlert}.
      */
     @Test
-    void everyPublishedTypeIsVisibleToEverySubscriberOfTopicAlerts() {
+    void everyPublishedTypeIsVisibleToEverySubscriberOfItsDestination() {
+        Map<String, Set<Role>> subscribers = Map.of(
+                "/topic/alerts", Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
+                "/topic/alerts/driver-activity", Set.of(Role.FLEET_MANAGER));
         for (AlertType type : AlertType.values()) {
-            if (AlertMessages.destination(type).isPresent()) {
-                for (Role role : Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN)) {
+            AlertMessages.destination(type).ifPresent(destination -> {
+                for (Role role : subscribers.get(destination)) {
                     assertThat(AlertVisibility.isVisible(type, Set.of(role))).as(type + " / " + role).isTrue();
                 }
-            }
+            });
         }
+    }
+
+    // ---------------------------------------------------------------- activité des chauffeurs (section 3.8)
+
+    @Test
+    void theHeldDriverActionsAlertGoesToDriverActivityOnlyAfterTheCommit() {
+        StoredAlert held = stored(AlertType.HELD_DRIVER_ACTIONS, AlertStatus.OPEN);
+        knownVehicleAndDriver();
+        when(alerts.find(held.id())).thenReturn(Optional.of(held));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.raised(held.id());
+        messages.updated(held.id());
+        messages.updated(views.view(held));
+        verify(broker, never()).convertAndSend(anyString(), any(Object.class));
+        complete(true);
+
+        ArgumentCaptor<Object> captured = ArgumentCaptor.forClass(Object.class);
+        verify(broker, times(3)).convertAndSend(eq("/topic/alerts/driver-activity"), captured.capture());
+        verify(broker, never()).convertAndSend(eq("/topic/alerts"), any(Object.class));
+        assertThat(captured.getAllValues())
+                .extracting(value -> ((RealtimeMessage) value).type())
+                .containsExactly("ALERT_RAISED", "ALERT_UPDATED", "ALERT_UPDATED");
+        assertThat(((AlertData) ((RealtimeMessage) captured.getValue()).data()).alert())
+                .isEqualTo(service.get(reader(Role.FLEET_MANAGER), held.id()));
     }
 
     // ---------------------------------------------------------------- contenu
@@ -271,8 +301,9 @@ class AlertMessagesTests {
     // ---------------------------------------------------------------- outils
 
     private void knownVehicleAndDriver() {
-        when(fleet.getVehicle(VEHICLE)).thenReturn(
-                new Vehicle(VEHICLE, "ZG-AL-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, AT));
+        when(fleet.findVehicle(VEHICLE)).thenReturn(
+                Optional.of(new Vehicle(
+                        VEHICLE, "ZG-AL-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, AT)));
         when(users.findById(DRIVER)).thenReturn(Optional.of(new DirectoryUser(
                 DRIVER, PhoneNumber.of("+221770009901"), "Awa", "Diatta", null, Set.of(Role.DRIVER), true, null)));
     }

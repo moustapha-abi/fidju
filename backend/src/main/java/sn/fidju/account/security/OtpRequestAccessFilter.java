@@ -22,6 +22,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * UNAUTHENTICATED}. Seuil dépassé : {@code 429 RATE_LIMITED} avec {@code Retry-After}. Un jeton présenté est contrôlé
  * avant ce filtre, comme sur toute route (invalide : {@code 401}).
  *
+ * <p><b>Passage unique</b> : une demande qui attend sa durée minimale sans fil tenu (réponse asynchrone, issue #516) repasse
+ * dans la chaîne de sécurité en répartition {@code ASYNC} ; ce filtre ne la rejoue pas (la limite par adresse n'est
+ * comptée qu'une fois), et la règle d'autorisation du chemin retrouve l'attribut {@link #ADMITTED} posé au premier
+ * passage, porté par la requête.
+ *
  * <p>Les limites par numéro et globale de SMS, et l'idempotence, sont appliquées par le service et le contrôleur du
  * module : un rejeu servi depuis la mémoire compte ici, et nulle part ailleurs.
  */
@@ -29,6 +34,15 @@ final class OtpRequestAccessFilter extends OncePerRequestFilter {
 
     /** Chemin de l'opération {@code requestOtp} ; la règle d'autorisation l'ouvre sans jeton. */
     static final String PATH = "/api/v1/auth/otp/requests";
+
+    /**
+     * Attribut de requête posé quand l'appel a passé ce filtre (jeton absent, route ouverte, limite respectée) ; exigé par la
+     * règle d'autorisation du chemin ({@code SecurityConfiguration#anonymousAdmittedBy}). Propre à ce filtre : l'attribut
+     * de l'autre route n'ouvre pas celle-ci. Le filtre compare le chemin brut de la requête, alors que l'autorisation
+     * s'applique au chemin décodé : un chemin écrit autrement (pourcentage, point-virgule, barre) n'est pas admis ici, ne
+     * porte donc pas l'attribut, et reçoit {@code 401}.
+     */
+    static final String ADMITTED = OtpRequestAccessFilter.class.getName() + ".ADMITTED";
 
     private final OtpRequestAccess access;
     private final ProblemResponses problems;
@@ -58,6 +72,7 @@ final class OtpRequestAccessFilter extends OncePerRequestFilter {
             problems.rateLimited(request, response, decision.retryAfterSeconds());
             return;
         }
+        request.setAttribute(ADMITTED, Boolean.TRUE);
         chain.doFilter(request, response);
     }
 

@@ -29,6 +29,10 @@
   "@serviceOffDutyTitle": {
     "description": "Titre de l'accueil du chauffeur sans service ouvert."
   },
+  "serviceUnreadTitle": "Votre service",
+  "@serviceUnreadTitle": {
+    "description": "Titre neutre de la carte d'accueil tant que le service n'a pas pu être lu après une coupure au démarrage : ni « Hors service » ni « en service », le service peut être déjà ouvert (option B du 17 décembre 2026, proposition 63, d.hs.titreNeutre)."
+  },
   "serviceOffDutyPosition": "Hors service, le téléphone n’envoie pas sa position à FIDJU.",
   "@serviceOffDutyPosition": {
     "description": "Rappel sur l'accueil hors service (ADR 0065, point 2)."
@@ -239,6 +243,10 @@
   "@serviceAvailableHint": {
     "description": "Ligne du bloc « Disponible »."
   },
+  "serviceAvailableOffline": "Pas de réseau : aucune nouvelle course pour le moment. La course hélée reste possible.",
+  "@serviceAvailableOffline": {
+    "description": "Bloc « Disponible » sans réseau (charte) : la conséquence de la coupure."
+  },
   "serviceAvailableSince": "{vehicle} · service depuis {time}",
   "@serviceAvailableSince": {
     "description": "Ligne sous l'état « Disponible » : véhicule et heure d'ouverture (heure de Dakar).",
@@ -355,6 +363,22 @@
   "@serviceBack": {
     "description": "Bouton principal d’un refus définitif : revient à l’accueil, rien n’est envoyé."
   },
+  "countersRides": "Courses du jour",
+  "@countersRides": {
+    "description": "Libellé du compteur du nombre de courses du service, sur « Disponible » et « Course payée » (clé d.cpt.courses du prototype)."
+  },
+  "countersCash": "Espèces à remettre",
+  "@countersCash": {
+    "description": "Libellé du compteur des espèces encaissées pendant le service, à remettre à la caisse (clé d.cpt.especes du prototype)."
+  },
+  "countersUnknown": "—",
+  "@countersUnknown": {
+    "description": "Valeur d’un compteur du jour que le téléphone n'a jamais pu lire pendant ce service : aucun chiffre n'est inventé."
+  },
+  "countersUnknownSemantics": "non disponible pour le moment",
+  "@countersUnknownSemantics": {
+    "description": "Lecture vocale d’un compteur du jour sans valeur (le tiret seul n'est pas lu)."
+  },
   "serviceCloseShift": "Fermer mon service",
   "@serviceCloseShift": {
     "description": "Bouton de l’écran « Disponible » : ouvre la fermeture du service (clé d.fermerService du prototype)."
@@ -413,7 +437,15 @@
   },
   "closeRefusedWaveHint": "Attendez que le paiement Wave soit reçu ou que son délai d’attente soit écoulé, ou appelez le gestionnaire de flotte.",
   "@closeRefusedWaveHint": {
-    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype) : aucun geste d’encaissement n’existe encore dans l’app, le texte n’en promet pas ; aucun délai chiffré (L1-PAY-02)."
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype) : texte gardé quand le refus désigne plusieurs courses, ou aucune lisible (aucun geste d’encaissement n’est proposé, le texte n’en promet pas) ; aucun délai chiffré (L1-PAY-02)."
+  },
+  "closeRefusedWaveHintOne": "Encaissez cette course en espèces, ou attendez que le paiement Wave soit reçu ou que son délai d’attente soit écoulé.",
+  "@closeRefusedWaveHintOne": {
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING quand le cœur désigne exactement une course : le geste « Encaisser en espèces » existe (clé d.finw.delai du prototype, sans le délai chiffré). Aucun montant ni identifiant de course dans le texte (questions ouvertes de l’issue #583). Texte à relire par le design."
+  },
+  "closeRefusedWaveCash": "Encaisser en espèces",
+  "@closeRefusedWaveCash": {
+    "description": "Geste clé (96 dp) du refus WAVE_PAYMENT_PENDING pour une seule course : ouvre l’encaissement en espèces de cette course (clé d.pay.encaisserEsp du prototype)."
   },
   "closeRefusedStaysOpen": "Votre service reste ouvert. Vous restez connecté.",
   "@closeRefusedStaysOpen": {
@@ -639,6 +671,166 @@
   "@loginInvalidToken": {
     "description": "Jeton refusé par l'app : sans rôle chauffeur ou émis pour un autre appareil. Texte à relire par le design (absent du prototype)."
   },
+  "commissioningPill": "Recette",
+  "@commissioningPill": {
+    "description": "Pastille jaune de chaque écran de la mise en service, en majuscules à l'affichage (clé d.ms.recette du prototype, proposition 61). Compilation de recette seulement (ADR 0087)."
+  },
+  "commissioningBand": "Recette\u00a0· téléphone de test",
+  "@commissioningBand": {
+    "description": "Bande jaune sous l'en-tête de l'écran de connexion, en majuscules à l'affichage (d.ms.bande). Compilation de recette seulement."
+  },
+  "commissioningTitle": "Mise en service du téléphone de test",
+  "@commissioningTitle": {
+    "description": "Titre de l'écran de saisie de l'identifiant (d.ms.titre)."
+  },
+  "commissioningSubtitle": "Collez l’identifiant de la fiche créée au back-office pour ce téléphone.",
+  "@commissioningSubtitle": {
+    "description": "Consigne sous le titre de l'écran de saisie (d.ms.sous)."
+  },
+  "commissioningFieldLabel": "Identifiant de la fiche",
+  "@commissioningFieldLabel": {
+    "description": "Libellé du champ d'identifiant (d.ms.champ)."
+  },
+  "commissioningExpectedFormatLabel": "Forme attendue",
+  "@commissioningExpectedFormatLabel": {
+    "description": "Libellé de la forme attendue, écrite sous le champ (d.ms.forme)."
+  },
+  "commissioningExpectedFormat": "fidju-tablette-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  "@commissioningExpectedFormat": {
+    "description": "Forme attendue de l'identifiant : préfixe puis UUID en minuscules (d.ms.formeVal). Ne contient aucune valeur réelle."
+  },
+  "commissioningHint": "Collez l’identifiant ici",
+  "@commissioningHint": {
+    "description": "Indication du champ vide (d.ms.placeholder)."
+  },
+  "commissioningPaste": "Coller l’identifiant",
+  "@commissioningPaste": {
+    "description": "Bouton qui lit le presse-papiers, au toucher seulement (d.ms.coller)."
+  },
+  "commissioningEmptyReason": "Collez l’identifiant pour continuer.",
+  "@commissioningEmptyReason": {
+    "description": "Raison affichée tant que « Valider l'identifiant » est inactif (d.ms.vide)."
+  },
+  "commissioningReadyReason": "Une fois la clé créée, l’identifiant ne peut plus être changé sur ce téléphone.",
+  "@commissioningReadyReason": {
+    "description": "Avertissement au-dessus de « Valider l'identifiant » quand le champ est rempli (d.ms.pret)."
+  },
+  "commissioningValidate": "Valider l’identifiant",
+  "@commissioningValidate": {
+    "description": "Bouton principal de l'écran de saisie (d.ms.valider)."
+  },
+  "commissioningRefusedTitle": "Format refusé",
+  "@commissioningRefusedTitle": {
+    "description": "Titre du message d'avertissement quand l'identifiant n'a pas la forme attendue (d.ms.refuseTitre)."
+  },
+  "commissioningRefusedText": "Cet identifiant doit commencer par fidju-tablette-, suivi de l’UUID en minuscules. Copiez-le de nouveau depuis la fiche. Rien n’a été enregistré.",
+  "@commissioningRefusedText": {
+    "description": "Texte du refus de format (d.ms.refuseTexte)."
+  },
+  "commissioningPreparingTitle": "Préparation de la clé",
+  "@commissioningPreparingTitle": {
+    "description": "Titre pendant la création de la clé (d.ms.prepTitre)."
+  },
+  "commissioningPreparingText": "Le téléphone crée sa clé. Patientez un instant, sans quitter cet écran.",
+  "@commissioningPreparingText": {
+    "description": "Texte pendant la création de la clé (d.ms.prepTexte)."
+  },
+  "commissioningNotLockedYet": "Identifiant pas encore verrouillé",
+  "@commissioningNotLockedYet": {
+    "description": "Libellé de la carte d'identifiant avant le verrouillage (d.ms.prepId)."
+  },
+  "commissioningPreparingButton": "Préparation en cours",
+  "@commissioningPreparingButton": {
+    "description": "Bouton inactif pendant la création de la clé (d.ms.prepBtn)."
+  },
+  "commissioningFailureTitle": "La clé n’a pas pu être créée",
+  "@commissioningFailureTitle": {
+    "description": "Titre de l'échec de création de la clé (d.ms.echecTitre)."
+  },
+  "commissioningFailureText": "Ce téléphone n’a pas pu créer sa clé. Rien n’est verrouillé\u00a0: l’identifiant peut encore être modifié.",
+  "@commissioningFailureText": {
+    "description": "Texte de l'échec de création de la clé (d.ms.echecTexte)."
+  },
+  "commissioningFailureNext": "Réessayez. Si cela recommence, prévenez l’équipe FIDJU.",
+  "@commissioningFailureNext": {
+    "description": "Consigne après l'échec de création de la clé (d.ms.echecSuite)."
+  },
+  "commissioningEditId": "Modifier l’identifiant",
+  "@commissioningEditId": {
+    "description": "Bouton qui ramène à la saisie après un échec de création (d.ms.modifier)."
+  },
+  "commissioningKeyTitle": "Clé du téléphone",
+  "@commissioningKeyTitle": {
+    "description": "Titre de l'écran de la clé ouvert par la porte « Identifiant et clé » (d.ms.cleTitre)."
+  },
+  "commissioningKeyCreated": "Clé créée",
+  "@commissioningKeyCreated": {
+    "description": "Titre de l'écran de la clé juste après la création (d.ms.cleCreee)."
+  },
+  "commissioningLocked": "Identifiant verrouillé",
+  "@commissioningLocked": {
+    "description": "Libellé de la carte d'identifiant verrouillé (d.ms.verrouille)."
+  },
+  "commissioningIdCaption": "Le script demande seulement la partie en gras. Vérifiez qu’elle est celle de la fiche.",
+  "@commissioningIdCaption": {
+    "description": "Légende de l'identifiant verrouillé : le script reçoit l'UUID, qui doit être celui de la fiche (d.ms.idLegende)."
+  },
+  "commissioningFingerprint": "Empreinte de la clé publique",
+  "@commissioningFingerprint": {
+    "description": "Libellé de la carte d'empreinte (d.ms.empreinte)."
+  },
+  "commissioningFingerprintCaption": "À comparer, sur cet écran, avec l’empreinte calculée sur le fichier reçu, avant de lancer le script.",
+  "@commissioningFingerprintCaption": {
+    "description": "Légende de l'empreinte : le technicien la compare, sur ses 64 caractères, avant l'action « creer » (d.ms.empLegende)."
+  },
+  "commissioningPublicKey": "Clé publique",
+  "@commissioningPublicKey": {
+    "description": "Libellé de la carte de la clé publique (d.ms.cle)."
+  },
+  "commissioningCopy": "Copier la clé publique",
+  "@commissioningCopy": {
+    "description": "Bouton qui met le PEM de la clé publique dans le presse-papiers (d.ms.copier). Choix A du product owner titulaire, 16 décembre 2026."
+  },
+  "commissioningCopied": "Clé publique copiée.",
+  "@commissioningCopied": {
+    "description": "Confirmation après la copie de la clé publique (d.ms.copiee)."
+  },
+  "commissioningEnrolNow": "Tant que ce téléphone n’est pas enrôlé, aucun chauffeur ne peut se connecter.",
+  "@commissioningEnrolNow": {
+    "description": "Ligne du pied de l'écran « Clé créée » (d.ms.enrol)."
+  },
+  "commissioningEnrolIf": "Si ce téléphone n’est pas enrôlé, aucun chauffeur ne peut se connecter.",
+  "@commissioningEnrolIf": {
+    "description": "Ligne du pied de l'écran de la clé rouvert par la porte (d.ms.enrolSi)."
+  },
+  "commissioningReplacedTitle": "Clé remplacée",
+  "@commissioningReplacedTitle": {
+    "description": "Titre de l'alerte quand la clé du Keystore n'est plus celle du verrouillage (d.ms.perdueTitre)."
+  },
+  "commissioningReplacedNote": "Clé disparue et recréée\u00a0: ce téléphone est à enrôler de nouveau.",
+  "@commissioningReplacedNote": {
+    "description": "Ligne du pied de l'écran « Clé remplacée » (d.ms.perdue)."
+  },
+  "commissioningDoor": "Identifiant et clé",
+  "@commissioningDoor": {
+    "description": "Porte de l'écran de connexion vers l'écran de la clé, en pied de feuille, hors de la page de Keycloak. Compilation de recette seulement (d.ms.porte)."
+  },
+  "commissioningGoToLogin": "Aller à la connexion",
+  "@commissioningGoToLogin": {
+    "description": "Bouton principal de l'écran de la clé (d.ms.aller)."
+  },
+  "commissioningLoginRefused": "Recette\u00a0: si ce téléphone n’est pas encore enrôlé, la connexion est refusée.",
+  "@commissioningLoginRefused": {
+    "description": "Message d'avertissement ajouté à l'échec de connexion, en recette seulement (d.ms.refusRecette)."
+  },
+  "commissioningKeyUnreadableTitle": "La clé n’a pas pu être lue",
+  "@commissioningKeyUnreadableTitle": {
+    "description": "Titre quand l'écran de la clé ne peut pas lire la clé du Keystore. Texte proposé par mobile, absent de la maquette."
+  },
+  "commissioningKeyUnreadableText": "Réessayez. Si cela recommence, prévenez l’équipe FIDJU.",
+  "@commissioningKeyUnreadableText": {
+    "description": "Texte quand l'écran de la clé ne peut pas lire la clé du Keystore. Texte proposé par mobile, absent de la maquette."
+  },
   "rideStatusToPassenger": "Vers le passager",
   "@rideStatusToPassenger": {
     "description": "Pastille de statut de la course acceptée (ACCEPTEE) : le chauffeur roule vers le lieu de prise en charge."
@@ -708,6 +900,22 @@
   "rideOfflineBanner": "Hors réseau : les actions seront envoyées au retour du réseau.",
   "@rideOfflineBanner": {
     "description": "Bandeau « Hors réseau » de la course, comme la maquette portrait."
+  },
+  "rideMapSemantics": "Carte du lieu de prise en charge",
+  "@rideMapSemantics": {
+    "description": "Nom accessible de la carte de « Vers le passager », centrée sur le lieu de prise en charge."
+  },
+  "rideMapUnavailable": "La carte ne peut pas s’afficher pour le moment.",
+  "@rideMapUnavailable": {
+    "description": "Message neutre qui remplace la carte quand elle ne charge pas (réseau coupé sans fond gardé, fond indisponible)."
+  },
+  "rideMapAttribution": "© les contributeurs d’OpenStreetMap",
+  "@rideMapAttribution": {
+    "description": "Attribution toujours visible sur la carte (ADR 0068). N'ouvre rien au toucher."
+  },
+  "rideMapAttributionAddress": "openstreetmap.org/copyright",
+  "@rideMapAttributionAddress": {
+    "description": "Adresse de la page des droits, écrite en clair sous l'attribution (mode kiosque, sans navigateur, ADR 0068)."
   },
   "rideRefresh": "Actualiser",
   "@rideRefresh": {
@@ -813,6 +1021,31 @@
   "rideClosedCancelledText": "Cette course a été annulée.",
   "@rideClosedCancelledText": {
     "description": "Texte quand la course lue est ANNULEE."
+  },
+  "rideCancelledByPassenger": "Le passager a annulé la course.",
+  "@rideCancelledByPassenger": {
+    "description": "Phrase de « Course annulée » quand le rôle de l’auteur de l’annulation est PASSENGER (L1-RID-04, proposition 60 du design, choix 2). Ne dit rien du motif."
+  },
+  "rideCancelledByOperator": "Un opérateur FIDJU a annulé la course.",
+  "@rideCancelledByOperator": {
+    "description": "Phrase de « Course annulée » quand le rôle de l’auteur de l’annulation est OPERATOR. Même formule que l’app passager."
+  },
+  "rideCancelledPickup": "Prise en charge : {place}",
+  "@rideCancelledPickup": {
+    "description": "Repère de prise en charge, en texte, sous la phrase de « Course annulée » : le chauffeur reconnaît la course. Aucune position, aucune épingle.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "rideStatusCancelled": "Annulée",
+  "@rideStatusCancelled": {
+    "description": "Pastille grise de « Course annulée » par le passager ou l’opérateur."
+  },
+  "rideCancelledOffline": "Hors réseau",
+  "@rideCancelledOffline": {
+    "description": "Bandeau de « Course annulée » sans réseau : « Hors réseau » seul, rien n’est à envoyer depuis cet écran (choix 3 de la proposition 60)."
   },
   "rideClosedOtherTitle": "Course à une autre étape",
   "@rideClosedOtherTitle": {
@@ -1035,6 +1268,18 @@
   "@offerLoadFailed": {
     "description": "Lecture refusée par le cœur ou illisible. Texte à relire par le design (absent du prototype)."
   },
+  "offerRecoverFailed": "Votre course n’a pas pu être vérifiée.",
+  "@offerRecoverFailed": {
+    "description": "Relecture du service (course attribuée) refusée ou en erreur, sur Disponible. Texte à relire par le design."
+  },
+  "offerRecoverFailedOffline": "Pas de réseau : votre course ne peut pas être vérifiée.",
+  "@offerRecoverFailedOffline": {
+    "description": "Relecture du service impossible faute de réseau. Texte à relire par le design."
+  },
+  "offerRecoverForbidden": "Votre course n’a pas pu être vérifiée. Appelez le gestionnaire de flotte.",
+  "@offerRecoverForbidden": {
+    "description": "Réponse 403 du cœur à la relecture du service. Texte à relire par le design."
+  },
   "offerRefresh": "Actualiser",
   "@offerRefresh": {
     "description": "Relit la proposition en attente."
@@ -1084,9 +1329,17 @@
   "@cashQueuedTitle": {
     "description": "Titre de la carte verte tant que l'encaissement en espèces est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçu et peut encore le refuser. Même traitement que la déclaration Wave en file, avec la pastille « Payée · en file » (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
+  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone. Il partira seul dès que possible. Gardez le téléphone allumé.",
   "@cashQueuedNotPaid": {
-    "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, envoyé au retour du réseau, jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
+    "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, parti seul dès que possible (formule vraie avec ou sans réseau, option A du 17 décembre 2026, proposition 63), jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
+  },
+  "cashReminderQueuedText": "Gardez le téléphone allumé.",
+  "@cashReminderQueuedText": {
+    "description": "Texte de la carte de rappel sur « Disponible » quand un encaissement en espèces est en file : dernière phrase de cashQueuedNotPaid, reprise telle quelle (maquette 2026-12-10, proposition 52)."
+  },
+  "cashReminderSee": "Voir la course",
+  "@cashReminderSee": {
+    "description": "Lien de la carte de rappel d'un encaissement en file : ouvre l'écran de l'encaissement. TEXTE PROPOSÉ, NON VALIDÉ par le product owner (proposition 52 du design) : à confirmer ou à remplacer."
   },
   "cashUncertainTitle": "Encaissement incertain",
   "@cashUncertainTitle": {
@@ -1385,7 +1638,7 @@
   },
   "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
   "@hailedFailureUnexpected": {
-    "description": "Réponse illisible ou erreur interne."
+    "description": "Réponse illisible, erreur interne ou alerte sortie de la file sans réponse du cœur."
   },
   "hailedFailureLandmarksUnexpected": "Les repères n’ont pas pu être lus. La destination pourra être ajoutée plus tard.",
   "@hailedFailureLandmarksUnexpected": {
@@ -1406,6 +1659,10 @@
   "alertConfirmText": "L’opérateur de FIDJU recevra aussitôt :",
   "@alertConfirmText": {
     "description": "Phrase d’introduction des deux lignes de ce que l’opérateur reçoit."
+  },
+  "alertConfirmTextOffline": "L’opérateur de FIDJU recevra :",
+  "@alertConfirmTextOffline": {
+    "description": "Phrase d’introduction de la confirmation de l’alerte sans réseau : sans « aussitôt », l’alerte est gardée sur le téléphone et part au retour du réseau."
   },
   "alertReceivesRide": "La course en cours",
   "@alertReceivesRide": {
@@ -1435,9 +1692,45 @@
   "@alertOfflineBanner": {
     "description": "Bandeau « Hors réseau » de l’écran d’alerte, court comme sur les autres écrans ; la raison est écrite au-dessus du bouton."
   },
-  "alertOfflineReason": "Pas de réseau : l’alerte ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone.",
+  "alertOfflineReason": "Pas de réseau : l’alerte sera mise en file et partira dès le retour du réseau.",
   "@alertOfflineReason": {
-    "description": "Raison écrite au-dessus du bouton d’envoi inactif quand le téléphone n’a pas de réseau (la mise en file de l’alerte n’existe pas encore)."
+    "description": "Raison écrite au-dessus du bouton d’envoi, qui reste actif, quand le téléphone n’a pas de réseau : l’alerte est gardée dans la file locale (maquette c_alerte, texte d.al.cfHl)."
+  },
+  "alertQueuedPill": "Alerte en attente",
+  "@alertQueuedPill": {
+    "description": "Pastille rouge de l’écran « Alerte en attente d’envoi » : l’alerte est gardée sur le téléphone, jamais « envoyée » (maquette d.st.alerteFile)."
+  },
+  "alertQueuedTitle": "Alerte en attente d’envoi",
+  "@alertQueuedTitle": {
+    "description": "Titre de la carte de l’écran « Alerte en attente d’envoi » et du bandeau de la course (maquette d.al.hl)."
+  },
+  "alertQueuedTextOffline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès le retour du réseau. Gardez le téléphone allumé.",
+  "@alertQueuedTextOffline": {
+    "description": "Texte de la carte « en attente d’envoi » sans réseau : maquette d.al.hlTexte sans « Appelez-le sans attendre » (aucun numéro n’est servi à l’app)."
+  },
+  "alertQueuedTextOnline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès que le téléphone pourra l’envoyer.",
+  "@alertQueuedTextOnline": {
+    "description": "Texte de la carte « en attente d’envoi » quand le téléphone a du réseau (serveur occupé, alerte retenue derrière une autre action) : ne promet aucune durée."
+  },
+  "alertStripQueuedText": "L’opérateur ne l’a pas encore reçue. Elle partira seule, sans rien refaire. Gardez le téléphone allumé.",
+  "@alertStripQueuedText": {
+    "description": "Texte du bandeau de la course quand une alerte est gardée sur le téléphone."
+  },
+  "alertStripUnconfirmed": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie. Touchez « Alerte » pour la renvoyer.",
+  "@alertStripUnconfirmed": {
+    "description": "Texte du bandeau de la course quand l’issue d’un envoi d’alerte est inconnue."
+  },
+  "alertStripUnconfirmedNoButton": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau d’un envoi d’alerte dont l’issue est inconnue, sur un écran qui n’offre pas le bouton « Alerte » (« Disponible »)."
+  },
+  "alertStripSeen": "Compris",
+  "@alertStripSeen": {
+    "description": "Bouton du bandeau de la course : le chauffeur a lu que l’alerte est partie ou ne l’est pas, le bandeau se retire."
+  },
+  "alertStripSeenSemantics": "Compris, fermer le message sur l’alerte",
+  "@alertStripSeenSemantics": {
+    "description": "Libellé accessible du bouton « Compris » du bandeau de l’alerte."
   },
   "alertSentPill": "Alerte envoyée",
   "@alertSentPill": {
@@ -1457,7 +1750,7 @@
   },
   "alertRetry": "Réessayer l’envoi",
   "@alertRetry": {
-    "description": "Bouton après un échec qui ne dit pas si l’alerte est partie : renvoie avec la même clé d’idempotence."
+    "description": "Bouton après un envoi dont l’issue est inconnue : refait le geste et crée une nouvelle alerte (nouvelle clé d’idempotence)."
   },
   "alertFailedTitle": "Alerte non envoyée",
   "@alertFailedTitle": {
@@ -1465,7 +1758,7 @@
   },
   "alertUncertainTitle": "Envoi non confirmé",
   "@alertUncertainTitle": {
-    "description": "Titre quand le cœur n’a pas répondu : on ne sait pas si l’alerte est partie."
+    "description": "Titre quand l’issue de l’envoi est inconnue : on ne sait pas si l’alerte est partie."
   },
   "alertFailureNotActive": "Cette course n’est pas en cours : l’alerte n’a pas été envoyée.",
   "@alertFailureNotActive": {
@@ -1487,21 +1780,9 @@
   "@alertFailureRefused": {
     "description": "Autre refus définitif du cœur, code inconnu compris."
   },
-  "alertFailureNetwork": "Le serveur n’a pas répondu : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
-  "@alertFailureNetwork": {
-    "description": "Coupure ou délai dépassé pendant l’envoi."
-  },
-  "alertFailureServerBusy": "Le serveur est occupé : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
-  "@alertFailureServerBusy": {
-    "description": "Panne passagère du cœur (5xx, trop de demandes)."
-  },
-  "alertFailureInProgress": "Le serveur traite déjà l’alerte. Patientez un instant, puis touchez « Réessayer l’envoi ».",
-  "@alertFailureInProgress": {
-    "description": "Requête de même clé déjà en cours."
-  },
   "alertFailureUnexpected": "L’envoi n’est pas confirmé. Touchez « Réessayer l’envoi ».",
   "@alertFailureUnexpected": {
-    "description": "Réponse illisible ou erreur interne."
+    "description": "Réponse illisible, erreur interne ou alerte sortie de la file sans réponse du cœur."
   },
   "sessionExpiredTitle": "Votre session a expiré",
   "@sessionExpiredTitle": {
@@ -1547,18 +1828,18 @@
   "@queueTitleEmpty": {
     "description": "Titre quand la file est vide à l’ouverture de l’écran. Texte ajouté, à valider avec le design."
   },
-  "queueSubWaiting": "{count, plural, =1{1 action est gardée sur le téléphone. Elle part dès le retour du réseau.} other{{count} actions sont gardées sur le téléphone. Elles partent dès le retour du réseau.}}",
+  "queueSubWaiting": "{count, plural, =1{1 action est gardée sur le téléphone. Elle part seule dès que possible.} other{{count} actions sont gardées sur le téléphone. Elles partent seules dès que possible.}}",
   "@queueSubWaiting": {
-    "description": "Sous-titre : nombre d’actions gardées (d.file.sous).",
+    "description": "Sous-titre : nombre d’actions gardées (d.file.sous). Formule vraie avec ou sans réseau : aucune durée, aucun « retour du réseau » (proposition 63, option A).",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "queueSubDone": "Le réseau est revenu et les actions ont été envoyées.",
+  "queueSubDone": "Les actions ont été envoyées.",
   "@queueSubDone": {
-    "description": "Sous-titre quand tout est parti (d.file.sousOk)."
+    "description": "Sous-titre quand tout est parti (d.file.sousOk). Ne dit plus que le réseau est revenu : la file part aussi pendant une panne du service de connexion (proposition 63)."
   },
   "queueSubRefused": "{count, plural, =1{Le serveur n’a pas accepté 1 action.} other{Le serveur n’a pas accepté {count} actions.}}",
   "@queueSubRefused": {
@@ -1673,6 +1954,10 @@
   "queueActionCash": "Encaissement en espèces",
   "@queueActionCash": {
     "description": "Action de la file : encaissement en espèces (d.file.a2)."
+  },
+  "queueActionAlert": "Alerte de sécurité",
+  "@queueActionAlert": {
+    "description": "Action de la file : alerte de sécurité du chauffeur (L1-SAF-01)."
   },
   "queueActionOther": "Autre action",
   "@queueActionOther": {
@@ -1791,9 +2076,9 @@
   "@waveQrQueuedTitle": {
     "description": "Titre de la carte verte tant que la déclaration Wave est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçue et peut encore la refuser (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
+  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone. Elle partira seule dès que possible. Gardez le téléphone allumé.",
   "@waveQrQueuedText": {
-    "description": "Texte de la carte verte tant que la déclaration Wave est en file : enregistrée sur le téléphone, envoyée au retour du réseau, avec la consigne de garder le téléphone allumé ; jamais dite payée ni reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; texte identique au prototype, d.paye.fileTexteWave, aligné par la PR 574). L'espace avant les deux-points est insécable (U+00A0)."
+    "description": "Texte de la carte verte tant que la déclaration Wave est en file : enregistrée sur le téléphone, partie seule dès que possible (formule vraie avec ou sans réseau, option A du 17 décembre 2026, proposition 63), avec la consigne de garder le téléphone allumé ; jamais dite payée ni reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; texte identique au prototype, d.paye.fileTexteWave, aligné par la PR 574)."
   },
   "waveQrPaidAlready": "Cette course est déjà payée : il n’y a rien à déclarer.",
   "@waveQrPaidAlready": {
@@ -1819,6 +2104,43 @@
   "@waveQrExpiredText": {
     "description": "Texte de l'état précédent."
   },
+  "waveQrUnavailableTitle": "Paiement par Wave indisponible",
+  "@waveQrUnavailableTitle": {
+    "description": "Titre du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE de la déclaration « payé par Wave » (réglage du cœur inactif, ADR 0089), direct ou reçu après une mise en file, et de l'écran prêt dont le réglage est devenu inactif. Distinct du refus générique « Déclaration refusée »."
+  },
+  "waveQrFailureUnavailable": "Wave n’est pas disponible pour le moment. Rien n’est enregistré\u00a0: la course n’est pas payée. Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.",
+  "@waveQrFailureUnavailable": {
+    "description": "Texte du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE (ADR 0089) : déclaration non enregistrée, course non payée, espèces possibles. N'invite jamais à faire payer de nouveau un passager qui a déjà payé par Wave : le chauffeur prévient son gestionnaire."
+  },
+  "waveQrExpiredClosedText": "Ce que vous aviez déclaré sur le téléphone n’a pas été enregistré. La course n’est pas payée. Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.",
+  "@waveQrExpiredClosedText": {
+    "description": "Texte de « Déclaration non prise en compte » quand le paiement Wave par QR n'est plus offert (réglage inactif, ADR 0089) : remplace « Déclarez-la de nouveau », sans bouton de déclaration."
+  },
+  "waveQrNoticeRead": "J’ai lu",
+  "@waveQrNoticeRead": {
+    "description": "Bouton de l'avis « Paiement par Wave indisponible » sur « Disponible » : retire l'avis. Distinct de « Fermer », qui se confond avec « Fermer mon service »."
+  },
+  "waveQrNoticeRideAt": "Course de {amount} terminée à {time}",
+  "@waveQrNoticeRideAt": {
+    "description": "Ligne de l'avis sur « Disponible » qui nomme la course dont la déclaration a été refusée : montant dû et heure de fin (heure de Dakar), sans donnée du passager.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "waveQrNoticeRide": "Course de {amount}",
+  "@waveQrNoticeRide": {
+    "description": "Même ligne quand l'heure de fin de la course n'est pas connue.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "waveQrFailureRefused": "La déclaration n’a pas été acceptée. Prévenez le gestionnaire de flotte.",
   "@waveQrFailureRefused": {
     "description": "Refus du cœur d'un code inconnu de cette version : ne pousse pas à redéclarer."
@@ -1836,17 +2158,17 @@
   "@waveQrOtherQueuedTitle": {
     "description": "Titre de l'état où un encaissement en espèces de la course est déjà en file sur le téléphone."
   },
-  "waveQrOtherQueuedText": "Un encaissement en espèces de cette course est déjà en file sur le téléphone : il partira au retour du réseau. Ne déclarez pas de paiement Wave.",
+  "waveQrOtherQueuedText": "Un encaissement en espèces de cette course est déjà en file sur le téléphone. Il partira seul dès que possible. Ne déclarez pas de paiement Wave.",
   "@waveQrOtherQueuedText": {
-    "description": "Texte de l'état précédent."
+    "description": "Texte de l'état précédent : un encaissement en espèces de la course est déjà en file ; formule unique « partira seul dès que possible » (proposition 63, option A)."
   },
   "cashWaveQueuedTitle": "Paiement déjà en file",
   "@cashWaveQueuedTitle": {
     "description": "Titre de l'état où une déclaration Wave de la course est déjà en file sur le téléphone."
   },
-  "cashWaveQueuedText": "Une déclaration Wave de cette course est déjà en file sur le téléphone : elle partira au retour du réseau. N’encaissez pas en espèces.",
+  "cashWaveQueuedText": "Une déclaration Wave de cette course est déjà en file sur le téléphone. Elle partira seule dès que possible. N’encaissez pas en espèces.",
   "@cashWaveQueuedText": {
-    "description": "Texte de l'état précédent."
+    "description": "Texte de l'état précédent : une déclaration Wave de la course est déjà en file ; formule unique « partira seule dès que possible » (proposition 63, option A)."
   },
   "waveQrNotDeclarableTitle": "Déclaration impossible",
   "@waveQrNotDeclarableTitle": {
@@ -1915,5 +2237,326 @@
   "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
   "@waveQrFailureNotAllowed": {
     "description": "Refus 409 PAYMENT_NOT_ALLOWED_IN_STATUS."
+  },
+  "cancelRideButton": "Annuler la course",
+  "@cancelRideButton": {
+    "description": "Bouton secondaire de « Vers le passager » (ACCEPTEE) : ouvre l’écran d’annulation (maquette, point 19 du README du design, clé d.vers.annuler)."
+  },
+  "cancelAbsentButton": "Passager absent : annuler",
+  "@cancelAbsentButton": {
+    "description": "Bouton secondaire de « Sur place » (SUR_PLACE) : ouvre le même écran d’annulation (clé d.sp.absent)."
+  },
+  "cancelTitle": "Annuler la course",
+  "@cancelTitle": {
+    "description": "Titre de l’écran d’annulation (clé d.ann.titre)."
+  },
+  "cancelReasonLabel": "Motif de l’annulation",
+  "@cancelReasonLabel": {
+    "description": "Libellé du champ du motif, texte libre de 1 à 500 caractères (RideCancellation.reason)."
+  },
+  "cancelReasonPlaceholder": "Écrivez le motif ici",
+  "@cancelReasonPlaceholder": {
+    "description": "Texte d’aide du champ du motif."
+  },
+  "cancelCounter": "{count} / 500 caractères",
+  "@cancelCounter": {
+    "description": "Compteur de caractères du motif.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelReasonEmpty": "Écrivez un motif pour pouvoir confirmer.",
+  "@cancelReasonEmpty": {
+    "description": "Raison écrite au-dessus du bouton inactif tant que le motif est vide."
+  },
+  "cancelReady": "Le passager sera prévenu de l’annulation.",
+  "@cancelReady": {
+    "description": "Écrit quand le motif est saisi et que le bouton est actif."
+  },
+  "cancelOfflineBanner": "Hors réseau",
+  "@cancelOfflineBanner": {
+    "description": "Bandeau court de l’écran d’annulation sans réseau."
+  },
+  "cancelOfflineReason": "Pas de réseau : l’annulation ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone, et le passager n’est pas prévenu.",
+  "@cancelOfflineReason": {
+    "description": "Sans réseau, le bouton est inactif : l’annulation n’entre pas dans la file « Actions en attente d’envoi » et n’est jamais présentée comme envoyée (choix ouvert du README du design, point 19)."
+  },
+  "cancelConfirm": "Confirmer l’annulation",
+  "@cancelConfirm": {
+    "description": "Bouton principal (jaune, jamais rouge) de l’écran d’annulation."
+  },
+  "cancelConfirmSending": "Envoi de l’annulation…",
+  "@cancelConfirmSending": {
+    "description": "Libellé du bouton pendant l’envoi."
+  },
+  "cancelBack": "Revenir à la course",
+  "@cancelBack": {
+    "description": "Ferme l’écran d’annulation sans rien annuler."
+  },
+  "cancelDone": "Course annulée. Le passager est prévenu. Vous êtes de nouveau disponible.",
+  "@cancelDone": {
+    "description": "Message de l’écran Disponible après une annulation enregistrée par le cœur (clé d.ann.fait)."
+  },
+  "cancelRefusedTitle": "Annulation impossible",
+  "@cancelRefusedTitle": {
+    "description": "Titre du refus 409 RIDE_NOT_CANCELLABLE."
+  },
+  "cancelRefusedText": "Cette course ne peut plus être annulée : elle est déjà en cours, terminée ou annulée.",
+  "@cancelRefusedText": {
+    "description": "Texte du refus 409 RIDE_NOT_CANCELLABLE."
+  },
+  "cancelRefusedNext": "L’écran de la course affiche son état à jour. Rien n’a été annulé par votre demande.",
+  "@cancelRefusedNext": {
+    "description": "Consigne sous le refus : l’app relit la course."
+  },
+  "cancelOfflineUncertain": "Pas de réseau : l’annulation n’est pas confirmée. Au retour du réseau, touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
+  "@cancelOfflineUncertain": {
+    "description": "Connexion perdue pendant l’envoi de l’annulation : le cœur a pu l’enregistrer, l’écran n’affirme ni l’envoi ni le non-envoi ; même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureBusy": "L’annulation n’est pas confirmée. Touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
+  "@cancelFailureBusy": {
+    "description": "Issue incertaine (panne passagère du cœur 5xx, 429, ou délai dépassé sans réponse) : même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureInProgress": "L’annulation est en cours de traitement. Touchez de nouveau « Confirmer l’annulation » dans un instant.",
+  "@cancelFailureInProgress": {
+    "description": "Le cœur traite déjà une demande de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureRefused": "Le serveur a refusé l’annulation. Revenez à la course pour voir son état.",
+  "@cancelFailureRefused": {
+    "description": "Refus définitif sans code connu (400, 422, autre 4xx). Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Confirmer l’annulation » pour réessayer.",
+  "@cancelFailureUnexpected": {
+    "description": "Erreur interne ou réponse illisible : l’annulation a pu partir, la clé est gardée. Texte à relire par le design (absent du prototype)."
+  },
+  "reportEntry": "Signaler le passager",
+  "@reportEntry": {
+    "description": "Bouton d’entrée du signalement, sous « Je suis disponible » de « Course payée » (64 dp) et sous le message « Course annulée… » de Disponible (48 dp) (clé d.sig.entree, proposition 58 du design, L1-SAF-02). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportTitle": "Signaler un passager",
+  "@reportTitle": {
+    "description": "Titre de l’écran de signalement (clé d.sig.titre). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportFieldLabel": "Ce qui s’est passé",
+  "@reportFieldLabel": {
+    "description": "Libellé du champ libre du signalement (clé d.sig.champ). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportHelp": "Décrivez les faits. N’écrivez ni numéro de téléphone, ni détail de santé.",
+  "@reportHelp": {
+    "description": "Ligne d’aide permanente sous le libellé du champ (clé d.sig.aide) : demande de l’agent conformité. Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportPlaceholder": "Écrivez ici ce qui s’est passé",
+  "@reportPlaceholder": {
+    "description": "Texte d’aide du champ du signalement (clé d.sig.placeholder)."
+  },
+  "reportCounter": "{count} / 2 000 caractères",
+  "@reportCounter": {
+    "description": "Compteur de caractères du signalement (limite du contrat : 2 000, comptés en points de code comme le cœur). Clé d.sig.compte.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reportEmpty": "Écrivez votre signalement pour pouvoir l’envoyer.",
+  "@reportEmpty": {
+    "description": "Raison écrite au-dessus du bouton inactif tant que le champ est vide (clé d.sig.vide)."
+  },
+  "reportReady": "FIDJU recevra votre signalement.",
+  "@reportReady": {
+    "description": "Raison écrite au-dessus du bouton prêt (clé d.sig.pret). Texte validé par le titulaire le 15 décembre 2026 ; ne promet aucune suite."
+  },
+  "reportOfflineBanner": "Hors réseau",
+  "@reportOfflineBanner": {
+    "description": "Bandeau posé sous le logo de l’écran de signalement quand le téléphone n’a pas de réseau."
+  },
+  "reportOfflineReason": "Pas de réseau : le signalement ne peut pas partir pour le moment. Il n’est pas gardé sur le téléphone.",
+  "@reportOfflineReason": {
+    "description": "Sans réseau : « Envoyer » est inactif, rien n’est gardé sur le téléphone ni mis en file (clé d.sig.hl, décision du 15 décembre 2026)."
+  },
+  "reportSend": "Envoyer le signalement",
+  "@reportSend": {
+    "description": "Bouton d’envoi du signalement (clé d.sig.envoyer). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportSendBusy": "Envoi en cours…",
+  "@reportSendBusy": {
+    "description": "Libellé du bouton d’envoi pendant l’envoi (clé d.sig.envoi)."
+  },
+  "reportSendingText": "Envoi du signalement en cours. Patientez un instant.",
+  "@reportSendingText": {
+    "description": "Raison écrite pendant l’envoi (clé d.sig.envoiTexte)."
+  },
+  "reportBack": "Revenir à la course",
+  "@reportBack": {
+    "description": "Bouton secondaire de l’écran de signalement et des refus : ferme l’écran sans rien envoyer (clé d.ann.revenir, repris tel quel)."
+  },
+  "reportDone": "Signalement enregistré. FIDJU l’a reçu.",
+  "@reportDone": {
+    "description": "Message affiché sur « Course payée » (à la place de la porte d’entrée) et sur Disponible (à la place de « Course annulée… ») une fois le signalement enregistré par le cœur (clé d.sig.fait)."
+  },
+  "reportStatusCancelled": "Annulée",
+  "@reportStatusCancelled": {
+    "description": "Pastille grise de l’écran de signalement d’une course annulée par le chauffeur (clé d.st.annulee)."
+  },
+  "reportNotReportableTitle": "Signalement impossible",
+  "@reportNotReportableTitle": {
+    "description": "Titre du refus 409 RIDE_NOT_FINISHED (clé d.sig.refus409Titre)."
+  },
+  "reportNotReportableText": "Dans son état actuel, cette course ne peut pas faire l’objet d’un signalement.",
+  "@reportNotReportableText": {
+    "description": "Texte du refus 409 RIDE_NOT_FINISHED (clé d.sig.refus409Texte)."
+  },
+  "reportForbiddenTitle": "Signalement refusé",
+  "@reportForbiddenTitle": {
+    "description": "Titre du refus 403 (clé d.sig.refus403Titre)."
+  },
+  "reportForbiddenText": "Vous n’avez pas accès à cette course.",
+  "@reportForbiddenText": {
+    "description": "Texte du refus 403 (clé d.sig.refus403Texte)."
+  },
+  "reportNotFoundTitle": "Course introuvable",
+  "@reportNotFoundTitle": {
+    "description": "Titre du refus 404 (clé d.sig.refus404Titre)."
+  },
+  "reportNotFoundText": "FIDJU ne retrouve pas cette course.",
+  "@reportNotFoundText": {
+    "description": "Texte du refus 404 (clé d.sig.refus404Texte)."
+  },
+  "reportDeclinedNext": "Rien n’a été envoyé.",
+  "@reportDeclinedNext": {
+    "description": "Consigne sous les refus 409, 403 et 404 (clé d.sig.refusSuite)."
+  },
+  "reportOfflineUncertain": "Pas de réseau : le signalement n’est pas confirmé. Au retour du réseau, touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "@reportOfflineUncertain": {
+    "description": "Connexion perdue pendant l’envoi du signalement : le cœur a pu l’enregistrer, l’écran n’affirme ni l’envoi ni le non-envoi ; même clé d’idempotence au renvoi. Calque de cancelOfflineUncertain ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureBusy": "Le signalement n’est pas confirmé. Touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "@reportFailureBusy": {
+    "description": "Issue incertaine (panne passagère du cœur 5xx, 429, ou délai dépassé sans réponse) : même clé d’idempotence au renvoi. Calque de cancelFailureBusy ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureInProgress": "Le signalement est en cours de traitement. Touchez de nouveau « Envoyer le signalement » dans un instant.",
+  "@reportFailureInProgress": {
+    "description": "Le cœur traite déjà une demande de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Calque de cancelFailureInProgress ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureRefused": "FIDJU a refusé le signalement. Revenez à la course pour voir son état.",
+  "@reportFailureRefused": {
+    "description": "Refus définitif sans code connu (400, 422, autre 4xx). Calque de cancelFailureRefused ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Envoyer le signalement » pour réessayer.",
+  "@reportFailureUnexpected": {
+    "description": "Erreur interne ou réponse illisible : le signalement a pu partir, la clé est gardée. Calque de cancelFailureUnexpected ; texte absent de la maquette, à valider par le design."
+  },
+  "reportDeclinedUnconfirmed": "Votre premier envoi a peut-être été enregistré : FIDJU ne peut pas le confirmer.",
+  "@reportDeclinedUnconfirmed": {
+    "description": "Consigne sous le refus 403 reçu au renvoi d’un envoi non confirmé : le premier envoi a pu être enregistré, l’écran ne dit pas « Rien n’a été envoyé. ». Texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureRefusedUnconfirmed": "FIDJU a refusé le renvoi. Le premier envoi a peut-être été enregistré. Touchez de nouveau « Envoyer le signalement ».",
+  "@reportFailureRefusedUnconfirmed": {
+    "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
+  },
+  "lostReportNotSentTitle": "Signalement non envoyé",
+  "@lostReportNotSentTitle": {
+    "description": "Titre de l’avis de Disponible quand une course a fermé l’écran avant tout envoi (clé d.sigp.titre, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportNotSentText": "Une nouvelle course a fermé l’écran. Le texte n’est pas gardé.",
+  "@lostReportNotSentText": {
+    "description": "Phrase de l’avis « non envoyé » (clé d.sigp.texte, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnconfirmedTitle": "Signalement non confirmé",
+  "@lostReportUnconfirmedTitle": {
+    "description": "Titre de l’avis quand la demande est partie sans réponse (clé d.sigp.titreDoute, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnconfirmedText": "Une nouvelle course a fermé l’écran avant la réponse. FIDJU l’a peut-être reçu. Le texte n’est pas gardé.",
+  "@lostReportUnconfirmedText": {
+    "description": "Phrase de l’avis « non confirmé » (clé d.sigp.texteDoute, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRefusedTitle": "Signalement refusé",
+  "@lostReportRefusedTitle": {
+    "description": "Titre de l’avis quand le cœur a refusé l’envoi (clé d.sigp.titreRefus, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRefusedText": "Une nouvelle course a fermé l’écran. FIDJU n’a pas accepté le signalement.",
+  "@lostReportRefusedText": {
+    "description": "Phrase de l’avis « refusé » (clé d.sigp.texteRefus, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRideCancelled": "Course annulée",
+  "@lostReportRideCancelled": {
+    "description": "Ligne de la course de l’avis, course annulée sans repère connu (proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRideCancelledAt": "Course annulée\u00a0· prise en charge\u00a0: {place}",
+  "@lostReportRideCancelledAt": {
+    "description": "Ligne de la course de l’avis, course annulée (clé d.sigp.courseAnnulee, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "lostReportRidePaid": "Course payée",
+  "@lostReportRidePaid": {
+    "description": "Ligne de la course de l’avis, course payée sans repère connu (proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRidePaidAt": "Course payée\u00a0· prise en charge\u00a0: {place}",
+  "@lostReportRidePaidAt": {
+    "description": "Ligne de la course de l’avis, course payée (clé d.sigp.coursePayee, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "lostReportRetake": "Refaire le signalement",
+  "@lostReportRetake": {
+    "description": "Bouton de l’avis : rouvre la saisie, champ vide (clé d.sigp.refaire, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportDismiss": "Ne pas le refaire",
+  "@lostReportDismiss": {
+    "description": "Bouton de l’avis : le retire sans rien envoyer (clé d.sigp.non, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnderstood": "J’ai compris",
+  "@lostReportUnderstood": {
+    "description": "Seul bouton de l’avis sans reprise (clé d.sigp.compris, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportBack": "Revenir à Disponible",
+  "@lostReportBack": {
+    "description": "Bouton secondaire de la saisie rouverte depuis l’avis, et de ses refus (clé d.sigp.retour, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "localDatabaseErrorTitle": "Données du téléphone inaccessibles",
+  "@localDatabaseErrorTitle": {
+    "description": "Titre de l’écran plein affiché au démarrage quand la base chiffrée du téléphone ne s’ouvre pas (clé absente, Keystore illisible, base illisible). Texte à valider par le design et le product owner (issue #674, question 1)."
+  },
+  "localDatabaseErrorText": "L’application n’arrive pas à ouvrir les données de ce téléphone. Vous ne pouvez pas prendre votre service pour le moment.",
+  "@localDatabaseErrorText": {
+    "description": "Phrase de l’écran d’échec d’ouverture de la base : ne cite ni chemin, ni clé, ni code technique."
+  },
+  "localDatabaseErrorAgainText": "Toujours impossible d’ouvrir les données de ce téléphone. Vous ne pouvez pas prendre votre service pour le moment.",
+  "@localDatabaseErrorAgainText": {
+    "description": "Phrase affichée après un « Réessayer » qui a lui aussi échoué."
+  },
+  "localDatabaseErrorAdvice": "Si cela continue, prévenez votre gestionnaire de flotte. N’effacez pas les données de l’application et ne la désinstallez pas : des informations de vos courses pas encore envoyées peuvent s’y trouver.",
+  "@localDatabaseErrorAdvice": {
+    "description": "Consigne de l’écran d’échec d’ouverture de la base. Ne dit pas que rien n’est perdu : on ne le sait pas."
+  },
+  "localDatabaseRetry": "Réessayer",
+  "@localDatabaseRetry": {
+    "description": "Bouton de l’écran d’échec d’ouverture de la base : tente une nouvelle ouverture sans redémarrer l’application."
+  },
+  "localDatabaseRetrying": "Ouverture en cours…",
+  "@localDatabaseRetrying": {
+    "description": "Libellé du bouton « Réessayer » pendant la nouvelle ouverture de la base (bouton inactif)."
+  },
+  "serviceSignOutPending": "{count, plural, =1{1 action n’a pas encore été envoyée à FIDJU : elle sera perdue si vous vous déconnectez.} other{{count} actions n’ont pas encore été envoyées à FIDJU : elles seront perdues si vous vous déconnectez.}}",
+  "@serviceSignOutPending": {
+    "description": "Avertissement de la confirmation de « Me déconnecter » quand des actions gardées sur le téléphone n’ont pas encore été envoyées : la déconnexion purge la file (ADR 0014, point 7).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "serviceSignOutPendingUnknown": "Impossible de savoir si des actions attendent d’être envoyées à FIDJU. Si c’est le cas, elles seront perdues si vous vous déconnectez.",
+  "@serviceSignOutPendingUnknown": {
+    "description": "Avertissement prudent de la confirmation de « Me déconnecter » quand le nombre d’actions en attente est illisible."
   }
 }

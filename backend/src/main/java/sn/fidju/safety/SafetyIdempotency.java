@@ -93,7 +93,8 @@ class SafetyIdempotency {
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
      * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer (vue du chauffeur : identifiant
-     *     du compte passager retiré à la restitution, ADR 0069) ; identité par défaut
+     *     du compte passager retiré à la restitution, ADR 0069) ; identité par défaut. Appelé dans la transaction du
+     *     rejeu : ses écritures sont validées avant l'envoi de la réponse rejouée (ADR 0093, alerte de sécurité gardée)
      */
     record Call(
             UUID callerId,

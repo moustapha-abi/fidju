@@ -88,7 +88,21 @@ jobs:
           fi
           # Règles de branche (rulesets) qui s'appliquent à cette branche : tout
           # ce qui exige une pull request ou interdit la mise à jour la ferme.
-          regles="$(gh api "repos/${REPO}/rules/branches/${BRANCHE}" --jq '[.[].type] | join(",")')"
+          # Offre gratuite sur dépôt privé : l'API répond 403 « Upgrade to GitHub Pro »
+          # et les rulesets ne s'appliquent pas. Ce cas précis, et lui seul, donne
+          # une liste vide ; toute autre erreur fait échouer l'étape.
+          erreur="$(mktemp)"
+          if ! regles="$(gh api "repos/${REPO}/rules/branches/${BRANCHE}" --jq '[.[].type] | join(",")' 2>"$erreur")"; then
+            if grep -Fq 'Upgrade to GitHub Pro' "$erreur"; then
+              echo "::warning::Règles de branche illisibles sur l'offre GitHub actuelle (403 Upgrade to GitHub Pro) : elles ne s'appliquent pas ici. Contrôle limité au nom de la branche, à la branche par défaut et au drapeau protected."
+              regles=""
+            else
+              cat "$erreur" >&2
+              echo "::error::Lecture des règles de la branche ${BRANCHE} impossible."
+              exit 1
+            fi
+          fi
+          rm -f "$erreur"
           if printf '%s' "$regles" | grep -Eq 'pull_request|update|non_fast_forward|required_status_checks'; then
             echo "::error::Branche couverte par des règles de protection (${regles}) : refusée."
             exit 1

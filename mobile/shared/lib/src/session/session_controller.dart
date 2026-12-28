@@ -97,6 +97,11 @@ class SessionController extends AsyncNotifier<SessionState> {
   TokenStore get _store => ref.read(tokenStoreProvider);
   DateTime _now() => ref.read(sessionClockProvider)();
 
+  /// Vrai quand la dernière mise à l'écart des actions (expiration de la session) a
+  /// échoué chez un écouteur : elle est refaite avant toute purge due à la connexion
+  /// d'un autre compte.
+  bool _isolationPending = false;
+
   /// Version des jetons courants. Une requête la relève avant de partir : si
   /// elle a changé quand le cœur répond `401`, un autre appel a déjà renouvelé
   /// les jetons et il suffit de réessayer.
@@ -125,14 +130,32 @@ class SessionController extends AsyncNotifier<SessionState> {
 
   @override
   Future<SessionState> build() async {
-    SessionTokens? stored;
+    final SessionTokens? stored;
     try {
       stored = await _store.read();
     } on Object {
-      // Stockage illisible (clé du Keystore perdue) : aucune session.
-      stored = null;
+      // Jetons illisibles (clé du Keystore perdue, contenu mal formé) : aucune
+      // session ne peut être rétablie, mais ce n'est pas une déconnexion volontaire.
+      // Les actions que le chauffeur avait en file sont mises à l'écart comme à
+      // l'expiration d'une session : sans cela, la connexion d'un autre chauffeur les
+      // purgerait (ADR 0014, point 7 et arbitrage 3). Aucun jeton à effacer ici.
+      if (ref.read(userScopeListenersProvider).isNotEmpty) await _notifyExpired();
+      return const SessionExpired(SessionEndReason.refreshExpired);
     }
-    if (stored == null) return const SessionSignedOut();
+    if (stored == null) {
+      // Aucun jeton. Une déconnexion volontaire menée à son terme a oublié le dernier
+      // compte (`clearLastUserId`, après la purge). S'il reste un compte connu, la
+      // session s'est terminée sans purge : fin d'expiration interrompue (app tuée entre
+      // l'effacement des jetons et la mise à l'écart), mise à l'écart en échec (le
+      // drapeau n'existe qu'en mémoire) ou déconnexion interrompue. Les actions de ce
+      // compte sont mises à l'écart (refaite à chaque démarrage tant que le compte reste
+      // connu), jamais laissées à la purge d'un autre chauffeur. Première installation :
+      // aucun compte connu, rien à faire. Sans écouteur (app passager), rien ne change.
+      if (ref.read(userScopeListenersProvider).isNotEmpty && await _hasKnownUser()) {
+        await _notifyExpired();
+      }
+      return const SessionSignedOut();
+    }
     if (stored.isRefreshExpired(_now())) {
       await _clearQuietly();
       await _notifyExpired();
@@ -140,6 +163,16 @@ class SessionController extends AsyncNotifier<SessionState> {
     }
     _tokens = stored;
     return _signedIn(stored);
+  }
+
+  /// Vrai s'il reste un dernier compte connu, ou si le stockage ne permet pas de le
+  /// savoir (côté prudent : les actions sont mises à l'écart).
+  Future<bool> _hasKnownUser() async {
+    try {
+      return await _store.readLastUserId() != null;
+    } on Object {
+      return true;
+    }
   }
 
   SessionSignedIn _signedIn(SessionTokens tokens) =>
@@ -161,6 +194,15 @@ class SessionController extends AsyncNotifier<SessionState> {
       } on Object {
         throw const SessionException('Stockage sécurisé indisponible.');
       }
+      if (last != tokens.userId) {
+        // Un autre compte (ou aucun compte connu) : les actions du compte expiré doivent
+        // être à l'écart avant que la purge du changement de compte ne passe. Si leur
+        // mise à l'écart n'a pas abouti à l'expiration, elle est refaite ici ; si elle
+        // échoue encore, la connexion échoue plutôt que de risquer leur suppression.
+        if (_isolationPending && !await _notifyExpired()) {
+          throw const SessionException('Mise à l\'écart des actions du compte précédent impossible.');
+        }
+      }
       if (last != null && last != tokens.userId && !await _notifyUserChanged()) {
         throw const SessionException('Nettoyage des données du compte précédent impossible.');
       }
@@ -179,6 +221,7 @@ class SessionController extends AsyncNotifier<SessionState> {
       _epoch++;
       _tokens = tokens;
       _tokenVersion++;
+      _isolationPending = false;
       state = AsyncData<SessionState>(_signedIn(tokens));
     });
   }
@@ -356,14 +399,21 @@ class SessionController extends AsyncNotifier<SessionState> {
     return ok;
   }
 
-  Future<void> _notifyExpired() async {
+  /// Prévient les écouteurs de l'expiration. Rend faux si l'un d'eux a échoué : les
+  /// autres sont prévenus quand même, et la mise à l'écart sera refaite à la connexion
+  /// d'un autre compte (voir [_isolationPending]).
+  Future<bool> _notifyExpired() async {
+    bool ok = true;
     for (final UserScopeListener listener in ref.read(userScopeListenersProvider)) {
       try {
         await listener.onSessionExpired();
       } on Object {
         // Un écouteur en défaut n'empêche ni les autres ni la reconnexion.
+        ok = false;
       }
     }
+    _isolationPending = !ok;
+    return ok;
   }
 }
 

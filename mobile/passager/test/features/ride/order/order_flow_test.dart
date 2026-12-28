@@ -87,8 +87,9 @@ void main() {
       expect(find.text(fr.trackingSearchingText), findsOneWidget);
       expect(find.text('Gare routière'), findsOneWidget);
       expect(find.text(fr.trackingSummary('500', 'Wave')), findsOneWidget);
-      // Pas d'écran provisoire ni de bouton qui promet une fonction absente.
-      expect(find.text('Annuler la demande'), findsNothing);
+      // L'annulation de la demande est offerte dès la recherche (L1-RID-04) ; rien ne part
+      // avant « Confirmer l'annulation ».
+      expect(find.text(fr.cancelRequestButton), findsOneWidget);
     });
 
     testWidgets('« Retour » du système depuis le suivi ne ramène pas au prix', (
@@ -491,13 +492,11 @@ void main() {
       expect(h.backend.rides, hasLength(2), reason: 'un seul nouvel essai');
       expect(h.backend.rides[1].idempotencyKey, testKeys[0]);
 
+      // La session est encore ouverte (la fausse session ne se ferme pas) : le bouton
+      // renvoie la commande, il ne rouvre pas l'écran de connexion.
       await tapOrder(tester);
       await pumpFrames(tester);
-      expect(fakeLoginShown(), findsOneWidget);
-      expect(h.backend.rides, hasLength(2));
-
-      await tester.tap(fakeLoginShown());
-      await pumpFrames(tester);
+      expect(fakeLoginShown(), findsNothing);
 
       expect(h.backend.rides, hasLength(3));
       expect(h.backend.rides[2].idempotencyKey, testKeys[1], reason: 'le 401 clôt la tentative');

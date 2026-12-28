@@ -39,18 +39,21 @@ class ShiftSummaries {
     private final ShiftRideStatistics rides;
     private final ShiftCollections collections;
     private final FleetService fleet;
+    private final ShiftCurrentRides currentRides;
 
     ShiftSummaries(
             ShiftRepository shifts,
             CashHandoverRepository handovers,
             ShiftRideStatistics rides,
             ShiftCollections collections,
-            FleetService fleet) {
+            FleetService fleet,
+            ShiftCurrentRides currentRides) {
         this.shifts = shifts;
         this.handovers = handovers;
         this.rides = rides;
         this.collections = collections;
         this.fleet = fleet;
+        this.currentRides = currentRides;
     }
 
     /**
@@ -77,7 +80,8 @@ class ShiftSummaries {
     public ShiftSummary summaryOf(ShiftEntity shift, CashHandoverEntity handover) {
         UUID shiftId = shift.getId();
         // Le véhicule existe toujours : clé étrangère shifts_vehicle_fk, et la flotte ne supprime aucun véhicule.
-        Shift view = Shift.of(shift, VehicleSummary.of(fleet.getVehicle(shift.vehicleId())));
+        Shift view = Shift.of(
+                shift, VehicleSummary.of(fleet.getVehicle(shift.vehicleId())), currentRides.of(shift));
         return ShiftSummary.of(
                 view,
                 rides.countsOf(shiftId),

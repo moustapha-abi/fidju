@@ -22,7 +22,7 @@ import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des services (tag {@code driver} du contrat) : {@code openShift}, {@code getCurrentShift},
- * {@code closeShift}, {@code listShifts} et {@code getShiftSummary}. Les rôles reprennent l'extension {@code x-roles} de chaque opération. Les
+ * {@code closeShift}, {@code closeShiftByManager}, {@code listShifts} et {@code getShiftSummary}. Les rôles reprennent l'extension {@code x-roles} de chaque opération. Les
  * erreurs sont rendues par {@link DriverProblemHandler} ; celles d'{@code openShift} et de {@code closeShift} sont
  * mémorisées avec la clé d'idempotence par {@link ShiftIdempotency}.
  *
@@ -42,6 +42,9 @@ class ShiftController {
 
     /** {@code x-roles} d'{@code openShift}, {@code getCurrentShift} et {@code closeShift}. */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
+
+    /** {@code x-roles} de {@code closeShiftByManager} (ADR 0021) : le gestionnaire de flotte seul, pas {@code ADMIN}. */
+    static final String MANAGER_CLOSE_ROLE = "hasRole('FLEET_MANAGER')";
 
     /** {@code x-roles} de {@code listShifts}. */
     static final String LIST_ROLES = "hasAnyRole('OPERATOR', 'FLEET_MANAGER', 'ADMIN')";
@@ -119,6 +122,38 @@ class ShiftController {
                 () -> shifts.close(driverId, tablet, shiftId, endKm, occurredAt));
     }
 
+    /**
+     * {@code closeShiftByManager} (ADR 0021, contrat 3.27.0) : 200 et le récapitulatif (schéma {@code ShiftSummary}),
+     * rôle {@code FLEET_MANAGER} seul. {@code Idempotency-Key} est facultatif : présent, la réponse (succès ou refus
+     * métier) est mémorisée par {@link ShiftIdempotency}, rattachée au gestionnaire appelant ; l'empreinte comprend
+     * l'opération, le service et le kilométrage de fin, donc la même clé sur un autre service, une autre opération ou
+     * avec un autre corps reçoit {@code 422 IDEMPOTENCY_KEY_REUSED}. Le corps ne porte ni heure de fin ni motif : un
+     * champ {@code occurredAt} envoyé est ignoré, l'heure de fin est celle de la réception.
+     */
+    @PostMapping("/api/v1/shifts/{shiftId}/close")
+    @PreAuthorize(MANAGER_CLOSE_ROLE)
+    public ResponseEntity<?> closeShiftByManager(
+            @PathVariable("shiftId") UUID shiftId,
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
+            @RequestBody ManagerCloseRequest request,
+            HttpServletRequest http) {
+        UUID managerId = DriverActor.requiredUserId();
+        long endKm = request.endKm();
+        if (idempotencyKey == null) {
+            return ResponseEntity.ok(shifts.closeByManager(managerId, shiftId, endKm));
+        }
+        String fingerprint = "shiftId=" + shiftId + "|endOdometerKm=" + endKm;
+        return idempotency.execute(
+                new ShiftIdempotency.Call(
+                        managerId,
+                        idempotencyKey,
+                        "closeShiftByManager",
+                        fingerprint,
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> shifts.closeByManager(managerId, shiftId, endKm));
+    }
+
     /** {@code listShifts} : heure d'ouverture décroissante (schéma {@code ShiftPage}). */
     @GetMapping("/api/v1/shifts")
     @PreAuthorize(LIST_ROLES)
@@ -156,6 +191,14 @@ class ShiftController {
 
         long startKm() {
             return ShiftRules.odometerKm("startOdometerKm", startOdometerKm);
+        }
+    }
+
+    /** Corps {@code ShiftManagerClose} : le seul champ est le kilométrage de fin. */
+    record ManagerCloseRequest(Long endOdometerKm) {
+
+        long endKm() {
+            return ShiftRules.odometerKm("endOdometerKm", endOdometerKm);
         }
     }
 

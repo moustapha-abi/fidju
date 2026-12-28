@@ -76,6 +76,53 @@ class RideRealtimeAccessPolicyTests {
         assertThat(policy.passengerMayFollowStatus(ride.passengerId(), unknown)).isFalse();
     }
 
+    /** Chauffeur : la course qui lui est attribuée sur le véhicule de sa tablette, à tout statut (comme getRide). */
+    @ParameterizedTest
+    @EnumSource(value = RideStatus.class, names = "ANNULEE", mode = EnumSource.Mode.EXCLUDE)
+    void theAssignedDriverFollowsTheStatusOfHisRideOnHisTabletWhateverTheStatus(RideStatus status) {
+        StoredRide ride = ride(status, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+
+        assertThat(policy.driverMayFollowStatus(ride.driverId(), VEHICLE, ride.id())).isTrue();
+    }
+
+    @Test
+    void theAssignedDriverOfACancelledRideStillFollowsItsStatus() {
+        StoredRide ride = cancelled(VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+
+        assertThat(policy.driverMayFollowStatus(ride.driverId(), VEHICLE, ride.id())).isTrue();
+    }
+
+    @Test
+    void aDriverCannotFollowTheRideOfAnotherDriverOfAnotherVehicleOrWithoutTablet() {
+        StoredRide ride = ride(RideStatus.ACCEPTEE, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+
+        assertThat(policy.driverMayFollowStatus(UUID.randomUUID(), VEHICLE, ride.id())).isFalse();
+        assertThat(policy.driverMayFollowStatus(ride.driverId(), UUID.randomUUID(), ride.id())).isFalse();
+        assertThat(policy.driverMayFollowStatus(ride.driverId(), null, ride.id())).isFalse();
+        // Le passager de la course n'est pas pour autant son chauffeur.
+        assertThat(policy.driverMayFollowStatus(ride.passengerId(), VEHICLE, ride.id())).isFalse();
+    }
+
+    @Test
+    void aDriverCannotFollowAnUnassignedOrUnknownRide() {
+        StoredRide base = ride(RideStatus.RECHERCHE, VEHICLE, SHIFT, ACCEPTED_AT);
+        StoredRide unassigned = new StoredRide(
+                base.id(), base.origin(), base.status(), base.version(), base.revision(), null, null, null,
+                base.pickup(), base.dropoff(), base.fareId(), base.announcedPriceXof(), base.discountXof(),
+                base.amountDueXof(), base.paymentMethod(), base.customer(), base.priceEstimateId(), base.driverNote(),
+                base.createdAt(), null, null, null, null, null, null, base.passengerId());
+        when(rides.findById(unassigned.id())).thenReturn(Optional.of(unassigned));
+        UUID unknown = UUID.randomUUID();
+        when(rides.findById(unknown)).thenReturn(Optional.empty());
+
+        assertThat(policy.driverMayFollowStatus(base.driverId(), VEHICLE, unassigned.id())).isFalse();
+        assertThat(policy.driverMayFollowStatus(base.driverId(), null, unassigned.id())).isFalse();
+        assertThat(policy.driverMayFollowStatus(base.driverId(), VEHICLE, unknown)).isFalse();
+    }
+
     @Test
     void anotherPassengerCannotFollowTheDriver() {
         StoredRide ride = ride(RideStatus.EN_COURSE, VEHICLE, SHIFT, ACCEPTED_AT);

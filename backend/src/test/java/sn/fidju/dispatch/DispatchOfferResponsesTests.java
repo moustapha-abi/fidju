@@ -77,13 +77,14 @@ class DispatchOfferResponsesTests {
     private final DispatchAttribution attribution = mock(DispatchAttribution.class);
     private final RideAssignment assignment = mock(RideAssignment.class);
     private final RideQueries rideQueries = mock(RideQueries.class);
+    private final DispatchRealtime realtime = mock(DispatchRealtime.class);
     private final JsonNode acceptedRide = JsonNodeFactory.instance.objectNode().put("status", "ACCEPTEE");
 
     private DispatchOfferResponses responses;
 
     @BeforeEach
     void wire() {
-        responses = new DispatchOfferResponses(offers, attribution, assignment, rideQueries, clock);
+        responses = new DispatchOfferResponses(offers, attribution, assignment, rideQueries, realtime, clock);
         offers.insert(new NewOffer(OFFER, RIDE, DRIVER, VEHICLE, SHIFT, 1, 240, 900, T0, T0.plus(TIMEOUT)));
         when(rideQueries.findOffered(RIDE))
                 .thenReturn(Optional.of(new OfferedRide(
@@ -167,6 +168,7 @@ class DispatchOfferResponsesTests {
         assertThat(offers.lockCalls).isEqualTo(1);
         // La course n'est pas proposée à un autre chauffeur.
         verifyNoInteractions(attribution);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.ACCEPTED);
     }
 
     @Test
@@ -201,7 +203,7 @@ class DispatchOfferResponsesTests {
             local.insert(new NewOffer(OFFER, RIDE, DRIVER, VEHICLE, SHIFT, 1, 240, 900, T0, T0.plus(TIMEOUT)));
             local.close(OFFER, status, T0);
             DispatchOfferResponses answered =
-                    new DispatchOfferResponses(local, attribution, assignment, rideQueries, clock);
+                    new DispatchOfferResponses(local, attribution, assignment, rideQueries, realtime, clock);
 
             assertThatThrownBy(() -> answered.accept(DRIVER, VEHICLE, OFFER, null))
                     .as("accept sur une proposition %s", status)
@@ -250,6 +252,7 @@ class DispatchOfferResponsesTests {
                         .isEqualTo(DispatchErrorCode.OFFER_ALREADY_ANSWERED));
 
         assertThat(stored().status).isEqualTo(OfferStatus.WITHDRAWN);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.WITHDRAWN);
     }
 
     @Test
@@ -277,6 +280,7 @@ class DispatchOfferResponsesTests {
         assertThat(stored().status).isEqualTo(OfferStatus.DECLINED);
         assertThat(stored().closedAt).isEqualTo(T0.plusSeconds(3));
         verify(attribution).proposeNextAfterDecline(RIDE);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.DECLINED);
         // La course n'est ni attribuée ni modifiée par le refus lui-même.
         verifyNoInteractions(assignment);
         assertThat(view.id()).isEqualTo(OFFER);

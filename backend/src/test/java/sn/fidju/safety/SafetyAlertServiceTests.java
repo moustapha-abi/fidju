@@ -51,6 +51,7 @@ class SafetyAlertServiceTests {
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b005");
     private static final UUID STRANGER = UUID.fromString("0190d0a0-0000-7000-8000-00000000b006");
     private static final UUID ALERT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b007");
+    private static final UUID PHONE_ID = UUID.fromString("0190d0a0-0000-7000-8000-00000000b008");
     private static final Instant CREATED_AT = Instant.parse("2026-11-27T10:00:00.123Z");
     private static final GeoPoint POINT = new GeoPoint(0.4848484, 0.5959595);
 
@@ -297,6 +298,47 @@ class SafetyAlertServiceTests {
         assertThatThrownBy(() -> service.trigger(driver(), order(POINT))).isInstanceOf(SafetyException.class);
 
         verifyNoInteractions(settings, deadlines);
+    }
+
+    // ---------------------------------------------------------------- alerte de sécurité gardée (ADR 0093)
+
+    @Test
+    void theDriversAlertClosesTheHeldOneAfterItIsOpened() {
+        ride(RideStatus.EN_COURSE);
+
+        service.trigger(driverOnPhone(), order(POINT));
+
+        InOrder order = inOrder(registry);
+        order.verify(registry).openSafetyAlert(any());
+        order.verify(registry).closeHeldSafetyAlert(PHONE_ID, DRIVER, ALERT);
+    }
+
+    @Test
+    void thePassengersAlertClosesNothing() {
+        ride(RideStatus.EN_COURSE);
+
+        service.trigger(passenger(), order(POINT));
+        service.replayed(driverOnPhone(), stored(Role.PASSENGER));
+
+        verify(registry, never()).closeHeldSafetyAlert(any(), any(), any());
+    }
+
+    @Test
+    void theReplayOfTheDriversAlertClosesTheHeldOneWithoutRaisingAnother() {
+        service.replayed(driverOnPhone(), stored(Role.DRIVER));
+
+        verify(registry).closeHeldSafetyAlert(PHONE_ID, DRIVER, ALERT);
+        verify(registry, never()).openSafetyAlert(any());
+    }
+
+    private static SafetyCaller driverOnPhone() {
+        return new SafetyCaller(DRIVER, Set.of(Role.DRIVER), VEHICLE, PHONE_ID);
+    }
+
+    private static JsonNode stored(Role raisedBy) {
+        ObjectNode alert = JSON.createObjectNode().put("id", ALERT.toString());
+        alert.putObject("raisedBy").put("role", raisedBy.name());
+        return alert;
     }
 
     // ---------------------------------------------------------------- journaux

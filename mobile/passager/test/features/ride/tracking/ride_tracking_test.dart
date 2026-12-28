@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
@@ -12,6 +13,7 @@ import 'package:passager/features/ride/tracking/ride_tracking.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../alert/alert_fakes.dart' show FakeNetworkStatus;
 import '../order/support.dart' show FakeSession, listedRide, pumpFrames, rideId, ridePage;
 import '../price/support.dart';
 import 'support.dart';
@@ -52,7 +54,7 @@ void main() {
       const Map<String, TrackingStage> expected = <String, TrackingStage>{
         'DEMANDEE': TrackingStage.searching,
         'RECHERCHE': TrackingStage.searching,
-        'DISPATCH_OPERATEUR': TrackingStage.searching,
+        'DISPATCH_OPERATEUR': TrackingStage.operatorDispatch,
         'ACCEPTEE': TrackingStage.accepted,
         'SUR_PLACE': TrackingStage.arrived,
         'EN_COURSE': TrackingStage.inProgress,
@@ -304,13 +306,87 @@ void main() {
       );
     });
 
-    testWidgets('DISPATCH_OPERATEUR garde l\'écran de recherche', (WidgetTester tester) async {
+    testWidgets('DISPATCH_OPERATEUR : message d\'attente de l\'opérateur, pas la recherche', (
+      WidgetTester tester,
+    ) async {
       final TrackingBackend backend = TrackingBackend()
         ..rideScript.add(trackedRideJson(status: 'DISPATCH_OPERATEUR'));
 
       await pumpTracking(tester, backend: backend);
 
+      expect(find.text('Tous les tricycles sont occupés'), findsOneWidget);
+      expect(
+        find.text(
+          'Un opérateur FIDJU a reçu votre demande et vous attribue le prochain '
+          'tricycle libre. Restez sur cet écran, nous vous prévenons.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+      // Récapitulatif de la course et aucun bouton d'appel (aucun numéro servi).
+      expect(find.byKey(const ValueKey<String>('tracking-summary')), findsOneWidget);
+      expect(find.text('Gare routière'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+    });
+
+    for (final String status in <String>['DEMANDEE', 'RECHERCHE']) {
+      testWidgets('$status : « Recherche d\'un chauffeur… » inchangé', (
+        WidgetTester tester,
+      ) async {
+        final TrackingBackend backend = TrackingBackend()
+          ..rideScript.add(trackedRideJson(status: status));
+
+        await pumpTracking(tester, backend: backend);
+
+        expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+        expect(find.text(fr.trackingSearchingText), findsOneWidget);
+        expect(find.text(fr.trackingOperatorDispatchTitle), findsNothing);
+      });
+    }
+
+    testWidgets('DISPATCH_OPERATEUR, puis plus de réseau : le message reste avec le bandeau', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(status: 'DISPATCH_OPERATEUR'),
+          const NetworkUnavailable(NetworkFailure.unreachable),
+        ]);
+
+      await pumpTracking(tester, backend: backend);
+      await elapse(tester, pollInterval);
+
+      expect(find.text(fr.trackingOffline), findsOneWidget);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+    });
+
+    testWidgets('la relecture fait passer RECHERCHE, DISPATCH_OPERATEUR puis ACCEPTEE', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(status: 'RECHERCHE', revision: 1),
+          trackedRideJson(status: 'DISPATCH_OPERATEUR', revision: 2),
+          trackedRideJson(
+            status: 'ACCEPTEE',
+            revision: 3,
+            driver: driverJson(),
+            vehicle: vehicleJson(),
+          ),
+        ]);
+
+      await pumpTracking(tester, backend: backend);
       expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.trackingAcceptedTitle), findsOneWidget);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsNothing);
     });
 
     testWidgets('statut inconnu : un message, pas d\'écran vide', (WidgetTester tester) async {
@@ -468,7 +544,11 @@ void main() {
           trackedRideJson(status: 'TERMINEE', revision: 5),
           trackedRideJson(status: 'PAYEE', revision: 6),
         ]);
-      await pumpTracking(tester, backend: backend);
+      await pumpTracking(
+        tester,
+        backend: backend,
+        overrides: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())],
+      );
       expect(find.text(fr.trackingCompletedTitle), findsOneWidget);
 
       await elapse(tester, pollInterval);
@@ -521,6 +601,198 @@ void main() {
 
       expect(find.text(fr.trackingCancelledTitle), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('suivi : course annulée, qui a annulé (L1-RID-04)', () {
+    Finder inLiveRegion(String text) => find.ancestor(
+      of: find.text(text),
+      matching: find.byWidgetPredicate(
+        (Widget w) => w is Semantics && w.properties.liveRegion == true,
+      ),
+    );
+
+    Future<void> pumpCancelled(WidgetTester tester, Object? cancellation, {double scale = 1}) {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(trackedRideJson(status: 'ANNULEE', cancellation: cancellation));
+      return pumpTracking(tester, backend: backend, textScale: scale);
+    }
+
+    testWidgets('DRIVER : la ligne du chauffeur, puis « Rien ne vous a été débité. »', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await pumpCancelled(tester, cancellationJson('DRIVER'));
+
+      expect(find.text('Course annulée'), findsOneWidget);
+      expect(find.text('Votre chauffeur a annulé la course.'), findsOneWidget);
+      expect(find.text('Rien ne vous a été débité.'), findsOneWidget);
+      expect(find.text("Retour à l'accueil"), findsOneWidget);
+      final double lead = tester.getTopLeft(find.text(fr.trackingCancelledByDriver)).dy;
+      expect(lead, lessThan(tester.getTopLeft(find.text(fr.trackingCancelledText)).dy));
+      expect(lead, greaterThan(tester.getTopLeft(find.text(fr.trackingCancelledTitle)).dy));
+      // Lue par le lecteur d'écran, dans la région en direct qui annonce le changement.
+      expect(inLiveRegion(fr.trackingCancelledByDriver), findsWidgets);
+      expect(find.bySemanticsLabel(RegExp('Votre chauffeur a annulé')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('OPERATOR : la ligne de l\'opérateur', (WidgetTester tester) async {
+      await pumpCancelled(tester, cancellationJson('OPERATOR'));
+
+      expect(find.text('Un opérateur FIDJU a annulé la course.'), findsOneWidget);
+      expect(find.text(fr.trackingCancelledByDriver), findsNothing);
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
+      expect(inLiveRegion(fr.trackingCancelledByOperator), findsWidgets);
+    });
+
+    final Map<String, Object?> noRole = <String, Object?>{
+      'cancelledBy': <String, Object?>{'userId': null},
+    };
+    final Map<String, Object?> cases = <String, Object?>{
+      'PASSENGER': cancellationJson('PASSENGER'),
+      'FLEET_MANAGER': cancellationJson('FLEET_MANAGER'),
+      'SUPPORT': cancellationJson('SUPPORT'),
+      'ADMIN': cancellationJson('ADMIN'),
+      'SYSTEM': cancellationJson('SYSTEM'),
+      'rôle inconnu': cancellationJson('ROBOT'),
+      'rôle en minuscules': cancellationJson('driver'),
+      'rôle absent': noRole,
+      'rôle illisible': <String, Object?>{
+        'cancelledBy': <String, Object?>{'role': 7},
+      },
+      'auteur illisible': <String, Object?>{'cancelledBy': 'DRIVER'},
+      'cancellation illisible': 'DRIVER',
+      'cancellation absente': null,
+    };
+    for (final MapEntry<String, Object?> entry in cases.entries) {
+      testWidgets('${entry.key} : écran inchangé, aucune ligne en plus, aucune erreur', (
+        WidgetTester tester,
+      ) async {
+        await pumpCancelled(tester, entry.value);
+
+        expect(find.text(fr.trackingCancelledTitle), findsOneWidget);
+        expect(find.text(fr.trackingCancelledText), findsOneWidget);
+        expect(find.text(fr.trackingCancelledByDriver), findsNothing);
+        expect(find.text(fr.trackingCancelledByOperator), findsNothing);
+        expect(find.text(fr.trackingBackHome), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('course anonymisée sans motif ni auteur lisible : écran actuel', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(
+          trackedRideJson(
+            status: 'ANNULEE',
+            anonymized: true,
+            cancellation: cancellationJson('PASSENGER', reason: null),
+          ),
+        );
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
+      expect(find.text(fr.trackingCancelledByDriver), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('course anonymisée annulée par le chauffeur, sans motif : la ligne reste', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(
+          trackedRideJson(
+            status: 'ANNULEE',
+            anonymized: true,
+            cancellation: cancellationJson('DRIVER', reason: null),
+          ),
+        );
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('le statut n\'est jamais perdu par une annulation illisible', () {
+      for (final Object? bad in <Object?>[null, 3, 'x', <Object?>[], <String, Object?>{}]) {
+        final TrackedRide ride = TrackedRide.fromJson(
+          trackedRideJson(status: 'ANNULEE', revision: 5, cancellation: bad),
+        );
+        expect(ride.stage, TrackingStage.cancelled);
+        expect(ride.revision, 5);
+        expect(ride.cancelledBy, isNull);
+      }
+    });
+
+    test('le motif n\'est ni lu, ni gardé, ni exposé par toString', () {
+      final TrackedRide ride = TrackedRide.fromJson(
+        trackedRideJson(status: 'ANNULEE', cancellation: cancellationJson('DRIVER')),
+      );
+
+      expect(ride.cancelledBy, CancellationAuthor.driver);
+      expect(ride.toString(), 'TrackedRide(ANNULEE)');
+      expect(ride.toString(), isNot(contains(cancellationReasonProbe)));
+    });
+
+    testWidgets('motif distinctif dans le JSON : absent de l\'écran, comme tout nom du chauffeur', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      for (final String role in <String>['DRIVER', 'OPERATOR']) {
+        await pumpCancelled(tester, cancellationJson(role));
+
+        expect(find.textContaining(cancellationReasonProbe), findsNothing);
+        expect(find.textContaining('NOM-SECRET'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp(cancellationReasonProbe)), findsNothing);
+        expect(find.text('Modou'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+      semantics.dispose();
+    });
+
+    for (final double scale in <double>[1.3, 2]) {
+      testWidgets('texte à ${(scale * 100).round()} % : sans débordement, les deux lignes lisibles', (
+        WidgetTester tester,
+      ) async {
+        for (final String role in <String>['DRIVER', 'OPERATOR']) {
+          await pumpCancelled(tester, cancellationJson(role), scale: scale);
+
+          expect(tester.takeException(), isNull, reason: role);
+          expect(find.text(fr.trackingCancelledText), findsOneWidget);
+          expect(find.text(fr.trackingBackHome), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+
+    testWidgets('acceptée puis annulée par relecture : la ligne apparaît ; un état plus ancien ne la retire pas', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(driver: driverJson(), revision: 2),
+          trackedRideJson(
+            status: 'ANNULEE',
+            revision: 3,
+            cancellation: cancellationJson('DRIVER'),
+          ),
+        ]);
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text(fr.trackingCancelledByDriver), findsNothing);
+
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+
+      container
+          .read(rideTrackingProvider.notifier)
+          .applyRide(TrackedRide.fromJson(trackedRideJson(revision: 2, driver: driverJson())));
+      await pumpFrames(tester);
+
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
     });
   });
 

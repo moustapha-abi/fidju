@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_gateway.dart';
+import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/planning/planning_gateway.dart';
 import 'package:chauffeur/features/service/planning/planning_models.dart';
+import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/shift_summary.dart';
@@ -17,7 +19,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../commissioning/commissioning_fakes.dart' show MemorySecureStore;
 import '../offer/offer_fakes.dart' show FakeNetwork, FakeOfferGateway;
+import '../queue/queue_fakes.dart' show FakeQueueGateway;
 
 /// Données fictives : véhicule « Tricycle 02 », dernier relevé 12 480 km.
 const VehicleInfo demoVehicle = VehicleInfo(plateNumber: 'DEMO-ZG-02', fleetNumber: '02');
@@ -26,12 +30,18 @@ const int demoLastKm = 12480;
 /// Instant fixe de l'action sur le téléphone : 07:04 à Dakar (UTC+0 en hiver).
 final DateTime demoNow = DateTime.utc(2026, 12, 5, 7, 4);
 
-Shift demoShift({int km = 12486}) => Shift(
-  id: '11111111-2222-4333-8444-555555555555',
+/// Service ouvert fictif. [waveQrPaymentEnabled] : réglage du cœur « paiement Wave par QR
+/// fixe » lu avec le service (ADR 0089) ; inactif par défaut, comme le cœur.
+Shift demoShift({int km = 12486, bool waveQrPaymentEnabled = false, String id = demoShiftId}) => Shift(
+  id: id,
   startedAt: demoNow,
   vehicle: demoVehicle,
   startOdometerKm: km,
+  waveQrPaymentEnabled: waveQrPaymentEnabled,
 );
+
+/// Identifiant du service fictif.
+const String demoShiftId = '11111111-2222-4333-8444-555555555555';
 
 /// Faux accès au cœur : le test décide de chaque réponse.
 class FakeShiftGateway implements ShiftGateway {
@@ -75,8 +85,20 @@ class FakeShiftGateway implements ShiftGateway {
   final StreamController<(String, OpenShiftResult)> queued =
       StreamController<(String, OpenShiftResult)>.broadcast();
 
+  /// Vrai : un service ouvert accepté est rendu par les lectures suivantes du service, comme le cœur
+  /// (les écrans d'ouverture le posent ; les tests de session ne le veulent pas).
+  bool reflectsOpened = false;
+
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
-  void emit(String key, OpenShiftResult result) => queued.add((key, result));
+  void emit(String key, OpenShiftResult result) {
+    _reflectOpened(result);
+    queued.add((key, result));
+  }
+
+  /// Comme le cœur : un service ouvert est rendu par les lectures suivantes du service.
+  void _reflectOpened(OpenShiftResult result) {
+    if (reflectsOpened && result is ShiftOpened) context = ServiceContext(openShift: result.shift, tablet: context.tablet);
+  }
 
   @override
   Future<ServiceContext> loadContext() async {
@@ -100,6 +122,7 @@ class FakeShiftGateway implements ShiftGateway {
         answer == null ? ShiftOpened(demoShift(km: startOdometerKm)) : answer!(startOdometerKm);
     // Une ouverture mise en file reste dans la file du téléphone jusqu'à son envoi.
     if (result is ShiftQueued && result.idempotencyKey != null) pendingKey = result.idempotencyKey;
+    _reflectOpened(result);
     return result;
   }
 
@@ -227,6 +250,9 @@ class FakeCloseGateway implements CloseGateway {
   /// Exception levée par [readSummary] (coupure, refus du cœur).
   Object? summaryError;
 
+  /// Si posé, [readSummary] attend ce signal : la lecture lente est visible.
+  Completer<void>? summaryGate;
+
   /// Rendu par [readLastOdometerKm] ; `null` : le cœur ne rend aucun relevé.
   int? lastKm;
 
@@ -292,6 +318,7 @@ class FakeCloseGateway implements CloseGateway {
   @override
   Future<ShiftSummary?> readSummary(String shiftId) async {
     summaryReads++;
+    if (summaryGate != null) await summaryGate!.future;
     if (summaryError != null) throw summaryError!;
     return summary;
   }
@@ -318,8 +345,23 @@ class FakeSignOut {
   }
 }
 
-/// Conteneur de test : faux accès au cœur, horloge fixe. Sans [offers], aucune proposition
-/// n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
+/// Trace du service à solder sur le téléphone : vrai magasin ([SecureServiceToSettleStore]) sur un
+/// stockage en mémoire, avec un compte connecté réglable. Un redémarrage de l'app se simule en gardant
+/// la même trace pour un nouveau conteneur ; un autre chauffeur, en changeant [userId].
+class SettleTrace {
+  SettleTrace({this.userId = 'chauffeur-1'});
+
+  /// Compte connecté ; `null` : session pas connue.
+  String? userId;
+  final MemorySecureStore secure = MemorySecureStore();
+  late final SecureServiceToSettleStore store = SecureServiceToSettleStore(secure, () async => userId);
+
+  /// Contenu brut gardé ; `null` : rien.
+  String? get raw => secure.values[SecureServiceToSettleStore.key];
+}
+
+/// Conteneur de test : faux accès au cœur, horloge fixe (ou [clock]). Sans [offers], aucune
+/// proposition n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
 ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
   FakePlanningGateway? planning,
@@ -330,12 +372,20 @@ ProviderContainer serviceContainer(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  QueueGateway? queue,
+  SettleTrace? trace,
+  ServiceToSettleStore? settleStore,
   DateTime Function()? clock,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      // Trace du service à solder en mémoire : jamais le stockage sécurisé du téléphone.
+      serviceToSettleStoreProvider.overrideWithValue(settleStore ?? (trace ?? SettleTrace()).store),
       offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
+      // « Disponible » lit la file locale (rappel d'encaissement) : file vide par défaut,
+      // la base chiffrée n'étant pas fournie aux tests de l'écran.
+      queueGatewayProvider.overrideWithValue(queue ?? FakeQueueGateway()),
       networkStatusProvider.overrideWithValue(network ?? FakeNetwork()),
       shiftGatewayProvider.overrideWithValue(gateway),
       planningGatewayProvider.overrideWithValue(planning ?? FakePlanningGateway()),
@@ -377,9 +427,12 @@ Future<ProviderContainer> pumpService(
   FakeOfferGateway? offers,
   NetworkStatus? network,
   DateTime Function()? clock,
+  QueueGateway? queue,
+  SettleTrace? trace,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
+  gateway.reflectsOpened = true;
   final ProviderContainer container = serviceContainer(
     gateway,
     planning: planning,
@@ -391,6 +444,8 @@ Future<ProviderContainer> pumpService(
     offers: offers,
     network: network,
     clock: clock,
+    queue: queue,
+    trace: trace,
     extra: extra,
   );
   Widget app = MaterialApp(

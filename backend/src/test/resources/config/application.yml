@@ -6,6 +6,11 @@ fidju:
       # Le fournisseur n'a pas de valeur par défaut (backend/README.md, « Annuaire des comptes ») : les tests prennent
       # le faux fournisseur en mémoire. KeycloakAdminProviderStartupTests vérifie le refus de démarrer sans valeur.
       provider: fake
+    passenger-ticket:
+      # Aucune clé de signature du ticket par défaut dans les tests, même si la variable d'environnement du poste est
+      # posée : sans clé, aucun émetteur de jetons (PassengerLoginNotExposedIntegrationTests). PassengerTicketStartupTests
+      # règle la clé par argument de ligne de commande, avec une clé générée en mémoire.
+      private-key: ""
   notification:
     push:
       # Faux fournisseur push pour tous les tests : il garde en mémoire ce qui aurait été envoyé, sans réseau.
@@ -24,6 +29,14 @@ fidju:
       # les tests (une passe par an). Les contextes restent en cache et partagent la base : une passe lancée par l'un
       # d'eux escaladerait les alertes d'une autre classe de test. Les tests de l'escalade appellent la passe eux-mêmes.
       poll-interval: P365D
+  dispatch:
+    offer-expiry:
+      # Expiration des propositions de course (L1-DSP-01, partie 4a) : la tâche planifiée ne passe pas pendant les tests
+      # (une passe par an). Les contextes de test restent en cache pendant toute l'exécution et partagent la base : une
+      # passe lancée par l'un d'eux clorait (EXPIRED) les propositions échues d'une autre classe de test (cause de #650).
+      # Les classes qui testent la tâche la règlent elles-mêmes (200 ms) et ferment leur contexte après la classe
+      # (@DirtiesContext) ; DispatchOfferApiIntegrationTests appelle expireDue() lui-même.
+      interval: P365D
   ride:
     payment-timeout:
       # Message PAYMENT_TIMEOUT (L1-PAY-02, partie 5) : la tâche planifiée ne passe pas pendant les tests (une passe par

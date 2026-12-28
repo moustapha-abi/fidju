@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -35,6 +36,7 @@ type MapState = 'loading' | 'ready' | 'failed';
 @Component({
   selector: 'fj-fleet-map',
   imports: [TranslatePipe],
+  host: { '[style.--fj-fleet-map-height]': "height() === null ? null : height() + 'px'" },
   template: `
     <div class="map-frame">
       <div #container class="map-canvas" data-testid="fleet-map"></div>
@@ -120,6 +122,14 @@ export class FleetMap {
   /** Dernières positions connues des tablettes silencieuses. */
   readonly alerts = input<readonly AlertMapMarker[]>([]);
   readonly selectedAlertId = input<string | null>(null);
+  /** Hauteur imposée au cadre, en pixels ; `null` : celle de l'écran (`--fj-fleet-map-height`). */
+  readonly height = input<number | null>(null);
+  /**
+   * Position à montrer (nouvelle alerte de sécurité) : après le redimensionnement, la carte se
+   * recentre sur elle, au même zoom, seulement si elle est hors de la vue. Chaque valeur ne sert
+   * qu'une fois.
+   */
+  readonly reveal = input<Position | null>(null);
 
   readonly vehicleClicked = output<string>();
 
@@ -134,12 +144,29 @@ export class FleetMap {
   private destroyed = false;
   /** La carte a déjà été cadrée sur la zone de service. */
   private framed = false;
+  /** Dernière position de `reveal` déjà traitée. */
+  private revealed: Position | null = null;
 
   constructor() {
     afterNextRender(() => void this.open());
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       this.view()?.destroy();
+    });
+    // Après le rendu : le cadre a sa nouvelle hauteur quand la carte la lit.
+    afterRenderEffect(() => {
+      this.height();
+      const reveal = this.reveal();
+      const view = this.view();
+      untracked(() => {
+        view?.resize();
+        if (view && reveal && reveal !== this.revealed) {
+          this.revealed = reveal;
+          if (!view.contains(reveal)) {
+            view.panTo(reveal);
+          }
+        }
+      });
     });
     effect(() => {
       const view = this.view();

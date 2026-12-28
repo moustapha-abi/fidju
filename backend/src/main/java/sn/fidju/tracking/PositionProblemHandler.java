@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Erreurs de {@code submitPositions} et des paramètres de suivi ({@code getTrackingSettings},
- * {@code updateTrackingSettings}) au format Problem Details (RFC 9457), type {@code application/problem+json}, avec
+ * Erreurs de {@code submitPositions}, de {@code reportHeldDriverActions} et des paramètres de suivi
+ * ({@code getTrackingSettings}, {@code updateTrackingSettings}) au format Problem Details (RFC 9457), type {@code application/problem+json}, avec
  * le champ {@code code} du contrat. Les refus métier sont rendus (et mémorisés) par {@link PositionIdempotency} ; ici,
  * les erreurs de lecture de la requête et la forme du lot.
  *
@@ -22,7 +22,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * citer une coordonnée ou une heure de mesure). Rien n'est journalisé ici. Les refus d'accès (401, 403) sont rendus par
  * la sécurité du cœur ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {PositionController.class, TrackingSettingsController.class})
+@RestControllerAdvice(assignableTypes = {
+    PositionController.class, TrackingSettingsController.class, HeldDriverActionsController.class
+})
 class PositionProblemHandler {
 
     @ExceptionHandler(PositionException.class)

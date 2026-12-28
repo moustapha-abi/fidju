@@ -5,14 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/widgets/alert_status_strip.dart';
 import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
 import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
+import '../payment/widgets/cash_queued_reminder_card.dart';
+import '../payment/widgets/wave_qr_refused_notice_card.dart';
 import '../queue/queue_screen.dart';
+import '../report/lost_report.dart';
+import '../report/widgets/lost_report_card.dart';
+import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
+import 'available_network.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -21,6 +28,7 @@ import 'service_controller.dart';
 import 'service_format.dart';
 import 'service_state.dart';
 import 'shift_models.dart';
+import 'widgets/day_counters_view.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
 import 'widgets/planning_section.dart';
@@ -51,8 +59,15 @@ class ServiceScreen extends ConsumerWidget {
     // Position introuvable ou localisation coupée : exception de l'écran « Disponible »
     // (service ouvert, aucune course). `null` quand le suivi n'est pas fourni par l'app.
     final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
+    // Signalement resté sans suite, écrit sur « Disponible » (proposition 66).
+    final LostReport? lostReport = ref.watch(lostReportProvider);
+    // « Disponible » dit la coupure (charte) ; lu seulement quand cet écran est affiché.
+    final bool availableOffline =
+        state.phase == ServicePhase.available && ref.watch(availableOnlineProvider).value == false;
 
-    final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
+    // Service non lu (coupure au démarrage) : aucun véhicule affiché, rien n'est lu.
+    final bool serviceUnread = state.phase == ServicePhase.offDuty && state.contextUnavailable;
+    final VehicleInfo? vehicle = serviceUnread ? null : state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
     final String? vehicleTitle = vehicle == null
         ? null
@@ -61,12 +76,15 @@ class ServiceScreen extends ConsumerWidget {
         : vehicle.plateNumber;
     final String? vehicleSubtitle = vehicle?.fleetNumber == null ? null : vehicle!.plateNumber;
 
+    // Alerte restée dans la file ou refusée après la course : lue aussi sur « Disponible ».
+    final Widget? alertStrip = alertStatusStrip(ref);
     Widget scaffold({
       required Widget body,
       List<Widget> actions = const <Widget>[],
       bool dark = false,
       bool offlineBanner = false,
       bool scrollHint = false,
+      bool tightBody = false,
     }) => ServiceScaffold(
       vehicleTitle: vehicleTitle,
       vehicleSubtitle: vehicleSubtitle,
@@ -74,14 +92,18 @@ class ServiceScreen extends ConsumerWidget {
       actions: actions,
       dark: dark,
       scrollHint: scrollHint,
-      banner: offlineBanner
-          ? OfflineStrip(
-              message: l10n.serviceOfflineBanner,
-              onSee: () => unawaited(openQueueScreen(context)),
-              seeLabel: l10n.queueSee,
-              seeSemanticLabel: l10n.queueSeeSemantics,
-            )
-          : null,
+      tightBody: tightBody,
+      banner: stackBanners(
+        alertStrip,
+        offlineBanner
+            ? OfflineStrip(
+                message: l10n.serviceOfflineBanner,
+                onSee: () => unawaited(openQueueScreen(context)),
+                seeLabel: l10n.queueSee,
+                seeSemanticLabel: l10n.queueSeeSemantics,
+              )
+            : null,
+      ),
     );
 
     final Widget screen = switch (state.phase) {
@@ -215,6 +237,8 @@ class ServiceScreen extends ConsumerWidget {
                   () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
                   notice,
                   loadFailure,
+                  lostReport,
+                  offline: availableOffline,
                 ),
         ),
       ),
@@ -281,6 +305,7 @@ typedef _ScaffoldBuilder =
       bool dark,
       bool offlineBanner,
       bool scrollHint,
+      bool tightBody,
     });
 
 Widget _offDuty(
@@ -292,10 +317,10 @@ Widget _offDuty(
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
+  if (state.contextUnavailable) return _offDutyUnread(context, ref, controller, scaffold);
   // Sans véhicule associé (lecture réussie), le cœur refuserait l'ouverture.
-  final bool noVehicle = !state.contextUnavailable && state.context.tablet.vehicle == null;
+  final bool noVehicle = state.context.tablet.vehicle == null;
   return scaffold(
-    offlineBanner: state.contextUnavailable,
     // Le planning peut dépasser 360 × 800 dp : l'indice « il y a la suite » s'affiche alors.
     scrollHint: true,
     body: Column(
@@ -335,7 +360,7 @@ Widget _offDuty(
       if (noVehicle) ReasonLine(text: l10n.serviceStartDisabledNoVehicle),
       ServiceButton(
         label: l10n.serviceStart,
-        onPressed: noVehicle ? null : controller.startOpening,
+        onPressed: noVehicle ? null : () => unawaited(_start(context, controller)),
       ),
       // « Ce n'est pas moi » : le téléphone est resté sur la session d'un autre chauffeur ;
       // même fin de session confirmée que « Me déconnecter » (aucun service n'est ouvert ici).
@@ -344,6 +369,78 @@ Widget _offDuty(
         kind: ServiceButtonKind.secondary,
         onPressed: () => unawaited(_confirmSignOut(context, ref, notMe: true)),
       ),
+    ],
+  );
+}
+
+/// Accueil quand le service n'a pas pu être lu après une coupure au démarrage (option B,
+/// proposition 63). Le service peut être déjà ouvert : ni « Hors service », ni rappel de
+/// position, ni consigne d'ouverture. « Prendre mon service » reste offert (ADR 0014,
+/// point 4) ; « Actualiser » relit le service, qui se relit aussi seul au retour du réseau.
+/// Quand un service fermé ailleurs reste à solder (récapitulatif illisible), « Me déconnecter » est
+/// offert comme sur « Lecture impossible » : le chauffeur n'est jamais bloqué sur cet écran.
+Widget _offDutyUnread(
+  BuildContext context,
+  WidgetRef ref,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return scaffold(
+    offlineBanner: true,
+    scrollHint: true,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(FidjuSpacing.lg),
+          decoration: BoxDecoration(
+            color: FidjuColors.gray50,
+            borderRadius: BorderRadius.circular(FidjuRadii.card),
+            border: Border.all(color: FidjuColors.gray200, width: 2),
+          ),
+          child: Row(
+            children: <Widget>[
+              const ExcludeSemantics(child: Icon(Icons.info_outline, size: 32)),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(l10n.serviceUnreadTitle, style: text.headlineLarge),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        Text(l10n.serviceLoadFailedText, style: text.bodyLarge),
+        const SizedBox(height: FidjuSpacing.lg),
+        // Coupure au démarrage : la dernière version du planning, ou le message de lecture
+        // impossible, reste visible ici (L1-DRV-04, maquette `c_planning` hors réseau).
+        const PlanningSection(),
+        // Le texte agrandi défile : la dernière ligne doit pouvoir finir au-dessus du
+        // chevron de défilement (24 dp) posé au pied du corps.
+        const SizedBox(height: FidjuSpacing.xxxl),
+      ],
+    ),
+    actions: <Widget>[
+      ServiceButton(label: l10n.serviceStart, onPressed: () => unawaited(_start(context, controller))),
+      ServiceButton(
+        label: l10n.serviceRefresh,
+        kind: ServiceButtonKind.secondary,
+        icon: Icons.refresh,
+        onPressed: controller.reload,
+      ),
+      if (controller.shiftToSettleId != null)
+        ServiceButton(
+          label: l10n.serviceSignOut,
+          kind: ServiceButtonKind.secondary,
+          icon: Icons.logout,
+          // Même confirmation et même logique que sur « Lecture impossible » : les actions pas encore
+          // envoyées sont comptées et annoncées avant de confirmer.
+          onPressed: () => unawaited(_confirmSignOut(context, ref)),
+        ),
     ],
   );
 }
@@ -405,11 +502,27 @@ Widget _checklist(
   );
 }
 
+/// Nombre d'actions gardées sur le téléphone et pas encore envoyées (file locale) ; lève si
+/// la file est illisible. Remplaçable en test.
+final Provider<Future<int> Function()> pendingActionCountProvider = Provider<Future<int> Function()>(
+  (Ref ref) => () => ref.read(outboxRepositoryProvider).pendingCount(),
+);
+
 /// « Me déconnecter » sur l'écran de lecture impossible : le chauffeur est prévenu
 /// que son service éventuellement ouvert le reste, puis la session prend fin.
 /// Si elle échoue, une fenêtre le dit.
 Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, {bool notMe = false}) async {
-  final bool? confirmed = await _showSignOutConfirmation(context, notMe: notMe);
+  // Les actions pas encore envoyées sont perdues à la déconnexion (ADR 0014, point 7) :
+  // le chauffeur en est prévenu avant de confirmer. `null` : nombre illisible.
+  final Future<int> Function() countPending = ref.read(pendingActionCountProvider);
+  int? pending;
+  try {
+    pending = await countPending();
+  } on Object {
+    pending = null;
+  }
+  if (!context.mounted) return;
+  final bool? confirmed = await _showSignOutConfirmation(context, pending, notMe: notMe);
   if (confirmed != true || !context.mounted) return;
   // Lu avant l'attente : la fin de session invalide d'autres états.
   final Future<void> Function() signOut = ref.read(driverSignOutProvider);
@@ -421,7 +534,7 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, {bool notMe = 
   }
 }
 
-Future<bool?> _showSignOutConfirmation(BuildContext context, {bool notMe = false}) {
+Future<bool?> _showSignOutConfirmation(BuildContext context, int? pending, {bool notMe = false}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   return showDialog<bool>(
@@ -438,6 +551,14 @@ Future<bool?> _showSignOutConfirmation(BuildContext context, {bool notMe = false
             Semantics(header: true, child: Text(notMe ? l10n.servicePlanningNotMeTitle : l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
             const SizedBox(height: FidjuSpacing.md),
             Text(notMe ? l10n.servicePlanningNotMeText : l10n.serviceSignOutConfirmText, style: text.bodyLarge),
+            if (pending == null || pending > 0) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              ReasonLine(
+                text: pending == null
+                    ? l10n.serviceSignOutPendingUnknown
+                    : l10n.serviceSignOutPending(pending),
+              ),
+            ],
             const SizedBox(height: FidjuSpacing.xl),
             // « Annuler » est le geste principal : c'est le moins risqué.
             ServiceButton(
@@ -621,6 +742,13 @@ Widget _warning(
   );
 }
 
+/// « Prendre mon service » : tant qu'un service fermé ailleurs est à solder, l'ouverture ne démarre pas ;
+/// une action en attente d'envoi ouvre l'écran « En attente d'envoi ».
+Future<void> _start(BuildContext context, ServiceController controller) async {
+  final StartOutcome outcome = await controller.requestStart();
+  if (outcome == StartOutcome.showQueue && context.mounted) await openQueueScreen(context);
+}
+
 Widget _available(
   BuildContext context,
   ServiceState state,
@@ -630,15 +758,26 @@ Widget _available(
   VoidCallback onHailed,
   String? notice,
   Widget? loadFailure,
-) {
+  LostReport? lostReport, {
+  required bool offline,
+}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   final Shift? shift = state.shift;
+  // Un message à la fois : l'avis attend la fin du message de 8 secondes de « Disponible ».
+  final LostReport? shownReport = notice == null ? lostReport : null;
+  // Tant que l'avis est là, l'écran se resserre pour que tout tienne sans défiler : ligne du
+  // service repliée, état sur deux lignes, compteurs repliés à texte agrandi.
+  final bool compact = shownReport != null && shownReport.kind != LostReportKind.saved;
+  final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.15;
   return scaffold(
     dark: true,
+    // Sans réseau : bandeau à la place de la carte, comme sur les écrans de course.
+    offlineBanner: offline,
     // Texte agrandi : la zone centrale défile (message de fin, échec de lecture, bloc vert)
     // et un indice dit qu'il reste du contenu sous le bord.
     scrollHint: true,
+    tightBody: compact,
     // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
     // du pouce (maquette « Disponible »).
     actions: <Widget>[
@@ -660,7 +799,7 @@ Widget _available(
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (shift != null)
+        if (shift != null && !compact)
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: Text(
@@ -672,28 +811,47 @@ Widget _available(
         if (notice != null)
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
-            child: OfferOutcomeNotice(text: notice),
+            child: OfferOutcomeNotice(
+              text: notice,
+              // Signalement enregistré : coche, comme les autres enregistrements réussis.
+              icon: notice == l10n.reportDone ? Icons.check_circle_outline : Icons.info_outline,
+            ),
           ),
+        // Après l'annulation de la course : porte d'entrée « Signaler le passager », sous le
+        // message, au-dessus de « Course hélée » (L1-SAF-02). Absente dans tout autre cas.
+        if (notice != null) const ReportCancelledEntry(),
         // Lecture de la proposition en échec : message court et « Actualiser ».
         if (loadFailure != null)
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: loadFailure,
           ),
+        // Signalement non envoyé, non confirmé ou refusé : reste jusqu'à un de ses boutons.
+        if (shownReport != null) LostReportCard(lost: shownReport),
+        // Encaissement en espèces encore en file : rappel au-dessus de l'état, sans rien
+        // désactiver (L1-PAY-01, proposition 52).
+        const CashQueuedReminderCard(),
+        // Déclaration Wave gardée puis refusée (réglage inactif, ADR 0089) : avis jusqu'à sa fermeture.
+        const WaveQrRefusedNoticeCard(),
         Semantics(
           liveRegion: true,
           container: true,
           child: Container(
-            padding: const EdgeInsets.all(FidjuSpacing.xl),
+            padding: compact
+                ? const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.sm)
+                : const EdgeInsets.all(FidjuSpacing.xl),
             decoration: BoxDecoration(
-              color: FidjuColors.green,
+              // Sans réseau : gris foncé `--noir-3` de la charte.
+              color: offline ? _availableOfflineColor : FidjuColors.green,
               borderRadius: BorderRadius.circular(FidjuRadii.card),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const ExcludeSemantics(
-                  child: Icon(Icons.radio_button_checked, size: 40, color: FidjuColors.white),
+                ExcludeSemantics(
+                  child: offline
+                      ? const Icon(Icons.wifi_off_outlined, size: 40, color: FidjuColors.yellow)
+                      : const Icon(Icons.radio_button_checked, size: 40, color: FidjuColors.white),
                 ),
                 const SizedBox(width: FidjuSpacing.lg),
                 Expanded(
@@ -707,17 +865,33 @@ Widget _available(
                         child: Text(
                           l10n.serviceAvailableTitle,
                           maxLines: 1,
-                          style: text.displayLarge!.copyWith(color: FidjuColors.white, fontSize: 40),
+                          style: text.displayLarge!.copyWith(
+                            color: FidjuColors.white,
+                            fontSize: compact ? 28 : (offline ? 30 : 40),
+                          ),
                         ),
                       ),
-                      Text(
-                        l10n.serviceAvailableWaiting,
-                        style: text.titleLarge!.copyWith(color: FidjuColors.white),
-                      ),
-                      Text(
-                        l10n.serviceAvailableHint,
-                        style: text.bodyLarge!.copyWith(color: FidjuColors.white),
-                      ),
+                      // La conséquence de la coupure reste écrite, même avec l'avis : le corps
+                      // défile si la place manque.
+                      if (offline)
+                        Text(
+                          l10n.serviceAvailableOffline,
+                          style: text.bodyLarge!.copyWith(color: FidjuColors.white),
+                        ),
+                      // Avis affiché et texte agrandi : l'icône et « Disponible » seuls, pour
+                      // que rien ne passe sous le bord.
+                      if (!offline && !(compact && largeText))
+                        Text(
+                          l10n.serviceAvailableWaiting,
+                          style: (compact ? text.bodyLarge! : text.titleLarge!).copyWith(
+                            color: FidjuColors.white,
+                          ),
+                        ),
+                      if (!offline && !compact)
+                        Text(
+                          l10n.serviceAvailableHint,
+                          style: text.bodyLarge!.copyWith(color: FidjuColors.white),
+                        ),
                     ],
                   ),
                 ),
@@ -725,10 +899,19 @@ Widget _available(
             ),
           ),
         ),
+        // Compteurs du jour lus au cœur, entre l'état et « Course hélée » (charte).
+        // Relus à chaque retour sur « Disponible » : l'écran est reconstruit.
+        if (!(compact && largeText)) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.sm),
+          DayCountersView(shiftId: shift?.id),
+        ],
       ],
     ),
   );
 }
+
+/// Fond du bloc d'état de « Disponible » sans réseau (charte : `#3A3A3A`).
+const Color _availableOfflineColor = Color(0xFF3A3A3A);
 
 class _ChecklistTile extends StatelessWidget {
   const _ChecklistTile({

@@ -28,6 +28,10 @@ enum OfferPhase {
 
   /// Déjà traitée, retirée ou inconnue : la course n'est plus proposée à ce chauffeur.
   unavailable,
+
+  /// Le cœur a enregistré l'annulation de la course par le chauffeur (L1-RID-04) : retour à
+  /// Disponible avec son message.
+  rideCancelled,
 }
 
 /// État de l'écran de la course proposée.
@@ -88,6 +92,7 @@ class OfferState {
     OfferPhase.declined => OfferOutcome.declined,
     OfferPhase.expired => OfferOutcome.expired,
     OfferPhase.unavailable => OfferOutcome.unavailable,
+    OfferPhase.rideCancelled => OfferOutcome.rideCancelled,
     _ => null,
   };
 

@@ -656,6 +656,52 @@ void main() {
     });
   });
 
+  group('annulation de la course par le chauffeur (L1-RID-04)', () {
+    test('« rideCancelled » : retour à Disponible avec le message, proposition libérée', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      await env.controller.accept();
+      expect(read(env).phase, OfferPhase.accepted);
+
+      env.controller.rideCancelled();
+
+      expect(read(env).phase, OfferPhase.rideCancelled);
+      expect(read(env).outcome, OfferOutcome.rideCancelled);
+      expect(read(env).rideId, isNull);
+      expect(read(env).isOffering, isFalse);
+    });
+
+    test('« rideCancelled(rideId) » garde la course annulée pour « Signaler le passager » (L1-SAF-02)', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      await env.controller.accept();
+      final String? rideId = read(env).rideId;
+      expect(rideId, isNotNull);
+
+      env.controller.rideCancelled(rideId: rideId);
+
+      expect(read(env).phase, OfferPhase.rideCancelled);
+      expect(read(env).rideId, rideId);
+      expect(read(env).isOffering, isFalse);
+
+      await env.controller.acknowledge();
+      expect(read(env).rideId, isNull, reason: 'le message passé, la porte aussi');
+    });
+
+    test('le message n\'est pas effacé par une lecture tardive, mais par « acknowledge »', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      await env.controller.accept();
+      env.controller.rideCancelled();
+
+      await env.controller.catchUp();
+      expect(read(env).phase, OfferPhase.rideCancelled);
+
+      await env.controller.acknowledge();
+      expect(read(env).phase, OfferPhase.none, reason: 'la même proposition ne revient pas');
+    });
+  });
+
   test('pas de file locale : le dossier de la course proposée n\'y touche pas', () {
     final List<String> files = Directory('lib/features/offer')
         .listSync(recursive: true)

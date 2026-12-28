@@ -50,4 +50,28 @@ class OutboxDatabase extends _$OutboxDatabase {
 
   @override
   int get schemaVersion => 1;
+
+  /// Tables des actions gardées (ADR 0092), en SQL explicite à côté du schéma drift :
+  /// - `outbox_held` : clés des actions mises à l'écart au moins une fois, pour les
+  ///   reconnaître encore après la reconnexion de leur auteur ;
+  /// - `outbox_held_expired` : total cumulé des actions gardées supprimées à 72 heures,
+  ///   sans identifiant de course ni corps, et la part déjà reçue par le cœur ;
+  /// - `outbox_held_state` : départ de ces totaux, perdu avec eux.
+  ///
+  /// Créées à chaque ouverture si elles manquent (base installée avant elles comprise).
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    beforeOpen: (OpeningDetails details) async {
+      await customStatement('CREATE TABLE IF NOT EXISTS outbox_held (idempotency_key TEXT NOT NULL PRIMARY KEY)');
+      await customStatement(
+        'CREATE TABLE IF NOT EXISTS outbox_held_expired (user_id TEXT NOT NULL, method TEXT NOT NULL, '
+        'route TEXT NOT NULL, total INTEGER NOT NULL, acknowledged INTEGER NOT NULL, '
+        'PRIMARY KEY (user_id, method, route))',
+      );
+      await customStatement(
+        'CREATE TABLE IF NOT EXISTS outbox_held_state (id INTEGER NOT NULL PRIMARY KEY, '
+        'counters_started_at INTEGER NOT NULL)',
+      );
+    },
+  );
 }

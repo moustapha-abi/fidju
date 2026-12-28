@@ -1,4 +1,5 @@
 import '../api/api_client.dart';
+import '../api/api_operation.dart';
 import '../api/api_problem.dart';
 
 /// Résultat d'une action mise en file.
@@ -19,7 +20,11 @@ class Rejected extends EnqueueResult {
 }
 
 /// Gardée dans la file : coupure, panne du serveur, attente, ou action qui en
-/// suit une autre.
+/// suit une autre. Aussi : action gardée à l'écart après un refus `403
+/// ACCOUNT_DISABLED`, `TABLET_REVOKED` ou `TABLET_IDENTITY_REQUIRED` du cœur, qui repart à la reconnexion de
+/// son auteur dans la limite de l'âge maximal. Ni refus définitif ni envoi : aucun
+/// résultat n'est publié sur `OutboxRepository.outcomes` tant qu'elle n'est pas
+/// partie ou purgée.
 class Queued extends EnqueueResult {
   const Queued({this.idempotencyKey});
 
@@ -49,6 +54,19 @@ abstract interface class CurrentUserSource {
   /// [OutboxUserChanged] sans que rien ne parte. Le jeton d'un autre compte
   /// n'est jamais joint à une action de [userId] (ADR 0014, point 7).
   Future<T> runAs<T>(String userId, Future<T> Function() send);
+
+  /// Repère opaque de la session courante, relevé sans attente juste avant
+  /// [runAs] (même instant que l'époque que [runAs] retient).
+  Object? currentSessionMark();
+
+  /// Dit si un refus d'accès (`403 ACCOUNT_DISABLED`, `TABLET_REVOKED`,
+  /// `TABLET_IDENTITY_REQUIRED`) reçu pour [userId] sous la session [mark] vise
+  /// encore l'état de la file. Faux seulement si une nouvelle session de
+  /// [userId] est ouverte depuis : le refus visait l'ancienne session, ses
+  /// actions ne sont ni isolées ni supprimées. Vrai si la session est encore la
+  /// même, si elle est terminée sans reconnexion (cas normal : le refus l'a
+  /// terminée) ou si un autre compte est connecté.
+  bool refusalStillApplies(String userId, Object? mark);
 }
 
 /// Le compte a changé pendant l'envoi d'une action : elle reste en file, sans
@@ -77,6 +95,8 @@ class OutboxConfig {
     required this.maxBackoff,
     required this.defaultRetryAfter,
     required this.cycleInterval,
+    this.independentOperations = const <ApiOperation>[],
+    this.countExpiredHeldActions = false,
   });
 
   /// Âge maximal d'une action : au-delà, purgée sans renvoi (ADR 0014, arbitrage 1).
@@ -93,6 +113,19 @@ class OutboxConfig {
 
   /// Intervalle entre deux cycles de la file lancés par `OutboxRunner`.
   final Duration cycleInterval;
+
+  /// Opérations que l'app déclare indépendantes des autres actions (par exemple l'alerte de
+  /// sécurité, que le cœur accepte sans rien d'autre en amont). Vide par défaut : ordre strict.
+  /// Une action de ces opérations n'attend pas les actions créées avant elle, mais les actions
+  /// créées après elle l'attendent (ordre strict : une fin de course ne double jamais une alerte
+  /// en échec). Même méthode, même chemin exact. Ni sa clé, ni son compte, ni son âge maximal, ni
+  /// ses règles d'erreur ne changent.
+  final List<ApiOperation> independentOperations;
+
+  /// Vrai pour tenir les totaux des actions gardées supprimées à l'âge maximal, que le
+  /// téléphone du tricycle signale au cœur (`reportHeldDriverActions`, ADR 0092). Faux par
+  /// défaut : rien n'est compté.
+  final bool countExpiredHeldActions;
 }
 
 /// Tentative d'enregistrer une route qui ne doit jamais être mise en file

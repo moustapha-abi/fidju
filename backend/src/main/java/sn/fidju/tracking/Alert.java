@@ -15,7 +15,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * des alertes produites aujourd'hui sont écrits ({@code TABLET_SILENT} ; {@code MAINTENANCE_DUE} avec
  * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a, et
  * {@code maintenancePlanLabel}, contrat 3.6.0 ; {@code SAFETY} avec {@code raisedBy} et {@code passenger},
- * L1-SAF-01, partie 1) ; les champs propres aux
+ * L1-SAF-01, partie 1 ; {@code HELD_DRIVER_ACTIONS} avec {@code tabletId}, {@code heldActions}, {@code heldSince},
+ * {@code heldExpiresAt} et {@code expiredActions}, L1-DRV-01 ; {@code HELD_SAFETY_ALERT} avec {@code heldActions},
+ * {@code heldSince}, {@code heldExpiresAt}, {@code heldSafetyOutcome} et {@code safetyAlertId}, ADR 0093) ; les champs propres aux
  * autres types ({@code driverDocumentId}), facultatifs,
  * viendront avec leurs stories.
  *
@@ -43,6 +45,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * @param passenger passager de la course d'une alerte {@code SAFETY}, limité au minimum (#59, constat C25) :
  *     identifiant du compte et nom d'affichage (prénom seulement), jamais de nom de famille ni de numéro ; {@code null}
  *     pour les autres types
+ * @param heldSafetyOutcome issue d'une alerte {@code HELD_SAFETY_ALERT}, {@code null} tant qu'elle est inconnue et pour
+ *     les autres types
+ * @param safetyAlertId alerte {@code SAFETY} réelle d'une issue {@code SAFETY_ALERT_RECEIVED}, {@code null} sinon
  */
 record Alert(
         UUID id,
@@ -65,7 +70,43 @@ record Alert(
         Long dueOdometerKm,
         LocalDate dueDate,
         ActorView raisedBy,
-        PassengerView passenger) {
+        PassengerView passenger,
+        UUID tabletId,
+        List<HeldDriverActionCounts.Item> heldActions,
+        Instant heldSince,
+        Instant heldExpiresAt,
+        List<HeldDriverActionCounts.Item> expiredActions,
+        HeldSafetyAlertOutcome heldSafetyOutcome,
+        UUID safetyAlertId) {
+
+    /** Alerte sans téléphone : les champs des actions et alertes gardées valent {@code null}. */
+    Alert(
+            UUID id,
+            AlertType type,
+            AlertStatus status,
+            VehicleView vehicle,
+            DriverView driver,
+            UUID rideId,
+            UUID shiftId,
+            GeoPoint position,
+            Instant positionRecordedAt,
+            Instant createdAt,
+            Instant acknowledgedAt,
+            ActorView acknowledgedBy,
+            String acknowledgementComment,
+            Instant resolvedAt,
+            Instant escalatedBySmsAt,
+            UUID maintenancePlanId,
+            String maintenancePlanLabel,
+            Long dueOdometerKm,
+            LocalDate dueDate,
+            ActorView raisedBy,
+            PassengerView passenger) {
+        this(id, type, status, vehicle, driver, rideId, shiftId, position, positionRecordedAt, createdAt,
+                acknowledgedAt, acknowledgedBy, acknowledgementComment, resolvedAt, escalatedBySmsAt,
+                maintenancePlanId, maintenancePlanLabel, dueOdometerKm, dueDate, raisedBy, passenger,
+                null, null, null, null, null, null, null);
+    }
 
     Alert {
         Objects.requireNonNull(id, "id");

@@ -32,8 +32,10 @@ import {
   acknowledgementIntroKey,
   commentLength,
   commentProblem,
+  hasExpiredActions,
   isSafetyAlert,
 } from './alert-acknowledgement';
+import { isHeldSafety, isLostHeldSafety } from '../live-fleet/held-safety';
 
 /** Échec après lequel le serveur a pu enregistrer la prise en charge (ou le fait encore). */
 function isOutcomeUnknown(error: ApiError): boolean {
@@ -118,6 +120,13 @@ export class AlertAcknowledgementForm {
 
   /** Alerte de sécurité : consigne médicale sous le champ, « Accuser réception » pour envoyer. */
   protected readonly safety = computed(() => isSafetyAlert(this.alert()));
+  /** Consigne médicale : alerte de sécurité, reçue ou gardée sur le téléphone. */
+  protected readonly medical = computed(() => this.safety() || isHeldSafety(this.alert()));
+
+  /** Actions supprimées à 72 heures : « Accuser réception » pour envoyer. */
+  protected readonly expired = computed(() => hasExpiredActions(this.alert()));
+  /** Actions gardées : le volet rappelle les nombres avant le commentaire. */
+  protected readonly held = computed(() => this.alert().type === 'HELD_DRIVER_ACTIONS');
 
   protected readonly form = inject(NonNullableFormBuilder).group({ comment: [''] });
 
@@ -159,7 +168,9 @@ export class AlertAcknowledgementForm {
     if (this.saving()) {
       return 'common.saving';
     }
-    return this.safety() ? 'alertAck.submitSafety' : 'alertAck.submit';
+    return this.safety() || this.expired() || isLostHeldSafety(this.alert())
+      ? 'alertAck.submitSafety'
+      : 'alertAck.submit';
   });
 
   private readonly commentInput = viewChild<ElementRef<HTMLTextAreaElement>>('commentInput');

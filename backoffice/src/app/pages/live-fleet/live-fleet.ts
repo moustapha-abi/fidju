@@ -1,9 +1,12 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
+  ErrorHandler,
   inject,
   OnInit,
   signal,
@@ -20,10 +23,11 @@ import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { TrackingApi } from '../../api/tracking-api.service';
 import { VehicleLiveStatus } from '../../api/tracking.models';
 import { ZoneApi } from '../../api/zone-api.service';
-import { Zone } from '../../api/zone.models';
+import { Position, Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { FLEET_POSITIONS_TOPIC, RealtimeService } from '../../realtime/realtime.service';
+import { Drawer } from '../../shared/drawer';
 import { LiveMessage } from '../../shared/live-message';
 import {
   applyPushedPosition,
@@ -44,10 +48,16 @@ import {
 } from './live-fleet-format';
 import { OutOfZoneAlerts } from './out-of-zone-alerts';
 import { SafetyAlerts } from './safety-alerts';
+import { safetyMapHeight } from './safety-map-height';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
 import { UnassignedSummary } from './unassigned-summary';
 import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
+import { NewRideForm } from '../rides/new-ride/new-ride-form';
+import { RIDE_CREATE_ROLES } from '../rides/rides';
+import { CreatedRideHandoff } from '../rides/created-ride-handoff';
 import { FleetAlertsStore } from './fleet-alerts-store';
+import { HeldActions } from './held-actions';
+import { HELD_ACTIONS_ROLES, HeldActionsStore } from './held-actions-store';
 import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
@@ -145,32 +155,45 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
  * traiter porte « Prendre en charge » (`acknowledgeAlert`), sauf pour le support.
  *
- * Alertes de sécurité (L1-SAF-01, partie 3a) : bandeau `SafetyAlerts` en tête de l'écran, alimenté
- * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
- * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
+ * Alertes de sécurité (L1-SAF-01, issue #771) : bandeau compact `SafetyAlerts` au-dessus de la
+ * carte, alimenté par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture),
+ * position de chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des
+ * tricycles. Tant que le bandeau est affiché, la carte prend la hauteur restante de la fenêtre
+ * (`safetyMapHeight`).
  *
  * Demandes sans chauffeur (L1-DSP-02, maquette 5) : résumé `UnassignedSummary` en tête de la colonne
  * de droite, pour l'opérateur seul (`UNASSIGNED_RIDE_ROLES`) : nombre de demandes en attente,
  * attente de la plus ancienne et lien vers l'écran « Demandes sans chauffeur », qui garde le détail
  * et l'attribution. Les autres rôles ne voient pas le résumé et n'appellent pas l'API.
  *
- * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », remises de
- * caisse, autres alertes et bouton « Appeler ».
+ * Course pour un client qui appelle (L1-RID-02, maquette 5) : bouton dans l'en-tête, pour
+ * l'opérateur seul (`RIDE_CREATE_ROLES`), qui ouvre ici le volet « Nouvelle course » de « Courses »
+ * (`NewRideForm`). La flotte reste affichée et relue dessous. Après la création, l'opérateur est
+ * renvoyé vers « Courses », qui affiche la course en tête et le message de création ; il y est
+ * aussi renvoyé à la fermeture du volet après un envoi d'issue inconnue, pour voir si la course
+ * existe avant de la ressaisir. Un refus 401 ou 403, du volet ou de la lecture de la flotte, ferme
+ * le volet.
+ *
+ * Hors de cet écran pour le moment (maquette 5) : remises de caisse, autres alertes et bouton
+ * « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
   imports: [
     BackHome,
+    Drawer,
+    NewRideForm,
     TranslatePipe,
     FleetMap,
+    HeldActions,
     OutOfZoneAlerts,
     SafetyAlerts,
     SilentTabletAlerts,
     UnassignedSummary,
   ],
-  providers: [FleetAlertsStore],
+  providers: [FleetAlertsStore, HeldActionsStore],
   templateUrl: './live-fleet.html',
-  styleUrl: './live-fleet.css',
+  styleUrls: ['./live-fleet.css', './live-fleet-header.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveFleet implements OnInit {
@@ -178,12 +201,26 @@ export class LiveFleet implements OnInit {
   private readonly zoneApi = inject(ZoneApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly createdRide = inject(CreatedRideHandoff);
+  private readonly errorHandler = inject(ErrorHandler);
   private readonly translate = inject(TranslateService);
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
+  private readonly mapElement = viewChild(FleetMap, { read: ElementRef<HTMLElement> });
+  private readonly header = viewChild<ElementRef<HTMLElement>>('header');
+  private readonly safetyBanner = viewChild(SafetyAlerts);
+  private readonly safetyElement = viewChild(SafetyAlerts, { read: ElementRef<HTMLElement> });
+  /** Hauteur de la carte pendant une alerte de sécurité ; `null` : sans bandeau, inchangée. */
+  protected readonly mapHeight = signal<number | null>(null);
+  /** Position d'une alerte de sécurité arrivée, à montrer si elle est hors de la carte. */
+  protected readonly reveal = signal<Position | null>(null);
+  /** Dernière alerte arrivée déjà passée à la carte. */
+  private passedArrival: Alert | null = null;
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
   private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
+  /** Actions gardées sur un téléphone : démarré pour le seul gestionnaire de flotte. */
+  private readonly heldActions = inject(HeldActionsStore);
   private request?: Subscription;
   private zonesRequest?: Subscription;
   /** Lecture en cours lancée par le minuteur ou par une resynchronisation, pas par l'opérateur. */
@@ -223,6 +260,16 @@ export class LiveFleet implements OnInit {
   protected readonly live = computed(() => this.mode() === 'live');
   /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
   protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
+  /** Panneau « Actions gardées sur un téléphone » : gestionnaire de flotte seulement. */
+  protected readonly canSeeHeldActions = computed(() => this.auth.hasAnyRole(HELD_ACTIONS_ROLES));
+  /** Bouton « Créer une course pour un client » : rôles de `createOperatorRide` seulement. */
+  protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
+  /** Volet « Nouvelle course » ouvert. */
+  protected readonly creating = signal(false);
+  /** Création en cours : le volet ne se ferme pas. */
+  protected readonly savingRide = signal(false);
+  /** Un envoi du volet ouvert a une issue inconnue : la course a pu être créée. */
+  protected outcomeUnknown = false;
   /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
   protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
@@ -298,7 +345,14 @@ export class LiveFleet implements OnInit {
       }
     };
     this.document.addEventListener('visibilitychange', onVisibility);
+    this.followMapHeight();
     this.openLive();
+    // Ni lecture ni abonnement pour les autres rôles ; arrêt si le rôle est retiré en cours de
+    // session.
+    effect(() => {
+      const allowed = this.canSeeHeldActions();
+      untracked(() => (allowed ? this.heldActions.start() : this.heldActions.stop()));
+    });
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction), comme « Courses ».
     effect(() => {
@@ -360,6 +414,74 @@ export class LiveFleet implements OnInit {
       this.request?.unsubscribe();
       this.zonesRequest?.unsubscribe();
     });
+  }
+
+  /**
+   * Carte à la hauteur restante de la fenêtre tant que le bandeau des alertes de sécurité est
+   * affiché : remesurée après chaque changement qui peut déplacer son haut (alertes, dépliage,
+   * texte du mode), à chaque changement de taille du haut de l'écran et de la fenêtre.
+   *
+   * La position d'une alerte arrivée (`raisedSafety`) est passée à la carte en même temps que la
+   * nouvelle hauteur : elle n'est comparée à la vue qu'après le redimensionnement.
+   */
+  private followMapHeight(): void {
+    const measure = () => this.measureMapHeight();
+    afterRenderEffect(() => {
+      this.alerts.state();
+      this.alerts.safety();
+      this.alerts.heldSafety();
+      this.alerts.heldReceived();
+      this.safetyBanner()?.expandedId();
+      this.mode();
+      this.zonesFailed();
+      const arrival = this.alerts.raisedSafety();
+      untracked(() => {
+        measure();
+        if (arrival !== this.passedArrival) {
+          this.passedArrival = arrival;
+          const position = arrival?.position;
+          this.reveal.set(position ? [position.lng, position.lat] : null);
+        }
+      });
+    });
+    const view = this.document.defaultView;
+    view?.addEventListener('resize', measure);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
+    effect(() => {
+      for (const element of [this.header(), this.safetyElement()]) {
+        if (element) {
+          observer?.observe(element.nativeElement);
+        }
+      }
+    });
+    inject(DestroyRef).onDestroy(() => {
+      view?.removeEventListener('resize', measure);
+      observer?.disconnect();
+    });
+  }
+
+  private measureMapHeight(): void {
+    const view = this.document.defaultView;
+    const map = this.mapElement()?.nativeElement as HTMLElement | undefined;
+    const banner = this.safetyElement()?.nativeElement as HTMLElement | undefined;
+    if (!view || !map || !banner?.querySelector('[data-testid="safety-alerts"]')) {
+      this.mapHeight.set(null);
+      return;
+    }
+    const top = map.getBoundingClientRect().top + view.scrollY;
+    const extra = this.safetyBanner()?.expandedExtra() ?? 0;
+    this.mapHeight.set(safetyMapHeight(view.innerHeight, top, extra));
+  }
+
+  /**
+   * « Voir sur la carte » d'une alerte de sécurité : la carte est centrée, puis amenée à l'écran si
+   * le bandeau de plus de trois lignes l'a poussée sous le pli. Le focus ne bouge pas.
+   */
+  protected locateSafetyAlert(alert: Alert): void {
+    this.locateAlert(alert);
+    const map = this.mapElement()?.nativeElement as HTMLElement | undefined;
+    map?.scrollIntoView?.({ block: 'nearest' });
   }
 
   /**
@@ -454,6 +576,60 @@ export class LiveFleet implements OnInit {
     this.auth.login(this.router.url);
   }
 
+  protected openCreate(): void {
+    this.savingRide.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(true);
+  }
+
+  /**
+   * Fermeture refusée pendant la création. Le volet rend le focus au bouton, sauf après un envoi
+   * d'issue inconnue : renvoi vers « Courses », sans rien envoyer.
+   */
+  protected closeCreate(): void {
+    if (this.savingRide()) {
+      return;
+    }
+    this.creating.set(false);
+    if (this.outcomeUnknown) {
+      this.outcomeUnknown = false;
+      void this.router.navigate(['/courses']);
+    }
+  }
+
+  /** Course créée : volet fermé et renvoi vers « Courses », sans rien de la course dans l'URL. */
+  protected rideCreated(): void {
+    this.savingRide.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(false);
+    this.createdRide.leave();
+    // Renvoi refusé ou en échec : « Courses » n'est pas affiché, le message n'est plus dû (il
+    // serait périmé à une ouverture ultérieure).
+    void this.router.navigate(['/courses']).then(
+      (arrived) => {
+        if (!arrived) {
+          this.createdRide.take();
+        }
+      },
+      (error: unknown) => {
+        this.createdRide.take();
+        this.errorHandler.handleError(error);
+      },
+    );
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet, comme sur « Courses » : volet fermé, saisie
+   * abandonnée, données de la page effacées et erreur affichée. Une relecture en cours est
+   * abandonnée : sa réponse ne les réafficherait pas.
+   */
+  protected accessRefused(error: ApiError): void {
+    this.silentRequest = false;
+    this.resyncAfterRead = false;
+    this.request?.unsubscribe();
+    this.fail(error);
+  }
+
   /** Ligne de la liste choisie : la carte se centre sur le véhicule, s'il a une position. */
   protected select(item: VehicleLiveStatus): void {
     const position = item.lastPosition?.point;
@@ -516,6 +692,7 @@ export class LiveFleet implements OnInit {
       return;
     }
     this.alerts.poll();
+    this.heldActions.poll();
     const current = this.fleet();
     const busy = current.kind === 'loading' || this.silentRequest || isAccessRefusal(current.error);
     if (busy) {
@@ -710,6 +887,10 @@ export class LiveFleet implements OnInit {
     this.fleet.set({ kind: 'error', items: [], error });
     this.announce(null);
     if (isAccessRefusal(error)) {
+      // Saisie du client abandonnée, jamais envoyée après un refus.
+      this.creating.set(false);
+      this.savingRide.set(false);
+      this.outcomeUnknown = false;
       // Plus aucune position ne doit être reçue ni gardée, ni aucune requête relancée par le direct.
       this.closeLive();
     }

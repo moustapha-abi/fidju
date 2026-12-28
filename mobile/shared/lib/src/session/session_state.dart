@@ -3,7 +3,8 @@ enum SessionEndReason {
   /// Le serveur d'identité a refusé le jeton de renouvellement.
   refreshRejected,
 
-  /// Le jeton de renouvellement est arrivé à échéance.
+  /// Le jeton de renouvellement est arrivé à échéance, ou les jetons enregistrés
+  /// sont illisibles au démarrage (aucun renouvellement possible dans les deux cas).
   refreshExpired,
 
   /// Le cœur a refusé le jeton renouvelé (`401`).
@@ -57,7 +58,7 @@ final class SessionSignedIn extends SessionState {
 }
 
 /// Session terminée sans action de l'utilisateur (renouvellement refusé, compte
-/// désactivé, tablette révoquée…). Distincte de la déconnexion volontaire : les
+/// désactivé, tablette révoquée, jetons illisibles au démarrage…). Distincte de la déconnexion volontaire : les
 /// jetons sont effacés, mais la file locale garde les actions du compte
 /// (ADR 0014, arbitrage 3). La reconnexion est demandée.
 final class SessionExpired extends SessionState {
@@ -89,7 +90,7 @@ abstract interface class UserScopeListener {
   /// expirée) ne le sont jamais ici.
   Future<void> onUserChanged();
 
-  /// Session expirée : rien n'est purgé ; les actions du compte sont isolées
-  /// jusqu'à sa reconnexion ou leur échéance.
+  /// Session expirée (ou jetons illisibles au démarrage) : rien n'est purgé ; les
+  /// actions du compte sont isolées jusqu'à sa reconnexion ou leur échéance.
   Future<void> onSessionExpired();
 }

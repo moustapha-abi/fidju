@@ -78,6 +78,8 @@ class DriverSchemaIntegrationTests {
                                 + " WHERE table_schema = 'fidju' AND table_name = 'shifts' ORDER BY column_name",
                         String.class))
                 .containsExactly(
+                        "closed_by_role:character varying",
+                        "closed_by_user_id:uuid",
                         "driver_id:uuid",
                         "end_occurred_at:timestamp with time zone",
                         "end_odometer_km:bigint",
@@ -101,9 +103,9 @@ class DriverSchemaIntegrationTests {
         assertViolates(() -> insertOpenShift(DRIVER_A, V2, 0), "shifts_open_driver_uk");
         assertViolates(() -> insertOpenShift(DRIVER_B, V1, 100), "shifts_open_vehicle_uk");
         // Le même chauffeur et le même véhicule peuvent avoir autant de services fermés que nécessaire.
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = started_at, end_odometer_km = 120");
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = started_at, end_odometer_km = 120");
         assertThatCode(() -> insertOpenShift(DRIVER_A, V1, 120)).doesNotThrowAnyException();
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = started_at, end_odometer_km = 130"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = started_at, end_odometer_km = 130"
                 + " WHERE status = 'OPEN'");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.shifts WHERE status = 'CLOSED'", Integer.class))
                 .isEqualTo(2);
@@ -117,14 +119,14 @@ class DriverSchemaIntegrationTests {
         // Fin inférieure au début.
         assertViolates(
                 () -> jdbc.update(
-                        "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = started_at, end_odometer_km = 99"
+                        "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = started_at, end_odometer_km = 99"
                                 + " WHERE id = ?",
                         id),
                 "shifts_end_odometer_km_ck");
         // Fermé sans heure de fin, ou ouvert avec un kilométrage de fin.
         assertViolates(
                 () -> jdbc.update(
-                        "UPDATE fidju.shifts SET status = 'CLOSED', end_odometer_km = 120 WHERE id = ?", id),
+                        "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', end_odometer_km = 120 WHERE id = ?", id),
                 "shifts_closure_ck");
         assertViolates(
                 () -> jdbc.update("UPDATE fidju.shifts SET end_odometer_km = 120 WHERE id = ?", id),
@@ -132,7 +134,7 @@ class DriverSchemaIntegrationTests {
         // Fin avant le début.
         assertViolates(
                 () -> jdbc.update(
-                        "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = started_at - interval '1 second',"
+                        "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = started_at - interval '1 second',"
                                 + " end_odometer_km = 120 WHERE id = ?",
                         id),
                 "shifts_ended_after_started_ck");

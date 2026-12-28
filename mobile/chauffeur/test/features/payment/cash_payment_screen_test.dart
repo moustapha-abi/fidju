@@ -140,10 +140,10 @@ void main() {
       expect(find.text(fr.rideOfflineBanner), findsOneWidget);
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
       expect(find.text(fr.cashQueuedNotPaid), findsOneWidget);
-      // Texte exact du prototype (d.paye.fileTexteEsp), espace insécable avant « : ».
+      // Texte exact du prototype (d.paye.fileTexteEsp), formule unique (proposition 63, option A).
       expect(
         fr.cashQueuedNotPaid,
-        'Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.',
+        'Encaissement enregistré sur le téléphone. Il partira seul dès que possible. Gardez le téléphone allumé.',
       );
       expect(find.text(fr.offerPaymentCash), findsOneWidget);
       expect(find.text(xof(500)), findsOneWidget);
@@ -255,6 +255,30 @@ void main() {
       expect(find.text(fr.cashExpiredText), findsOneWidget);
       expect(find.text(fr.cashPaidTitle), findsNothing);
       expect(button(fr.cashConfirm(xof(500))), findsOneWidget);
+    });
+  });
+
+  group('course payée après un encaissement non pris en compte', () {
+    testWidgets('le geste d’encaissement disparaît, l’état « Course payée » s’affiche', (tester) async {
+      final FakeCashGateway cash = queuedGateway();
+      final ProviderContainer container = await pumpCash(tester, cash);
+      await confirm(tester, 500);
+      cash.pending = null;
+      await container.read(cashControllerProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cashExpiredTitle), findsOneWidget);
+      expect(button(fr.cashConfirm(xof(500))), findsOneWidget);
+
+      container
+          .read(cashControllerProvider.notifier)
+          .ridePaidElsewhere(completedRide(status: RideStatus.paid, revision: 6));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cashExpiredTitle), findsNothing);
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      expect(find.text(fr.cashPaidAlreadyText), findsOneWidget);
+      expect(find.textContaining('Confirmer'), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
     });
   });
 

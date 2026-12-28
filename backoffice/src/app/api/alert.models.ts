@@ -20,7 +20,33 @@ export type AlertType =
   | 'SAFETY'
   | 'MAINTENANCE_DUE'
   | 'DRIVER_LICENSE_EXPIRING'
-  | 'OFF_SCHEDULE_SHIFT';
+  | 'OFF_SCHEDULE_SHIFT'
+  | 'HELD_DRIVER_ACTIONS'
+  | 'HELD_SAFETY_ALERT';
+
+/** `components.schemas.HeldSafetyAlertOutcome` : ce qu'est devenue l'alerte de sécurité gardée. */
+export type HeldSafetyOutcome = 'SAFETY_ALERT_RECEIVED' | 'EXPIRED_ON_PHONE' | 'NO_LONGER_HELD';
+
+/** `components.schemas.HeldDriverActionType` : une valeur inconnue est lue comme `OTHER`. */
+export const HELD_ACTION_TYPES = [
+  'SHIFT_OPEN',
+  'SHIFT_CLOSE',
+  'RIDE_STATUS',
+  'HAILED_RIDE',
+  'DISPATCH_RESPONSE',
+  'CASH_PAYMENT',
+  'WAVE_QR_DECLARATION',
+  'SAFETY_ALERT',
+  'OTHER',
+] as const;
+
+export type HeldActionType = (typeof HELD_ACTION_TYPES)[number];
+
+/** `components.schemas.HeldDriverActionCount` : un nombre par type, rien d'autre. */
+export interface HeldActionCount {
+  type: HeldActionType;
+  count: number;
+}
 
 /**
  * `components.schemas.AlertStatus` : `OPEN` à traiter, `ACKNOWLEDGED` prise en charge,
@@ -65,6 +91,19 @@ export interface Alert {
   /** Passager de la course, pour une alerte `SAFETY`. */
   passenger?: SafetyPassenger | null;
   createdAt: DateTimeUtc;
+  /**
+   * `HELD_DRIVER_ACTIONS` : actions encore gardées sur le téléphone. `HELD_SAFETY_ALERT` : la seule
+   * entrée `SAFETY_ALERT` (dernières valeurs connues une fois l'alerte perdue).
+   */
+  heldActions?: HeldActionCount[] | null;
+  /** `HELD_DRIVER_ACTIONS`, `HELD_SAFETY_ALERT` : heure de la plus ancienne (alerte) gardée. */
+  heldSince?: DateTimeUtc | null;
+  /** `HELD_DRIVER_ACTIONS`, `HELD_SAFETY_ALERT` : `heldSince` plus 72 heures. */
+  heldExpiresAt?: DateTimeUtc | null;
+  /** `HELD_DRIVER_ACTIONS` : actions supprimées à 72 heures, cumulées. */
+  expiredActions?: HeldActionCount[] | null;
+  /** `HELD_SAFETY_ALERT` : issue, `null` tant que l'alerte est en cours. */
+  heldSafetyOutcome?: HeldSafetyOutcome | null;
   acknowledgedAt?: DateTimeUtc | null;
   /**
    * Auteur de la prise en charge (`acknowledgeAlert`) : le back-office n'en affiche que le rôle,

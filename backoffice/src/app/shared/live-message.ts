@@ -53,6 +53,8 @@ export class LiveMessage<T> {
 export interface ListChanges<A> {
   readonly raised: readonly A[];
   readonly closed: readonly A[];
+  /** Alertes restées dans la liste (même identifiant) dont l'état a basculé (`turned`). */
+  readonly changed: readonly A[];
 }
 
 /**
@@ -72,6 +74,8 @@ export class ListChangeAnnouncer<A extends { readonly id: string }, T> {
     private readonly live: LiveMessage<T>,
     /** Message qui annonce les changements ; appelé seulement s'il y en a. */
     private readonly compose: (changes: ListChanges<A>) => T,
+    /** Vrai si le passage de `before` à `after`, sous le même identifiant, est à annoncer. */
+    private readonly turned: (before: A, after: A) => boolean = () => false,
   ) {}
 
   /**
@@ -87,7 +91,12 @@ export class ListChangeAnnouncer<A extends { readonly id: string }, T> {
     const afterIds = new Set(after.map((item) => item.id));
     const raised = after.filter((item) => !baseIds.has(item.id));
     const closed = this.baseline.filter((item) => !afterIds.has(item.id));
-    if (raised.length === 0 && closed.length === 0) {
+    const base = new Map(this.baseline.map((item) => [item.id, item]));
+    const changed = after.filter((item) => {
+      const old = base.get(item.id);
+      return old !== undefined && this.turned(old, item);
+    });
+    if (raised.length === 0 && closed.length === 0 && changed.length === 0) {
       if (waiting) {
         // Changements en attente annulés entre eux : la liste est revenue à l'état annoncé.
         this.notice = null;
@@ -95,7 +104,7 @@ export class ListChangeAnnouncer<A extends { readonly id: string }, T> {
       }
       return false;
     }
-    this.notice = this.compose({ raised, closed });
+    this.notice = this.compose({ raised, closed, changed });
     this.live.set(this.notice);
     return true;
   }

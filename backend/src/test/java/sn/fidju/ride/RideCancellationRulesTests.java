@@ -68,13 +68,101 @@ class RideCancellationRulesTests {
                 .isEmpty();
     }
 
-    /** Aucune course n'a encore de compte passager (L1-RID-01 non réalisée) : le passager n'en annule aucune. */
+    /** « Ses courses » : celles dont {@code rides.passenger_id} est son compte, comme pour {@code getRide}. */
+    @ParameterizedTest
+    @EnumSource(value = RideStatus.class, names = {"DEMANDEE", "RECHERCHE", "DISPATCH_OPERATEUR", "ACCEPTEE", "SUR_PLACE"})
+    void aPassengerCancelsOnlyTheRidesLinkedToHisAccount(RideStatus status) {
+        UUID passenger = UUID.randomUUID();
+        StoredRide own = appRide(status, passenger);
+        RideReader owner = new RideReader(passenger, Set.of(Role.PASSENGER));
+
+        assertThat(RideRules.cancellationRole(owner, own)).contains(Role.PASSENGER);
+        assertThat(owner.canRead(own)).isTrue();
+        // Course d'un autre passager : hors du périmètre, rendue comme une course inconnue.
+        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)), own))
+                .isEmpty();
+        // Course sans compte passager (saisie par l'opérateur ou hélée) : jamais annulable par un passager.
+        assertThat(RideRules.cancellationRole(owner, ride(status))).isEmpty();
+        assertThat(RideRules.cancellationRole(owner, unassigned())).isEmpty();
+        assertThat(RideRules.cancellationRole(
+                        new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)), appRide(status, null)))
+                .isEmpty();
+    }
+
+    /** Un passager peut annuler une course non encore attribuée, qui n'a ni chauffeur ni véhicule. */
     @Test
-    void aPassengerCancelsNoRideWhileNoRideIsLinkedToAPassengerAccount() {
-        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.PASSENGER)), ride(RideStatus.ACCEPTEE)))
+    void aPassengerCancelsHisRideBeforeAnyDriverIsAssigned() {
+        UUID passenger = UUID.randomUUID();
+        StoredRide searching = unassignedAppRide(passenger);
+
+        assertThat(RideRules.cancellationRole(new RideReader(passenger, Set.of(Role.PASSENGER)), searching))
+                .contains(Role.PASSENGER);
+    }
+
+    /**
+     * Appelant à plusieurs rôles : {@code OPERATOR} puis {@code DRIVER} gardent leur priorité ; un appelant qui porte
+     * {@code DRIVER} ou un rôle du back-office en plus de {@code PASSENGER} n'est pas lu comme passager, exactement
+     * comme pour {@code getRide} ({@link RideReader#isPassengerOnly}).
+     */
+    @Test
+    void thePassengerRoleNeverTakesOverTheOtherRoles() {
+        UUID passenger = UUID.randomUUID();
+        StoredRide own = appRide(RideStatus.ACCEPTEE, passenger);
+
+        assertThat(RideRules.cancellationRole(new RideReader(passenger, Set.of(Role.PASSENGER, Role.OPERATOR)), own))
+                .contains(Role.OPERATOR);
+        // Chauffeur de la course et passager à la fois (jeton de développement) : DRIVER l'emporte.
+        StoredRide ownAndDriven = appRide(RideStatus.ACCEPTEE, DRIVER);
+        assertThat(RideRules.cancellationRole(
+                        new RideReader(DRIVER, Set.of(Role.PASSENGER, Role.DRIVER), VEHICLE), ownAndDriven))
+                .contains(Role.DRIVER);
+        // Le chauffeur qui n'est pas celui de la course n'annule pas la sienne comme passager : même 404 que getRide.
+        UUID otherDriver = UUID.randomUUID();
+        StoredRide ownOfOtherDriver = appRide(RideStatus.ACCEPTEE, otherDriver);
+        RideReader dual = new RideReader(otherDriver, Set.of(Role.PASSENGER, Role.DRIVER), VEHICLE);
+        assertThat(dual.canRead(ownOfOtherDriver)).isFalse();
+        assertThat(RideRules.cancellationRole(dual, ownOfOtherDriver)).isEmpty();
+        assertThat(RideRules.cancellationRole(
+                        new RideReader(passenger, Set.of(Role.PASSENGER, Role.FLEET_MANAGER)), own))
                 .isEmpty();
-        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)), unassigned()))
-                .isEmpty();
+    }
+
+    /** Le passager auteur est journalisé à son nom, avec le rôle {@code PASSENGER} ; la course garde son compte passager. */
+    @Test
+    void aPassengerCancellationIsRecordedInHisNameWithTheRolePassenger() {
+        UUID passenger = UUID.randomUUID();
+        StoredRide ride = appRide(RideStatus.SUR_PLACE, passenger);
+
+        StoredRide cancelled = ride.cancelled(passenger, Role.PASSENGER, REASON, NOW);
+
+        assertThat(cancelled.status()).isEqualTo(RideStatus.ANNULEE);
+        assertThat(cancelled.passengerId()).isEqualTo(passenger);
+        assertThat(cancelled.cancellation())
+                .isEqualTo(new StoredRide.Cancellation(passenger, Role.PASSENGER, REASON, RideStatus.SUR_PLACE, NOW));
+    }
+
+    /**
+     * Vue de l'annulation par le passager, selon le lecteur : le chauffeur ne reçoit aucun identifiant de compte
+     * passager (ni {@code passenger.id}, ni {@code cancelledBy.userId}) ; le back-office reçoit le compte de l'auteur ;
+     * le passager ne reçoit que le rôle de l'auteur (ADR 0076, décision 3).
+     */
+    @Test
+    void thePassengerAuthorAccountIsHiddenFromTheDriverView() {
+        UUID passenger = UUID.randomUUID();
+        StoredRide cancelled = appRide(RideStatus.ACCEPTEE, passenger).cancelled(passenger, Role.PASSENGER, REASON, NOW);
+
+        RideView asDriver = RideView.of(cancelled, null, RideReader.driverOf(DRIVER, VEHICLE));
+        RideView asBackOffice = RideView.of(cancelled, null, new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR)));
+        RideView asPassenger = RideView.of(cancelled, null, RideReader.passengerOf(passenger));
+
+        assertThat(asDriver.cancellation().cancelledBy().userId()).isNull();
+        assertThat(asDriver.cancellation().cancelledBy().role()).isEqualTo("PASSENGER");
+        assertThat(asDriver.passenger().id()).isNull();
+        assertThat(asBackOffice.cancellation().cancelledBy().userId()).isEqualTo(passenger);
+        assertThat(asBackOffice.cancellation().cancelledBy().role()).isEqualTo("PASSENGER");
+        assertThat(asPassenger.cancellation().cancelledBy().userId()).isNull();
+        assertThat(asPassenger.cancellation().cancelledBy().role()).isEqualTo("PASSENGER");
+        assertThat(asPassenger.passenger().id()).isEqualTo(passenger);
     }
 
     /** Les rôles hors x-roles sont refusés par la sécurité ; la règle ne leur donne de toute façon aucun droit. */
@@ -272,6 +360,26 @@ class RideCancellationRulesTests {
                 new CurrentFare(UUID.randomUUID(), 500L),
                 NOW);
         return withStatus(hailed, status, null);
+    }
+
+    /** Course de l'app du passager (ou sans compte si {@code null}), attribuée au chauffeur {@link #DRIVER}. */
+    private static StoredRide appRide(RideStatus status, UUID passengerId) {
+        StoredRide base = ride(status);
+        return new StoredRide(
+                base.id(), RideOrigin.APP, status, 3L, 4L, base.driverId(), base.vehicleId(), base.shiftId(),
+                base.pickup(), base.dropoff(), base.fareId(), base.announcedPriceXof(), base.discountXof(),
+                base.amountDueXof(), base.paymentMethod(), null, null, null, base.createdAt(), base.acceptedAt(),
+                base.arrivedAt(), base.startedAt(), base.completedAt(), null, null, passengerId, null, null);
+    }
+
+    /** Course de l'app du passager, en recherche : ni chauffeur, ni véhicule, ni service. */
+    private static StoredRide unassignedAppRide(UUID passengerId) {
+        StoredRide base = unassigned();
+        return new StoredRide(
+                base.id(), RideOrigin.APP, RideStatus.RECHERCHE, 2L, 2L, null, null, null, base.pickup(),
+                base.dropoff(), base.fareId(), base.announcedPriceXof(), base.discountXof(), base.amountDueXof(),
+                base.paymentMethod(), null, null, null, base.createdAt(), null, null, null, null, null, null,
+                passengerId, null, null);
     }
 
     /** Course sans chauffeur, au statut {@code RECHERCHE}. */

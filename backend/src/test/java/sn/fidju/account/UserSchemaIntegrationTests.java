@@ -16,7 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
- * Migration V17 sur la vraie base PostgreSQL (Testcontainers), sous le rôle d'exécution {@code fidju_app} : tables de
+ * Migrations V17 et V54 sur la vraie base PostgreSQL (Testcontainers), sous le rôle d'exécution {@code fidju_app} : tables de
  * l'annuaire, contraintes, et journal d'audit Keycloak en ajout seul ({@code afterMigrate.sql}).
  */
 @SpringBootTest
@@ -78,6 +78,30 @@ class UserSchemaIntegrationTests {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    /** V54 : un compte passager seul peut n'avoir ni prénom ni nom (l'un des deux ou les deux) ; le personnel garde les deux. */
+    @Test
+    void onlyAPassengerMayHaveNoNameAndAnyNamePresentIsNotBlank() {
+        insertNamed("+221770000311", null, null, "{PASSENGER}");
+        insertNamed("+221770000312", "Seul", null, "{PASSENGER}");
+        insertNamed("+221770000313", null, "Seul", "{PASSENGER}");
+        insertNamed("+221770000314", "Awa", "Diatta", "{DRIVER}");
+
+        for (String roles : new String[] {"{DRIVER}", "{PASSENGER,DRIVER}", "{OPERATOR}", "{ADMIN,SUPPORT}"}) {
+            assertThatThrownBy(() -> insertNamed("+221770000315", null, null, roles))
+                    .as("sans nom, rôles %s", roles)
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(() -> insertNamed("+221770000315", "Awa", null, roles))
+                    .as("sans nom de famille, rôles %s", roles)
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+        assertThatThrownBy(() -> insertNamed("+221770000316", " ", "Diatta", "{DRIVER}"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertNamed("+221770000317", "Awa", "", "{PASSENGER}"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertNamed("+221770000318", "  ", null, "{PASSENGER}"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     @Test
     void theKeycloakAuditTrailIsAppendOnlyForTheAppRole() {
         jdbc.update("INSERT INTO fidju.keycloak_admin_calls (id, occurred_at, actor_id, action, target_user_id,"
@@ -111,6 +135,15 @@ class UserSchemaIntegrationTests {
                                 + " action, outcome) VALUES (?, now(), ?, 'DELETE_USER', 'FAILED')",
                         UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private UUID insertNamed(String phone, String firstName, String lastName, String roles) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, ?, ?, ?, CAST(? AS varchar(20)[]), true, now(), ?, now(), ?)",
+                id, phone, firstName, lastName, roles, id, id);
+        return id;
     }
 
     private UUID insertUser(String phone, String roles) {

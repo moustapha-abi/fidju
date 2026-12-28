@@ -97,6 +97,7 @@ class DispatchAttribution {
     private final RideQueries rideQueries;
     private final RideAssignment rides;
     private final ApplicationEventPublisher events;
+    private final DispatchRealtime realtime;
     private final IdGenerator ids;
     private final Clock clock;
 
@@ -110,6 +111,7 @@ class DispatchAttribution {
             RideQueries rideQueries,
             RideAssignment rides,
             ApplicationEventPublisher events,
+            DispatchRealtime realtime,
             IdGenerator ids,
             Clock clock) {
         this.settings = settings;
@@ -121,6 +123,7 @@ class DispatchAttribution {
         this.rideQueries = rideQueries;
         this.rides = rides;
         this.events = events;
+        this.realtime = realtime;
         this.ids = ids;
         this.clock = clock;
     }
@@ -161,6 +164,7 @@ class DispatchAttribution {
         DispatchOffers.DueOffer offer = due.get();
         if (offers.close(offer.id(), OfferStatus.EXPIRED, now)) {
             log.info("Proposition {} expirée : course {}, rang {}.", offer.id(), offer.rideId(), offer.attempt());
+            realtime.offerClosed(offer.driverId(), offer.vehicleId(), offer.id(), offer.rideId(), OfferStatus.EXPIRED);
             proposeNext(offer.rideId());
         }
         return true;
@@ -173,9 +177,12 @@ class DispatchAttribution {
     @Transactional(propagation = Propagation.MANDATORY)
     public void withdraw(UUID rideId) {
         offers.lockProposals();
-        int withdrawn = offers.withdrawPendingOfRide(rideId, clock.instant());
-        if (withdrawn > 0) {
-            log.info("Course {} : {} proposition(s) en attente retirée(s).", rideId, withdrawn);
+        List<DispatchOffers.WithdrawnOffer> withdrawn = offers.withdrawPendingOfRide(rideId, clock.instant());
+        for (DispatchOffers.WithdrawnOffer offer : withdrawn) {
+            realtime.offerClosed(offer.driverId(), offer.vehicleId(), offer.id(), rideId, OfferStatus.WITHDRAWN);
+        }
+        if (!withdrawn.isEmpty()) {
+            log.info("Course {} : {} proposition(s) en attente retirée(s).", rideId, withdrawn.size());
         }
     }
 
@@ -311,9 +318,37 @@ class DispatchAttribution {
                 best.distanceMeters(),
                 now,
                 expiresAt));
+        pushToDriver(driver, offerId, rideId, attempt, best, now, expiresAt);
         events.publishEvent(new DispatchOfferMade(offerId, rideId, driver.driverId(), attempt, expiresAt, now));
         log.info("Course {} : proposition {} au chauffeur {}, rang {}, échéance {}.", rideId, offerId,
                 driver.driverId(), attempt, expiresAt);
+    }
+
+    /**
+     * Pousse la proposition au chauffeur sur sa file personnelle ({@link DispatchRealtime}), après validation de la
+     * transaction. La vue est celle de {@code getCurrentDispatchOffer}, construite sur la course relue dans cette
+     * transaction (course vue du chauffeur : ni nom ni numéro du client).
+     */
+    private void pushToDriver(
+            AvailableDriver driver, UUID offerId, UUID rideId, int attempt, Candidate best, Instant now, Instant expiresAt) {
+        Optional<RideQueries.OfferedRide> ride = rideQueries.findOffered(rideId);
+        if (ride.isEmpty()) {
+            log.warn("Course {} introuvable pour la proposition {} : message temps réel non publié.", rideId, offerId);
+            return;
+        }
+        DispatchOffers.StoredOffer stored = new DispatchOffers.StoredOffer(
+                offerId,
+                rideId,
+                driver.driverId(),
+                driver.vehicleId(),
+                driver.shiftId(),
+                attempt,
+                OfferStatus.PENDING,
+                best.etaSeconds(),
+                best.distanceMeters(),
+                now,
+                expiresAt);
+        realtime.offerMade(driver.driverId(), driver.vehicleId(), DispatchOfferView.of(stored, ride.get()));
     }
 
     private void handOver(UUID rideId, HandoverReason reason) {

@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import 'shift_models.dart';
 
 /// Résultat d'une demande d'ouverture de service.
@@ -102,13 +103,17 @@ abstract interface class ShiftTransport {
 
 /// [ShiftTransport] du socle : client d'API de la session et file locale.
 class OutboxShiftTransport implements ShiftTransport {
-  const OutboxShiftTransport({required this.client, required this.outbox});
+  const OutboxShiftTransport({required this.client, required this.outbox, required this.reads});
 
   final ApiClient client;
   final OutboxRepository outbox;
 
+  /// Lectures sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session).
+  final SessionReads reads;
+
   @override
-  Future<ApiResponse> get(ApiOperation operation, {String? path}) => client.get(path ?? operation.path);
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) =>
+      reads.get(client, path ?? operation.path);
 
   @override
   Future<EnqueueResult> enqueue({
@@ -131,9 +136,9 @@ class OutboxShiftTransport implements ShiftTransport {
 }
 
 /// [ShiftTransport] qui lit le socle (client d'API, file locale) à chaque appel
-/// plutôt qu'à la création : tant que l'app ne fournit pas la base locale (mission
-/// 6), l'échec se produit dans l'appel, où l'écran le traite (« Lecture impossible »
-/// et déconnexion possible), et non à la construction de l'écran.
+/// plutôt qu'à la création : un échec (base ou réseau) se produit dans l'appel, où
+/// l'écran le traite (« Lecture impossible » et déconnexion possible), et non à la
+/// construction de l'écran.
 class ProviderShiftTransport implements ShiftTransport {
   const ProviderShiftTransport(this._ref);
 
@@ -142,6 +147,7 @@ class ProviderShiftTransport implements ShiftTransport {
   OutboxShiftTransport get _real => OutboxShiftTransport(
     client: _ref.read(outboxApiClientProvider),
     outbox: _ref.read(outboxRepositoryProvider),
+    reads: _ref.read(sessionReadsProvider),
   );
 
   @override

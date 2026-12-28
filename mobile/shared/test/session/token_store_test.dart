@@ -6,6 +6,16 @@ import 'support.dart';
 void main() {
   final DateTime now = DateTime.utc(2026, 11, 22, 10);
 
+  group('FlutterSecureKeyValueStore : réglage Android resetOnError', () {
+    test('par défaut : réglage du paquet inchangé (app passager)', () {
+      expect(FlutterSecureKeyValueStore().resetOnError, isTrue);
+    });
+
+    test('resetOnError: false : une panne du Keystore n\'efface rien', () {
+      expect(FlutterSecureKeyValueStore(resetOnError: false).resetOnError, isFalse);
+    });
+  });
+
   test('écrit les jetons et le dernier utilisateur, et les relit', () async {
     final FakeSecureStore secure = FakeSecureStore();
     final SecureTokenStore store = SecureTokenStore(secure);
@@ -32,12 +42,28 @@ void main() {
     expect(secure.values, isEmpty);
   });
 
-  test('un contenu illisible vaut une absence de session', () async {
+  test('un contenu présent mais illisible n’est pas une absence de session : TokenStoreUnreadable', () async {
     final FakeSecureStore secure = FakeSecureStore(<String, String>{
       SecureTokenStore.tokensKey: '{pas du json',
     });
-    expect(await SecureTokenStore(secure).read(), isNull);
+    await expectLater(SecureTokenStore(secure).read(), throwsA(isA<TokenStoreUnreadable>()));
     secure.values[SecureTokenStore.tokensKey] = '{"accessToken":"x"}';
-    expect(await SecureTokenStore(secure).read(), isNull);
+    await expectLater(SecureTokenStore(secure).read(), throwsA(isA<TokenStoreUnreadable>()));
+  });
+
+  test('aucune entrée : null, pas une erreur', () async {
+    expect(await SecureTokenStore(FakeSecureStore()).read(), isNull);
+  });
+
+  test('TokenStoreUnreadable ne reprend aucun contenu', () async {
+    final FakeSecureStore secure = FakeSecureStore(<String, String>{
+      SecureTokenStore.tokensKey: '{"refreshToken":"secret-ne-pas-copier',
+    });
+    try {
+      await SecureTokenStore(secure).read();
+      fail('TokenStoreUnreadable attendue');
+    } on TokenStoreUnreadable catch (e) {
+      expect(e.toString(), isNot(contains('secret-ne-pas-copier')));
+    }
   });
 }

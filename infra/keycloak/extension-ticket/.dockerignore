@@ -1,0 +1,6 @@
+# Contexte de construction de l'image : le code seulement.
+**
+!pom.xml
+!mvnw
+!.mvn/
+!src/

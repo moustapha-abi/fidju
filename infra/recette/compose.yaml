@@ -103,13 +103,33 @@ services:
   # Cœur Spring Boot (image construite par la CI).
   coeur:
     image: ${FIDJU_CORE_IMAGE:?FIDJU_CORE_IMAGE manquant (image GHCR épinglée par empreinte)}
+    # Choix de l'administration des comptes Keycloak selon la présence du secret du client fidju-backend, à chaque
+    # démarrage du conteneur (coeur/demarrer.sh), puis lancement du cœur (même commande que l'image).
+    entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh", "java", "-jar", "/app/fidju-core.jar"]
     environment:
       SPRING_PROFILES_ACTIVE: recette
-      # Faux fournisseurs, valeurs fixées ici et non dans .env : une modification de .env ne peut
-      # pas brancher un vrai fournisseur. Le cœur actuel (squelette L0-04) ne les lit pas encore ;
-      # les noms sont à confirmer par l'agent backend avec L1-NOT-01 et L1-PAY-04.
-      FIDJU_SMS_PROVIDER: fake
+      # Fournisseur de paiement : faux, valeur fixée ici et non dans .env (une modification de .env ne peut pas
+      # brancher un vrai fournisseur). Le cœur ne la lit pas encore ; le nom est à confirmer par l'agent backend
+      # avec L1-PAY-04.
+      # Fournisseur de SMS : NI fixé ici NI dans .env, mais choisi par coeur/demarrer.sh à chaque démarrage, d'après
+      # les secrets fidju_sms_* ci-dessous (faux fournisseur tant que le titulaire n'a pas posé les identifiants
+      # LAfricaMobile : coeur/saisir-sms.sh, docs/backlog/actions/recette-sms-lafricamobile.md). Ancienne variable
+      # FIDJU_SMS_PROVIDER retirée : le cœur ne la lisait pas (il lit FIDJU_NOTIFICATION_SMS_PROVIDER).
       FIDJU_PAYMENT_PROVIDER: fake
+      # Paiement Wave par QR fixe (ADR 0089) : INACTIF, écrit explicitement et fixé ici, pas dans .env. Inactif, le cœur
+      # refuse declareWaveQrPayment. À activer seulement sur décision du product owner titulaire, par pull request.
+      FIDJU_PAYMENT_WAVE_QR_ENABLED: "false"
+      # Limite de verifyOtp par adresse IP (ADR 0090) : 60 vérifications par 15 minutes. Fixée ici, pas dans .env. Elle
+      # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée.
+      # Connexion du passager : les DEUX routes (requestOtp et verifyOtp) s'ouvrent ensemble, d'après la clé de signature
+      # du ticket (secret passenger_ticket_private_key ci-dessous) et l'état de l'administration des comptes, décidés par
+      # coeur/demarrer.sh à chaque démarrage. Les limites de requestOtp (ADR 0078) ne sont donc PAS écrites ici : le
+      # script ne les transmet que lorsqu'il ouvre (README de la recette, « Limites des codes SMS »). Émetteur et audience
+      # du ticket : les mêmes que ceux de Keycloak (service keycloak ci-dessous ; la CI contrôle qu'ils sont identiques), sans effet tant que la clé manque.
+      FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER: fidju-coeur-recette
+      FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE: fidju-keycloak-passager-recette
+      FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT: "60"
+      FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW: 15m
       # Base `fidju` (R16, story L1-FLT-01) : adresse et noms des rôles en variables, mots de passe
       # en secrets Docker montés sous des noms de propriétés Spring, lus par `configtree` sans code
       # (infra/recette/README.md, « PostgreSQL »). Le cœur actuel n'a pas de base : il les ignore.
@@ -125,11 +145,38 @@ services:
       FIDJU_OIDC_ISSUER_URI: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth/realms/fidju
       FIDJU_OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs
       FIDJU_OIDC_AUDIENCE: fidju-backend
+      # Administration des comptes Keycloak (L1-ACC-02, C22, #52, #702) : FIDJU_KC_ADMIN_PROVIDER et
+      # FIDJU_KC_ADMIN_SERVER_URL ne sont PAS fixés ici, mais par coeur/demarrer.sh d'après le secret ci-dessous
+      # (fake sans secret, keycloak avec). Le secret du client est un fichier monté sous le nom de la propriété
+      # Spring, lu par configtree : jamais une variable d'environnement.
     secrets:
       - source: fidju_db_app_password
         target: spring.datasource.password
       - source: fidju_db_migration_password
         target: spring.flyway.password
+      - source: fidju_backend_client_secret
+        target: fidju.account.keycloak-admin.client-secret
+      # Clé PRIVÉE de signature du ticket du passager : fichier lu par configtree (propriété
+      # fidju.account.passenger-ticket.private-key), jamais une variable. Vide tant que le geste du titulaire n'est pas
+      # fait ; coeur/demarrer.sh décide alors de l'ouverture des deux routes.
+      - source: passenger_ticket_private_key
+        target: fidju.account.passenger-ticket.private-key
+      # Interrupteur d'ouverture : le contenu exact OUVERT, écrit par le geste du titulaire (generer-cle-ticket.sh), est
+      # exigé en plus de la clé. Lu par coeur/demarrer.sh seulement.
+      - source: passenger_login_open
+        target: passenger_login_open
+      # SMS (#353, ADR 0062) : fichiers lus par configtree, posés par coeur/saisir-sms.sh ; vides tant qu'ils ne sont pas
+      # posés (le cœur reste alors sur le faux fournisseur de SMS, coeur/demarrer.sh).
+      - source: fidju_sms_account_id
+        target: fidju.notification.sms.lafricamobile.account-id
+      - source: fidju_sms_password
+        target: fidju.notification.sms.lafricamobile.password
+      - source: fidju_sms_allowed_numbers
+        target: fidju.notification.sms.allowed-numbers
+      - source: fidju_sms_daily_cap
+        target: fidju.notification.sms.daily-cap
+    volumes:
+      - ./coeur/demarrer.sh:/opt/fidju/demarrer.sh:ro
     networks:
       - public
       - donnees
@@ -158,9 +205,11 @@ services:
       start_period: 60s
     restart: unless-stopped
 
-  # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth.
+  # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth. Image construite
+  # par la CI depuis infra/keycloak/extension-ticket (Keycloak 26.7.5 épinglé par empreinte, plus l'extension
+  # « ticket passager », L1-ACC-01), publiée sur GHCR et désignée par empreinte dans .env.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
+    image: ${FIDJU_KEYCLOAK_IMAGE:?FIDJU_KEYCLOAK_IMAGE manquant (image GHCR épinglée par empreinte)}
     entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh"]
     environment:
       KC_DB: postgres
@@ -185,9 +234,16 @@ services:
       # Compte d'amorçage du royaume master, à remplacer par des comptes nominatifs avec double
       # facteur après la première mise en ligne. Mot de passe : secret keycloak_admin_password.
       KC_BOOTSTRAP_ADMIN_USERNAME: amorce
+      # Ticket de connexion du passager (ADR 0086) : valeurs exactes de iss et aud, lues par
+      # keycloak/demarrer.sh ; le cœur doit signer avec les mêmes (mêmes noms de variables). Clé publique :
+      # secret passenger_ticket_public_keys, posé par un humain ; sans lui, aucun ticket n'est accepté.
+      FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER: fidju-coeur-recette
+      FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE: fidju-keycloak-passager-recette
     secrets:
       - keycloak_db_password
       - keycloak_admin_password
+      - passenger_ticket_public_keys
+      - fidju_backend_client_secret
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
@@ -363,6 +419,36 @@ secrets:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_db_password
   keycloak_admin_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_admin_password
+  # Clé PUBLIQUE du ticket du passager (aucun secret : la clé privée reste au cœur). Fichier créé vide par
+  # deployer.sh s'il manque ; rempli par docs/backlog/actions/recette-cle-ticket-passager.md.
+  passenger_ticket_public_keys:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_public_keys
+  # Clé PRIVÉE du ticket du passager : lue par le cœur seul (Keycloak n'a besoin que de la clé publique ci-dessus). Fichier
+  # créé vide par deployer.sh s'il manque ; rempli SUR PLACE par keycloak/generer-cle-ticket.sh, sur le serveur
+  # (docs/backlog/actions/recette-cle-ticket-passager.md). Vide : connexion du passager fermée (coeur/demarrer.sh).
+  passenger_ticket_private_key:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_private_key
+  # Interrupteur d'ouverture de la connexion du passager : créé vide par deployer.sh, écrit sur place (OUVERT) par
+  # keycloak/generer-cle-ticket.sh une fois la clé acceptée par Keycloak. Vide : routes fermées même si la clé est posée.
+  passenger_login_open:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_login_open
+  # Secret du client fidju-backend (cœur, C22, #702). Fichier créé vide par deployer.sh s'il manque ; rempli par
+  # keycloak/generer-secret-coeur.sh, sur le serveur (docs/backlog/actions/recette-secret-coeur-keycloak.md). Lu
+  # par Keycloak (keycloak/demarrer.sh, qui règle le client) et par le cœur (configtree). Vide : faux annuaire.
+  fidju_backend_client_secret:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_backend_client_secret
+  # SMS LAfricaMobile du cœur (#353). Fichiers créés vides par deployer.sh s'ils manquent ; remplis par
+  # coeur/saisir-sms.sh, sur le serveur (docs/backlog/actions/recette-sms-lafricamobile.md). Identifiant et mot de
+  # passe : secrets du compte d'ABI. Liste fermée : numéros de testeurs, donnée personnelle hors du dépôt. Plafond :
+  # valeur fixée par le titulaire.
+  fidju_sms_account_id:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_account_id
+  fidju_sms_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_password
+  fidju_sms_allowed_numbers:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_allowed_numbers
+  fidju_sms_daily_cap:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_daily_cap
   fidju_db_migration_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_migration_password
   fidju_db_app_password:

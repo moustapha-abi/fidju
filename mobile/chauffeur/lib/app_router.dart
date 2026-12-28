@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/auth/driver_login_screen.dart';
+import 'features/commissioning/commissioning_controller.dart';
+import 'features/commissioning/commissioning_screens.dart';
+import 'features/commissioning/recette_door.dart';
 import 'features/auth/session_gate.dart';
 import 'features/session/session_end_guard.dart';
 import 'features/session/session_end_screens.dart';
@@ -24,6 +27,8 @@ const String signInLocation = '/connexion';
 final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
   // Toutes les routes sauf la connexion sont protégées ; l'écran protégé n'est
   // rendu qu'une fois la session ouverte (SessionGate).
+  // Écran de la clé du téléphone : déclaré en recette seulement (ADR 0087).
+  final bool recette = ref.watch(recetteModeProvider);
   const SessionGuard guard = SessionGuard(
     signInLocation: signInLocation,
     isProtected: _isProtected,
@@ -43,6 +48,19 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
         builder: (context, state) => const SessionExpiredScreen(signInLocation: signInLocation),
       ),
       GoRoute(path: deviceDisabledLocation, builder: (context, state) => const DeviceDisabledScreen()),
+      if (recette)
+        GoRoute(
+          path: commissioningKeyLocation,
+          builder: (context, state) => CommissioningKeyScreen(
+            onContinue: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go(signInLocation);
+              }
+            },
+          ),
+        ),
     ],
     guards: <RouteGuard>[endGuard.call, guard.call],
     refreshOn: sessionRefresh,
@@ -55,4 +73,5 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
 bool _isProtected(String location) =>
     location != signInLocation &&
     location != sessionExpiredLocation &&
-    location != deviceDisabledLocation;
+    location != deviceDisabledLocation &&
+    location != commissioningKeyLocation;

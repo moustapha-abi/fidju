@@ -45,6 +45,16 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
         return new RideReader(passengerId, Set.of(Role.PASSENGER));
     }
 
+    /**
+     * Lecteur des messages de {@code /topic/rides/{rideId}/status} destinés au chauffeur ({@code docs/api/websocket.md},
+     * section 3.4) : le chauffeur attribué, avec le seul rôle {@code DRIVER} et le véhicule de sa tablette, donc la vue
+     * que {@code getRide} lui sert (même minimisation, identifiant du compte passager masqué : {@link
+     * #hidesPassengerAccount}).
+     */
+    static RideReader driverOf(UUID driverId, UUID vehicleId) {
+        return new RideReader(driverId, Set.of(Role.DRIVER), vehicleId);
+    }
+
     RideReader {
         Objects.requireNonNull(userId, "userId");
         roles = Set.copyOf(roles);
@@ -106,6 +116,19 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
      */
     boolean hidesAccountOf(String authorRole) {
         return hidesPassengerAccount() && Role.PASSENGER.name().equals(authorRole);
+    }
+
+    /**
+     * Vrai si l'appelant ne doit pas recevoir le motif d'une annulation dont l'auteur a le rôle {@code authorRole} : le
+     * passager ne reçoit jamais le motif saisi par le chauffeur ou l'opérateur (ADR 0084, décision 3 ; contrat 3.25.0),
+     * mais relit le sien (auteur {@code PASSENGER}). Le back-office et le chauffeur ne sont pas concernés. Règle unique,
+     * appliquée à la construction de toute vue {@code Ride} et {@code RideEvent} (REST, messages STOMP, lectures des
+     * autres modules), donc aussi à la première réponse d'une opération rejouable.
+     *
+     * @param authorRole rôle de l'auteur de l'annulation ({@code cancelledBy.role}, {@code actor.role})
+     */
+    boolean hidesCancellationReasonOf(String authorRole) {
+        return isPassengerOnly() && !Role.PASSENGER.name().equals(authorRole);
     }
 
     /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */

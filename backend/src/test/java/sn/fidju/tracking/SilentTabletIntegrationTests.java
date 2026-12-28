@@ -416,7 +416,7 @@ class SilentTabletIntegrationTests {
         UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
         assertThat(silentTablets.detect()).isEqualTo(1);
 
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = ?::timestamptz, end_odometer_km = 10"
                 + " WHERE id = ?", clock.instant().toString(), shift);
 
         assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts", String.class)).isEqualTo("OPEN");
@@ -558,7 +558,7 @@ class SilentTabletIntegrationTests {
         try {
             Runnable closing = () -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
-                jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz,"
+                jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = ?::timestamptz,"
                         + " end_odometer_km = 10 WHERE id = ?", clock.instant().toString(), shift);
                 closed.countDown();
                 awaitLatch(commit);
@@ -755,14 +755,16 @@ class SilentTabletIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, ?, ?::timestamptz, 0, ?::timestamptz, ?)",
+                        + " end_odometer_km, closed_by_role)"
+                        + " VALUES (?, ?, ?, ?, ?::timestamptz, 0, ?::timestamptz, ?, ?)",
                 id,
                 driver,
                 vehicle,
                 endedAt == null ? "OPEN" : "CLOSED",
                 startedAt.toString(),
                 endedAt == null ? null : endedAt.toString(),
-                endedAt == null ? null : 10L);
+                endedAt == null ? null : 10L,
+                endedAt == null ? null : "DRIVER");
         return id;
     }
 

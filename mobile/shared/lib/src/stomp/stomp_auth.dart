@@ -43,6 +43,12 @@ abstract interface class StompAuth {
   /// Le serveur refuse le compte (`ACCOUNT_DISABLED`) : jetons supprimés,
   /// aucune reconnexion.
   Future<void> accountDisabled(StompCredentials used);
+
+  /// Le serveur refuse le téléphone (`TABLET_REVOKED` ou `TABLET_IDENTITY_REQUIRED`) :
+  /// [reason] est le motif de fin de session que le `403` REST de même code donne
+  /// (`SessionEndReason.tabletRevoked` ou `tabletIdentityRequired`). Jetons supprimés,
+  /// aucune reconnexion.
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason);
 }
 
 /// [StompAuth] adossé à la session de l'app (`SessionController`) : le
@@ -81,6 +87,10 @@ class SessionStompAuth implements StompAuth {
   @override
   Future<void> accountDisabled(StompCredentials used) =>
       _endIfCurrent(SessionEndReason.accountDisabled, used.epoch);
+
+  @override
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason) =>
+      _endIfCurrent(reason, used.epoch);
 
   /// Termine la session seulement si c'est encore celle du `CONNECT` refusé :
   /// le refus concerne ce compte, pas un compte connecté depuis.

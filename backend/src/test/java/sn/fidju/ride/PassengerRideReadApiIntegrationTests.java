@@ -18,6 +18,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -146,9 +149,42 @@ class PassengerRideReadApiIntegrationTests {
                 .andExpect(jsonPath("$.customerLanguage").value(nullValue()))
                 .andExpect(jsonPath("$.cancellation").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
-        // Aucune donnée d'un autre acteur : ni le compte du chauffeur, ni sa note.
+        // Chauffeur inconnu de l'annuaire des comptes : driver nul, sans erreur, et aucun identifiant de service.
         assertThat(body).doesNotContain(driver.toString()).doesNotContain(shift.toString());
         assertThat(JSON.readTree(body).path("driver").isNull()).isTrue();
+    }
+
+    @Test
+    void aPassengerReadsTheIdTheFirstNameAndANullRatingOfAKnownDriverOfItsAcceptedRide() throws Exception {
+        java.sql.Timestamp at = java.sql.Timestamp.from(java.time.Instant.parse("2026-10-01T08:00:00Z"));
+        jdbc.update(
+                "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, '+221700000052', 'Prenomfictif', 'Nomfictif', ARRAY['DRIVER']::varchar(20)[],"
+                        + " true, ?, ?, ?, ?)",
+                driver,
+                at,
+                driver,
+                at,
+                driver);
+        try {
+            UUID ride = insertAppRide(passenger, "ACCEPTEE", "2026-10-30T08:00:00Z", true);
+
+            String body = as(passenger, get(RIDES + "/" + ride))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            JsonNode node = JSON.readTree(body).path("driver");
+            assertThat(node.path("id").asText()).isEqualTo(driver.toString());
+            assertThat(node.path("firstName").asText()).isEqualTo("Prenomfictif");
+            // Aucune note : moins de 5 notes, clé écrite à null.
+            assertThat(node.has("averageRating")).isTrue();
+            assertThat(node.path("averageRating").isNull()).isTrue();
+            assertThat(node.size()).isEqualTo(3);
+            assertThat(body).doesNotContain("Nomfictif").doesNotContain("700000052").doesNotContain(shift.toString());
+        } finally {
+            jdbc.update("DELETE FROM fidju.users WHERE id = ?", driver);
+        }
     }
 
     @Test
@@ -166,10 +202,118 @@ class PassengerRideReadApiIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cancellation.cancelledBy.role").value("DRIVER"))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.userId").value(nullValue()))
-                .andExpect(jsonPath("$.cancellation.reason").value(REASON))
                 .andExpect(jsonPath("$.cancellation.fromStatus").value("ACCEPTEE"))
+                .andExpect(jsonPath("$.cancellation.cancelledAt").exists())
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain(driver.toString());
+        // ADR 0084, décision 3 (contrat 3.25.0) : le motif du chauffeur est absent de la vue du passager.
+        assertThat(JSON.readTree(body).path("cancellation").has("reason")).as("clé reason").isFalse();
+        assertThat(body).doesNotContain(REASON);
+    }
+
+    /** Décision 3 de l'ADR 0084 : détail, liste et journal retirent le motif d'un chauffeur ou d'un opérateur. */
+    @ParameterizedTest(name = "annulation par {0}")
+    @ValueSource(strings = {"DRIVER", "OPERATOR"})
+    void theReasonOfTheDriverOrTheOperatorIsAbsentFromEveryViewOfThePassenger(String author) throws Exception {
+        UUID ride = insertCancelledRide(author, passenger);
+
+        String detail = as(passenger, get(RIDES + "/" + ride)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String list = as(passenger, get(RIDES)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String journal = as(passenger, get(RIDES + "/" + ride + "/events")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode detailCancellation = JSON.readTree(detail).path("cancellation");
+        JsonNode listCancellation = JSON.readTree(list).path("items").path(0).path("cancellation");
+        for (JsonNode cancellation : List.of(detailCancellation, listCancellation)) {
+            assertThat(cancellation.has("reason")).as("clé reason").isFalse();
+            assertThat(cancellation.path("cancelledBy").path("role").asText()).isEqualTo(author);
+            assertThat(cancellation.path("fromStatus").asText()).isEqualTo("ACCEPTEE");
+            assertThat(cancellation.path("cancelledAt").asText()).isEqualTo("2026-10-30T08:05:00Z");
+        }
+        JsonNode cancelEvent = cancelEvent(journal);
+        assertThat(cancelEvent.has("reason")).isTrue();
+        assertThat(cancelEvent.get("reason").isNull()).as("reason du journal").isTrue();
+        assertThat(cancelEvent.path("actor").path("role").asText()).isEqualTo(author);
+        assertThat(cancelEvent.path("fromStatus").asText()).isEqualTo("ACCEPTEE");
+        assertThat(cancelEvent.path("occurredAt").asText()).isEqualTo("2026-10-30T08:05:00Z");
+        for (String body : List.of(detail, list, journal)) {
+            assertThat(body).doesNotContain(REASON);
+        }
+    }
+
+    /** L'autre sens : le motif du chauffeur ou de l'opérateur reste servi au back-office et au chauffeur attribué. */
+    @ParameterizedTest(name = "annulation par {0}, lue par {1}")
+    @CsvSource({"DRIVER,OPERATOR", "DRIVER,DRIVER", "OPERATOR,OPERATOR", "OPERATOR,FLEET_MANAGER", "OPERATOR,SUPPORT"})
+    void theReasonOfTheDriverOrTheOperatorIsStillServedToTheBackOfficeAndTheDriver(String author, String reader)
+            throws Exception {
+        UUID ride = insertCancelledRide(author, passenger);
+        String bearer = reader.equals("DRIVER")
+                ? TestTokens.driverOn(T1).subject(driver.toString()).bearer()
+                : TestTokens.tokenFor(reader).bearer();
+
+        String detail = mvc.perform(get(RIDES + "/" + ride).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String journal = mvc.perform(get(RIDES + "/" + ride + "/events").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat((String) JsonPath.read(detail, "$.cancellation.reason")).isEqualTo(REASON);
+        assertThat(cancelEvent(journal).path("reason").asText()).isEqualTo(REASON);
+    }
+
+    /** Critère 2 : le passager relit son propre motif, dans le détail, la liste et le journal. */
+    @Test
+    void thePassengerStillReadsHisOwnReason() throws Exception {
+        UUID ride = insertCancelledRide("PASSENGER", passenger);
+
+        String detail = as(passenger, get(RIDES + "/" + ride)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String list = as(passenger, get(RIDES)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String journal = as(passenger, get(RIDES + "/" + ride + "/events")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat((String) JsonPath.read(detail, "$.cancellation.reason")).isEqualTo(REASON);
+        assertThat((String) JsonPath.read(list, "$.items[0].cancellation.reason")).isEqualTo(REASON);
+        assertThat(cancelEvent(journal).path("reason").asText()).isEqualTo(REASON);
+    }
+
+    private static JsonNode cancelEvent(String journal) throws Exception {
+        for (JsonNode item : JSON.readTree(journal).path("items")) {
+            if ("ANNULEE".equals(item.path("toStatus").asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("Aucun événement vers ANNULEE dans le journal.");
+    }
+
+    /**
+     * Course du passager annulée depuis {@code ACCEPTEE} par {@code authorRole} le 2026-10-30 à 08:05:00Z, avec le motif
+     * fictif, et son journal (création, acceptation, annulation).
+     */
+    private UUID insertCancelledRide(String authorRole, UUID owner) {
+        UUID ride = insertAppRide(owner, "ANNULEE", "2026-10-30T08:00:00Z", true);
+        UUID author = authorRole.equals("DRIVER") ? driver : authorRole.equals("PASSENGER") ? owner : operator;
+        jdbc.update(
+                "UPDATE fidju.rides SET cancelled_at = '2026-10-30T08:05:00Z', cancelled_by_user_id = ?,"
+                        + " cancelled_by_role = ?, cancellation_reason = ?, cancelled_from_status = 'ACCEPTEE'"
+                        + " WHERE id = ?",
+                author,
+                authorRole,
+                REASON,
+                ride);
+        insertEvent(ride, 1, null, "DEMANDEE", owner, "PASSENGER");
+        insertEvent(ride, 2, "DEMANDEE", "ACCEPTEE", driver, "DRIVER");
+        jdbc.update(
+                "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_user_id,"
+                        + " actor_role, occurred_at, recorded_at) VALUES (?, ?, 3, 'ACCEPTEE', 'ANNULEE', ?, ?,"
+                        + " '2026-10-30T08:05:00Z', '2026-10-30T08:05:01Z')",
+                UUID.randomUUID(),
+                ride,
+                author,
+                authorRole);
+        return ride;
     }
 
     /** Course d'un autre passager, hélée, saisie par l'opérateur, inconnue, mal formée : la même réponse. */

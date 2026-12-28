@@ -64,7 +64,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-7])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-9])(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
@@ -85,6 +85,8 @@
   function duCourse(d) { return d.origine === 'app' ? ui.du(d) : 500; }
   /* Au-delà de cet écart avec le dernier relevé, l'écran avertit avant d'enregistrer (sans refuser) */
   var KM_ECART = 300;
+  /* Actions ajoutées par un fichier à part (window.ACTS_EXT) : parcours 8, fermeture d'un service par le gestionnaire */
+  function acte(nom) { return ACTS[nom] || (window.ACTS_EXT || {})[nom]; }
   var ACTS = {
     dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
     'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; },
@@ -99,7 +101,7 @@
     'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
     paiement: function (v, d) { d.paiement = v; },
     note: function (v, d) { d.note = +v; },
-    connexion: function (v, d) { d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
+    connexion: function (v, d) { d.msPerdue = false; d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
     check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
     km: function (v, d) {
       var cle = S.step === 'km-fin' ? 'kmFin' : 'km';
@@ -188,10 +190,12 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = du; r.mode = 'waveqr'; r.partWave = null; r.statut = 'PAYEE'; r.motif = null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
     },
     /* Déclaration de la part Wave d'un paiement en deux parts : le solde reste à encaisser en espèces */
-    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online) d.file = (d.file || 0) + 1; },
+    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1; },
+    /* « Réessayer l'envoi » avec du réseau et le service de connexion en panne : les actions n'ont pas pu partir (README 63) */
+    fileEssai: function (v, d) { d.fileEssai = true; return false; },
     encaisser: function (v, d) {
       var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? ui.ecartExemple(du - pw) : 0);
       d.montantPaye = m; d.modeFinal = pw ? 'mixte' : 'especes';
@@ -199,14 +203,25 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = m; r.mode = pw ? 'mixte' : 'especes'; r.partWave = pw || null; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
       d.ecart = false; d.motif = null;
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
-    alerteAck: function (v, d) { d.alerteAck = true; },
+    /* Bandeau compact des alertes de sécurité (parcours 6, issue #771) : une seule alerte dépliée à la fois */
+    saDetail: function (v, d) { d.saOuvert = d.saOuvert === v ? null : v; return false; },
+    saLocaliser: function (v, d) { d.saSel = d.saSel === v ? null : v; return false; },
+    saAccuser: function (v, d) { d.saVolet = v; return false; },
+    saFermer: function (v, d) { d.saVolet = null; return false; },
+    saEnvoyer: function (v, d) {
+      d.saVolet = null;
+      /* Alerte gardée (proposition 69) : prise en charge si elle est en cours ; l'accusé d'une alerte perdue la retire */
+      if (v.charAt(0) === 'g') { d.sgAck = d.sgAck || {}; d.sgAck[v] = d.sgHeure || '10:34'; return false; }
+      if (v === 'a1') { d.alerteAck = true; return 'bo-alerte-ack'; }
+      d.saAcc = d.saAcc || {}; d.saAcc[v] = true; return false;
+    },
     /* Étape du suivi d'où part l'alerte du passager : l'annulation et le retour y ramènent */
     alerteDepuis: function (v, d) { d.alerteDepuis = v; },
     remis: function (v, d) {
@@ -224,8 +239,143 @@
       if (n !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
       d.commErreur = false; d.remiseValidee = true; return 'bo-remise-validee';
     },
+    /* Annulation par le chauffeur (cancelRide) : sans réseau ou sans motif, rien ne part ; le refus 409 est simulé par le parcours */
+    annulerCourse: function (v, d) {
+      if (!S.online || !(d.annMotif || '').trim()) return false;
+      var k = d.annDepuis === 'c-surplace' ? 'c-annuler-sp' : 'c-annuler';
+      /* Renvoi depuis l'état « non confirmée » : même motif, la demande aboutit */
+      if (d.annIncertain) { d.annIncertain = null; d.annMotif = ''; return 'c-annulee'; }
+      if (d.annSimule409) return 'c-annuler-refus';
+      /* Réponse qui n'arrive pas : réseau perdu pendant l'envoi (le téléphone passe hors réseau) ou serveur occupé */
+      if (d.annSimuleIncertain) {
+        var q = d.annSimuleIncertain; d.annSimuleIncertain = null;
+        if (q === 'reseau') S.online = false;
+        return k + '-incertain';
+      }
+      d.annMotif = '';
+      return 'c-annulee';
+    },
+    /* Signalement d'un passager (L1-SAF-02, issue #635) : la porte d'entrée pose l'écran d'origine ; sans réseau ou sans texte, rien ne part ;
+       l'envoi passe par l'état « envoi en cours », dont la réponse (enregistré, 409, 403, 404) est jouée par le parcours */
+    sigOuvrir: function (v, d) { d.sigDepuis = v; d.sigTexte = ''; d.sigFait = false; d.sigReprise = false; return v === 'c-annulee' ? 'c-signaler-an' : 'c-signaler'; },
+    sigEnvoyer: function (v, d) {
+      if (!S.online || !(d.sigTexte || '').trim()) return false;
+      if (d.sigReprise) return 'sig-reprise-envoi';
+      return d.sigDepuis === 'c-annulee' ? 'c-signaler-an-envoi' : 'c-signaler-envoi';
+    },
+    /* Avis « signalement non envoyé » (proposition 66) : refaire rouvre la saisie, vide ; l'abandon retire l'avis */
+    sigRefaire: function (v, d) { d.sigDepuis = d.sigPerdu.depuis; d.sigTexte = ''; d.sigFait = false; d.sigReprise = true; },
+    sigAbandon: function (v, d) { d.sigPerdu = null; d.sigReprise = false; d.sigPerduPaye = false; d.sigTexte = ''; },
+    sigRetour: function (v, d) { d.sigTexte = ''; d.sigFait = false; },
+    /* Annulation par le passager (L1-RID-04, issue #652, proposition 59) : la porte d'entrée pose l'étape d'origine (recherche, attente de
+       l'opérateur, ACCEPTEE ou SUR_PLACE), efface les états d'une annulation précédente et ouvre la confirmation. Sans réseau ou sans
+       motif, rien ne part ; l'envoi passe par « annulation en cours », dont la réponse (annulée, refus, non confirmée) est jouée par le parcours. */
+    annulerOuvrir: function (v, d) {
+      d.paDepuis = v; d.paRefus = null;
+      /* Doute gardé : une annulation restée non confirmée n'est effacée que par une relecture réussie de la course. Rouvrir l'écran avant
+         cela montre de nouveau « Annulation non confirmée », avec la même raison et la même clé d'idempotence, jamais « votre course n'est pas annulée ». */
+      if (d.paIncertain || d.paDoute) { d.paIncertain = d.paIncertain || d.paDoute; return 'annuler-incertain'; }
+      d.paMotif = ''; d.paRenvoi = false; return 'annuler';
+    },
+    annulerConfirmer: function (v, d) {
+      if (!S.online || (!d.paMotif && !d.paIncertain)) return false;
+      /* Renvoi après une annulation non confirmée : un refus reçu ensuite ne peut pas dire que le premier envoi n'est pas parti */
+      var renvoi = !!d.paIncertain;
+      /* Le doute survit au renvoi : un refus reçu ensuite (401, 403, 404, 400, 409) ne le lève pas, seule une relecture réussie le fait */
+      if (renvoi) d.paDoute = d.paIncertain;
+      d.paIncertain = null;
+      return renvoi ? 'annuler-renvoi' : 'annuler-envoi';
+    },
+    /* « Retour au suivi » relit la course. Relecture réussie (réseau présent) : l'état de la course fait foi, le doute est levé. Sans réseau,
+       la relecture échoue : le doute est gardé (non confirmée, même raison, même clé). */
+    annulerRetour: function (v, d) {
+      d.paRefus = null;
+      if ((d.paIncertain || d.paDoute) && !S.online) return;
+      d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false;
+    },
+    /* Note de la course (L1-SAF-02, issue #704, proposition 62) : sans réseau ou sans étoile, rien ne part (« Envoyer et terminer » inactif) ; l'envoi passe par
+       « Envoi de la note… », dont la réponse (enregistrée, refus, non confirmée) est jouée par le parcours. « Réessayer l'envoi » reprend la même clé d'idempotence. */
+    noterEnvoyer: function (v, d) {
+      if (!S.online || (!d.note && !d.noIncertain)) return false;
+      var renvoi = !!d.noIncertain;
+      d.noIncertain = null;
+      return renvoi ? 'payee-renvoi' : 'payee-envoi';
+    },
+    annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
+    /* Mise en service du téléphone de test (recette, ADR 0087, proposition 61). « Coller » : le prototype ne lit pas le presse-papiers, il colle
+       un identifiant fictif. « Valider » : l'identifiant doit avoir la forme fidju-tablette-<UUID en minuscules> ; sinon rien n'est enregistré. */
+    msColler: function (v, d) { d.msId = window.MS_ID; d.msErr = false; return false; },
+    msValider: function (v, d) {
+      var id = (d.msId || '').trim();
+      if (!id) return false;
+      if (!/^fidju-tablette-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { d.msErr = true; return false; }
+      d.msErr = false; d.msId = id; return 'ms-prepare';
+    },
     noop: function () { return false; }
   };
+
+  /* Saisie du motif d'annulation : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-motif')) return;
+    S.d.annMotif = el.value;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-ann-ok]');
+    if (btn) { btn.disabled = vide || !S.online; btn.setAttribute('aria-disabled', String(vide || !S.online)); }
+    var cpt = document.getElementById('ann-compte');
+    if (cpt) cpt.textContent = t('d.ann.compte', { n: el.value.length });
+    var rs = document.getElementById('ann-raison');
+    if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.ann.vide' : 'd.ann.pret') + '</span>';
+  });
+
+  /* Choix du motif de l'annulation du passager : mise à jour du choix, du bouton et de la raison sans refaire le rendu (la zone garde son défilement) */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest && ev.target.closest('[data-motif-choix]');
+    if (!el || el.disabled) return;
+    S.d.paMotif = el.getAttribute('data-motif-choix');
+    document.querySelectorAll('[data-motif-choix]').forEach(function (b) { var on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    var btn = document.querySelector('[data-ann-ok]');
+    if (btn) { btn.disabled = !S.online; btn.setAttribute('aria-disabled', String(!S.online)); }
+    var rs = document.getElementById('ann-raison'), pg = document.querySelector('.p-annuler');
+    if (rs && S.online) rs.innerHTML = ic('valide', 22) + '<span>' + t(pg && pg.getAttribute('data-attribuee') === 'true' ? 'p.ann.preteCourse' : 'p.ann.preteDemande') + '</span>';
+  });
+
+  /* Saisie du commentaire de la note : le compteur se met à jour sans refaire le rendu (le champ garde le focus) ; le commentaire reste facultatif */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-note-comm')) return;
+    S.d.noComm = el.value;
+    var cpt = document.getElementById('note-compte');
+    if (cpt) cpt.textContent = t('p.note.compte', { n: el.value.length });
+  });
+
+  /* Saisie de l'identifiant de la mise en service : le bouton, la raison et le refus se mettent à jour sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-ms')) return;
+    S.d.msId = el.value; S.d.msErr = false;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-ms-ok]');
+    if (btn) { btn.disabled = vide; btn.setAttribute('aria-disabled', String(vide)); }
+    var rs = document.getElementById('ms-raison');
+    if (rs) rs.innerHTML = ic(vide ? 'info' : 'cadenas', 22) + '<span>' + t(vide ? 'd.ms.vide' : 'd.ms.pret') + '</span>';
+    var champ = el.closest('.champ'); if (champ) champ.classList.remove('ms-err');
+    var refus = document.querySelector('.ms-refus'); if (refus) refus.remove();
+  });
+
+  /* Saisie du signalement : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-sig')) return;
+    S.d.sigTexte = el.value;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-sig-ok]');
+    if (btn) { btn.disabled = vide || !S.online; btn.setAttribute('aria-disabled', String(vide || !S.online)); }
+    var cpt = document.getElementById('sig-compte');
+    if (cpt) cpt.textContent = t('d.sig.compte', { n: el.value.length });
+    var rs = document.getElementById('sig-raison');
+    if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.sig.vide' : 'd.sig.pret') + '</span>';
+  });
 
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('button, [data-go], [data-act], [data-toast], [data-net]');
@@ -239,7 +389,7 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.act) ACTS[vr.act](vr.v, S.d);
+      if (vr.act) acte(vr.act)(vr.v, S.d);
       if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
@@ -247,12 +397,13 @@
       var ev = evtDe(trouve(S.pid).etapes[S.step]);
       if (!ev) return;
       assigne(S.d, ev.set);
+      if (ev.net === true) S.online = true; else if (ev.net === false) S.online = false;
       return va(ev.go);
     }
     if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
     var suite = el.getAttribute('data-go');
     if (el.hasAttribute('data-act')) {
-      var f = ACTS[el.getAttribute('data-act')];
+      var f = acte(el.getAttribute('data-act'));
       if (!f) { console.error('Action inconnue : ' + el.getAttribute('data-act')); return; }
       var r = f(el.getAttribute('data-v'), S.d);
       if (r === false) return rendu();
@@ -272,6 +423,7 @@
   function rendu() {
     if (!S.pid) { racine.innerHTML = pageAccueil(); document.title = 'FIDJU — prototype des parcours'; window.scrollTo(0, 0); return; }
     racine.innerHTML = pageLecteur();
+    ui.indices(racine);
     var p = trouve(S.pid);
     document.title = 'FIDJU — Parcours ' + p.num + ' · ' + p.titre;
     echelle();
@@ -285,16 +437,19 @@
 
   function pageAccueil() {
     var P = window.PARCOURS;
-    var cartes = P.map(function (p) {
+    var cartesDe = function (liste) { return liste.map(function (p) {
       var apps = p.appareils.map(function (a) { return '<span class="puce-app">' + ic(a === 'bo' ? 'carte' : 'mobile', 16) + { tel: 'Passager', chf: 'Chauffeur', bo: 'Back-office' }[a] + '</span>'; }).join('');
       return '<article class="carte-parcours"><div class="cp-tete"><span class="cp-num">' + p.num + '</span><div><h3>' + p.titre + '</h3><small>' + p.acteur + '</small></div></div>' +
         '<p>' + p.resume + '</p><div class="cp-apps">' + apps + '</div>' +
         '<div class="cp-err"><b>Cas à tester</b><ul>' + p.erreurs.map(function (e) { return '<li>' + e + '</li>'; }).join('') + '</ul></div>' +
         '<button type="button" class="btn btn-p cp-btn" data-demarre="' + p.id + '">Jouer le parcours ' + p.num + ic('suivant', 20) + '</button></article>';
-    }).join('');
+    }).join(''); };
+    /* Les sept parcours clés, puis les écrans complémentaires (parcours 8 et suivants), hors de la matrice des cinq écrans de référence */
+    var cartes = cartesDe(P.filter(function (p) { return p.num <= 7; }));
+    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }));
     var refs = window.PARCOURS_REF;
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
-      P.map(function (p) {
+      P.filter(function (p) { return p.num <= 7; }).map(function (p) {
         var c = couverture(p);
         var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
         return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
@@ -305,6 +460,7 @@
       '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone du passager 390 × 844, téléphone du chauffeur en portrait 360 × 800 (ADR 0056), back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
       '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Textes en français seul (ADR 0057)</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
       '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
+      (complementaires ? '<h2 class="pa-h2">Écrans complémentaires, hors des sept parcours</h2><div class="grille-parcours">' + complementaires + '</div>' : '') +
       '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
       '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
       '<div class="toast-page" role="status"></div></div>';
@@ -351,6 +507,7 @@
       '<span class="tag-ref">' + (e.ref ? 'Écran de référence ' + e.ref + ' · ' + window.PARCOURS_REF[e.ref] : 'Écran complémentaire') + '</span></div>' +
       '<p>' + e.note + '</p>' +
       (!S.online && e.hl ? '<p class="pn-hl">' + ic('horsreseau', 18) + '<span>' + e.hl + '</span></p>' : '') +
+      (S.d.panneCnx && e.panne ? '<p class="pn-hl">' + ic('info', 18) + '<span>' + e.panne + '</span></p>' : '') +
       (fin ? '' : (evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + evt.label + '</span></button>' : '') +
         (estDernier ? '<button type="button" class="btn btn-p pn-evt" data-go="fin">' + ic('valide', 20) + 'Terminer le parcours</button>' : '') +
         (!evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +

@@ -22,6 +22,23 @@ export interface Config {
   kcAdminUser: string;
   /** Mot de passe de ce compte, ou `undefined` : l'utilitaire le cherche alors dans `infra/.env.example` (valeur publique). */
   kcAdminPassword: string | undefined;
+  /**
+   * Pause de détection de la tablette silencieuse, en secondes : intervalle entre deux passes du cœur
+   * (`fidju.tracking.silent-tablet-check-interval`, 30 s par défaut, valeur technique). Les scénarios de l'alerte
+   * attendent « délai saisi + cette pause » ; si la pile de développement règle une autre valeur, la donner ici
+   * (`FIDJU_E2E_SILENT_CHECK_SECONDS`) pour ne pas conclure trop tôt.
+   */
+  silentTabletCheckSeconds: number;
+  /**
+   * Port du bouchon local de l'API de LAfricaMobile (`outils/faux-sms.ts`), sur `127.0.0.1`. Le cœur est lancé avec
+   * l'adresse `http://127.0.0.1:<port>/` (`FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL`) : même valeur des deux côtés.
+   */
+  smsBouchonPort: number;
+  /**
+   * Chemin du journal du cœur (`FIDJU_E2E_JOURNAL_COEUR`), si le scénario de connexion du passager peut le relire pour
+   * y chercher un jeton, un code ou un numéro. Absent : cette partie du critère 5 n'est pas jouée et le rapport le dit.
+   */
+  journalCoeur: string | undefined;
 }
 
 function sansBarreFinale(valeur: string): string {
@@ -33,6 +50,11 @@ function booleen(valeur: string | undefined, parDefaut: boolean): boolean {
     return parDefaut;
   }
   return ['1', 'true', 'oui', 'yes'].includes(valeur.trim().toLowerCase());
+}
+
+function entierPositif(valeur: string | undefined, parDefaut: number): number {
+  const lu = Number(valeur);
+  return valeur !== undefined && Number.isInteger(lu) && lu > 0 ? lu : parDefaut;
 }
 
 /** Déduit l'adresse STOMP de l'adresse du cœur : `http://hôte:port` devient `ws://hôte:port/ws`. */
@@ -52,5 +74,8 @@ export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
     createServiceAreaIfMissing: booleen(env['FIDJU_E2E_CREATE_SERVICE_AREA'], true),
     kcAdminUser: env['FIDJU_E2E_KC_ADMIN_USER'] ?? 'admin',
     kcAdminPassword: env['FIDJU_E2E_KC_ADMIN_PASSWORD'],
+    silentTabletCheckSeconds: entierPositif(env['FIDJU_E2E_SILENT_CHECK_SECONDS'], 30),
+    smsBouchonPort: entierPositif(env['FIDJU_E2E_SMS_STUB_PORT'], 18090),
+    journalCoeur: env['FIDJU_E2E_JOURNAL_COEUR'] || undefined,
   };
 }

@@ -28,6 +28,7 @@ import sn.fidju.ride.RidePaymentUpdates.SucceededPayment;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
+import sn.fidju.shared.WaveQrPaymentSetting;
 
 /**
  * Ordre des contrôles et effets de {@code PaymentService#declareWaveQr} (L1-RID-03) avec des collaborateurs simulés :
@@ -59,7 +60,8 @@ class WaveQrPaymentServiceTests {
         cashHandovers = mock(CashHandovers.class);
         payments = mock(PaymentRepository.class);
         service = new PaymentService(
-                rides, cashHandovers, payments, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC));
+                rides, cashHandovers, payments, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC),
+                new WaveQrPaymentSetting("true"));
         reader = new PaymentReader(driver, Set.of("ROLE_DRIVER"));
         when(payments.cancelPendingWaveOfRide(rideId)).thenReturn(List.of());
         when(rides.applySucceededPayment(eq(rideId), any())).thenReturn(true);
@@ -191,6 +193,78 @@ class WaveQrPaymentServiceTests {
         assertRefused(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH, order(0L));
         // Le prix annoncé (500) n'est pas le montant dû (400).
         assertRefused(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH, order(500L));
+    }
+
+    // ---------------------------------------------------------------- réglage inactif (ADR 0089)
+
+    private void withSetting(String value) {
+        service = new PaymentService(
+                rides, cashHandovers, payments, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC),
+                new WaveQrPaymentSetting(value));
+    }
+
+    @Test
+    void anInactiveSettingRefusesTheDeclarationAndWritesNothing() {
+        for (String value : List.of("false", "", "  ", "FALSE")) {
+            withSetting(value);
+            when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.TERMINEE, driver, vehicle)));
+
+            assertRefused(PaymentErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE, order(400L));
+        }
+    }
+
+    @Test
+    void anInactiveSettingDoesNotCancelThePendingWavePaymentNorTouchTheCashHandover() {
+        withSetting("false");
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.TERMINEE, driver, vehicle)));
+
+        assertRefused(PaymentErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE, order(400L));
+
+        verify(payments, never()).cancelPendingWaveOfRide(any());
+        verifyNoInteractions(cashHandovers);
+    }
+
+    @Test
+    void anInactiveSettingIsCheckedAfterTheAccessChecks() {
+        withSetting("false");
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.empty());
+        assertRefused(PaymentErrorCode.RESOURCE_NOT_FOUND, order(400L));
+
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.TERMINEE, otherDriver, vehicle)));
+        assertRefused(PaymentErrorCode.RESOURCE_NOT_FOUND, order(400L));
+
+        when(rides.lockForPayment(rideId))
+                .thenReturn(Optional.of(ride(RideStatus.TERMINEE, driver, UUID.randomUUID())));
+        assertRefused(PaymentErrorCode.RESOURCE_NOT_FOUND, order(400L));
+    }
+
+    @Test
+    void anInactiveSettingIsCheckedAfterAlreadyPaidAndTheStatus() {
+        withSetting("false");
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.PAYEE, driver, vehicle)));
+        assertRefused(PaymentErrorCode.PAYMENT_ALREADY_COMPLETED, order(400L));
+
+        for (RideStatus status : List.of(RideStatus.ACCEPTEE, RideStatus.SUR_PLACE, RideStatus.EN_COURSE, RideStatus.ANNULEE)) {
+            when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(status, driver, vehicle)));
+            assertRefused(PaymentErrorCode.PAYMENT_NOT_ALLOWED_IN_STATUS, order(400L));
+        }
+    }
+
+    @Test
+    void anInactiveSettingIsCheckedBeforeTheAmount() {
+        withSetting("false");
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.TERMINEE, driver, vehicle)));
+
+        // Montant faux ET réglage inactif : c'est le refus du moyen de paiement qui prime.
+        assertRefused(PaymentErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE, order(1L));
+    }
+
+    @Test
+    void anActiveSettingStillChecksTheAmount() {
+        withSetting("true");
+        when(rides.lockForPayment(rideId)).thenReturn(Optional.of(ride(RideStatus.TERMINEE, driver, vehicle)));
+
+        assertRefused(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH, order(1L));
     }
 
     /** Un refus n'écrit rien, n'annule rien et n'appelle ni le module Courses (écriture) ni la remise de caisse. */

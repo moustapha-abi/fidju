@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/live_providers.dart';
 import '../order/order_controller.dart';
 import '../order/order_models.dart';
+import 'driver_position.dart';
 import 'ride_live.dart';
 import 'tracked_ride.dart';
 
@@ -49,16 +51,61 @@ enum TrackingIssue {
   notFound,
 }
 
-/// État du suivi : la dernière course connue, et le problème de la dernière relecture.
+/// État du suivi : la dernière course connue, le problème de la dernière relecture, et la
+/// dernière position du chauffeur (L1-RID-04, `docs/api/websocket.md`, section 3.5).
+///
+/// La position n'existe qu'en mémoire, pour la course suivie, de `ACCEPTEE` à `EN_COURSE`.
+/// Tout état construit sans elle l'efface : course changée, session fermée, fin de course.
 class TrackingState {
   /// Crée un état.
-  const TrackingState({this.ride, this.issue});
+  const TrackingState({
+    this.ride,
+    this.issue,
+    this.position,
+    this.positionLive = false,
+    this.positionStale = false,
+    this.positionUnavailable = false,
+  });
 
   /// Dernier état connu de la course ; `null` sans course commandée ou sans session.
   final TrackedRide? ride;
 
   /// Problème de la dernière relecture ; `null` quand elle a réussi.
   final TrackingIssue? issue;
+
+  /// Dernière position du chauffeur reçue pour la course suivie ; `null` tant qu'aucune n'est
+  /// arrivée, et après toute fin de suivi.
+  final DriverPosition? position;
+
+  /// Vrai quand [position] a été reçue sur l'abonnement actuellement ouvert, depuis moins de
+  /// [driverPositionStaleDelay] : la position est alors « en direct ». Faux dès que le direct
+  /// est coupé ou fermé, ou que ce délai est passé : la dernière position connue reste
+  /// montrée, présentée comme ancienne, jamais comme actuelle.
+  final bool positionLive;
+
+  /// Vrai quand [position] est ancienne parce qu'aucune nouvelle position n'est arrivée
+  /// pendant [driverPositionStaleDelay], le direct restant ouvert. Une coupure du direct le
+  /// remet à faux : l'écran dit alors « Direct coupé ».
+  final bool positionStale;
+
+  /// Vrai quand la position n'est plus demandée pour cette course : le plafond de refus
+  /// consécutifs est atteint (étape 8). Le suivi du statut continue seul ; l'écran dit que la
+  /// position n'est pas disponible, et non qu'elle n'est « pas encore arrivée ».
+  final bool positionUnavailable;
+
+  /// Même position, autre course ou autre problème.
+  TrackingState withRide(TrackedRide? ride, TrackingIssue? issue) => TrackingState(
+    ride: ride,
+    issue: issue,
+    position: position,
+    positionLive: positionLive,
+    positionStale: positionStale,
+    positionUnavailable: positionUnavailable,
+  );
+
+  /// Aucune coordonnée dans le texte (journaux, rapports d'erreur).
+  @override
+  String toString() => 'TrackingState(${ride?.status}, position masquée)';
 }
 
 /// Suit la course commandée ou retrouvée (`orderProvider`).
@@ -96,6 +143,9 @@ class TrackingState {
 class RideTrackingController extends Notifier<TrackingState> {
   Timer? _timer;
   bool _reading = false;
+
+  /// Terminé quand la lecture en cours finit ; `null` sans lecture en cours.
+  Completer<void>? _readDone;
   bool _active = false;
   int _skippedTicks = 0;
 
@@ -116,6 +166,32 @@ class RideTrackingController extends Notifier<TrackingState> {
 
   /// Tours de relecture sautés depuis la dernière relecture de sécurité.
   int _liveTicks = 0;
+
+  /// Abonnement à la position du chauffeur (facultatif, ouvert après la relecture REST).
+  StompSubscription? _positionSubscription;
+  String? _positionRideId;
+
+  /// Court depuis la dernière position reçue en direct ([driverPositionStaleDelay]).
+  Timer? _staleTimer;
+
+  /// Vrai tant que le délai de péremption d'une position court.
+  @visibleForTesting
+  bool get staleTimerPending => _staleTimer?.isActive ?? false;
+
+  /// Numéro de la connexion ouverte : il change à chaque `CONNECTED`.
+  int _connectionEpoch = 0;
+
+  /// Numéro de la connexion dont l'état de course a été relu par REST après l'abonnement
+  /// au statut (section 5, étapes 4 et 5). L'abonnement à la position n'est permis que
+  /// lorsqu'il égale [_connectionEpoch].
+  int _syncedEpoch = -1;
+
+  /// Refus consécutifs de la position pour [_refusedRideId] (étape 8).
+  int _positionRefusals = 0;
+  String? _refusedRideId;
+
+  /// Course dont la position n'est plus demandée après trop de refus : le statut continue.
+  String? _positionGaveUpRideId;
 
   /// La session s'est fermée depuis la dernière course suivie.
   bool _sessionEnded = false;
@@ -229,6 +305,7 @@ class RideTrackingController extends Notifier<TrackingState> {
     _resyncPending = false;
     _cancelTimer();
     _closeLive();
+    _forgetPositionLater();
   }
 
   /// Suspend le suivi : l'app passe en arrière-plan. Plus de relecture, direct
@@ -239,6 +316,8 @@ class RideTrackingController extends Notifier<TrackingState> {
     _resyncPending = false;
     _cancelTimer();
     _closeLive();
+    // Arrière-plan : la position n'est ni montrée ni gardée en mémoire.
+    _syncPosition();
   }
 
   /// Reprend le suivi au retour au premier plan : direct rouvert et relecture
@@ -278,50 +357,83 @@ class RideTrackingController extends Notifier<TrackingState> {
     return math.max(1, (safety / poll).ceil());
   }
 
-  /// Relit la course et applique l'état reçu s'il est plus récent.
+  /// Relit la course et applique l'état reçu s'il est plus récent. Rend `true` quand
+  /// le cœur a répondu pour la course suivie (relecture réussie), `false` sinon :
+  /// échec, course close, lecture déjà en cours ou course changée entre-temps.
   ///
   /// [resync] : relecture demandée par le direct après (ré)abonnement ; si une
   /// lecture est déjà en cours, une autre repart derrière elle, car la lecture en
   /// cours a pu partir avant l'abonnement.
-  Future<void> refresh({bool resync = false}) async {
-    if (!ref.mounted) return;
+  Future<bool> refresh({bool resync = false}) async {
+    if (!ref.mounted) return false;
     final TrackedRide? current = state.ride;
-    if (current == null || current.isClosed) return;
+    if (current == null || current.isClosed) return false;
     if (_reading) {
       if (resync) _resyncPending = true;
-      return;
+      return false;
     }
     _reading = true;
+    final Completer<void> done = _readDone = Completer<void>();
+    bool read = false;
     final int epoch = ref.read(sessionControllerProvider.notifier).sessionEpoch;
+    // Une lecture qui part sur une connexion ouverte, après son abonnement au statut,
+    // est la resynchronisation qui autorise l'abonnement à la position (étapes 4 à 7).
+    final int connectionAtStart = _liveConnected ? _connectionEpoch : -2;
     try {
       final TrackedRide fresh = await ref.read(rideApiProvider).getRide(current.id);
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       final TrackedRide? known = state.ride;
       // La course suivie a changé pendant la lecture : cette réponse n'est plus la bonne.
-      if (known == null || known.id != fresh.id) return;
+      if (known == null || known.id != fresh.id) return false;
       final TrackedRide applied = fresh.revision > known.revision ? fresh : known;
-      state = TrackingState(ride: applied);
+      state = state.withRide(applied, null);
+      read = true;
       if (applied.isClosed) {
         _cancelTimer();
         _closeLive();
       }
+      if (_liveConnected && connectionAtStart == _connectionEpoch) _syncedEpoch = connectionAtStart;
+      _syncPosition();
     } on TrackingFailure catch (failure) {
-      if (!ref.mounted || _staleRead(current, epoch)) return;
+      if (!ref.mounted || _staleRead(current, epoch)) return false;
       _fail(failure);
     } on Object {
       // Cause imprévue : dernier état connu gardé, la relecture continue.
-      if (!ref.mounted || _staleRead(current, epoch)) return;
+      if (!ref.mounted || _staleRead(current, epoch)) return false;
       final TrackedRide? known = state.ride;
-      if (known == null || known.id != current.id) return;
-      state = TrackingState(ride: known, issue: TrackingIssue.unavailable);
+      if (known == null || known.id != current.id) return false;
+      state = state.withRide(known, TrackingIssue.unavailable);
     } finally {
       _reading = false;
+      if (identical(_readDone, done)) _readDone = null;
+      if (!done.isCompleted) done.complete();
       // Relecture différée : seulement si le suivi est encore actif au premier plan.
       if (_resyncPending) {
         _resyncPending = false;
         if (ref.mounted && _active && !_paused) unawaited(refresh());
       }
     }
+    return read;
+  }
+
+  /// Relit la course à la demande du passager (« Retour au suivi » après une annulation
+  /// dont l'issue est incertaine). Une lecture déjà partie a pu précéder l'annulation :
+  /// elle est attendue, puis une lecture neuve part. Rend `true` seulement si le cœur a
+  /// répondu pour la course suivie.
+  Future<bool> reload() async {
+    final Completer<void>? pending = _readDone;
+    if (pending != null) await pending.future;
+    return refresh();
+  }
+
+  /// Applique une course reçue en réponse à une demande du passager (`200` de
+  /// `cancelRide`), avec la règle de fusion du contrat : un état dont la `revision`
+  /// n'est pas plus grande que celle déjà appliquée est ignoré.
+  void applyRide(TrackedRide incoming) {
+    if (!ref.mounted) return;
+    final TrackedRide? known = state.ride;
+    if (known == null || known.id != incoming.id || incoming.revision <= known.revision) return;
+    _applyIncoming(incoming);
   }
 
   // --- direct (STOMP) ---------------------------------------------------------
@@ -343,6 +455,8 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (_liveRideId != current.id) {
       final StompSubscription? previous = _liveSubscription;
       if (previous != null) client.unsubscribe(previous);
+      // Autre course : l'ancienne position n'est plus suivie ; `_syncPosition` l'efface.
+      _dropPositionSubscription();
       final String rideId = current.id;
       _liveSubscription = client.subscribe(
         rideStatusTopic(rideId),
@@ -357,7 +471,10 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (client.status == StompStatus.connected) {
       _liveConnected = true;
       _liveTicks = 0;
-      if (subscribed) unawaited(refresh(resync: true));
+      if (subscribed) {
+        _connectionEpoch++;
+        unawaited(refresh(resync: true));
+      }
     }
   }
 
@@ -373,8 +490,18 @@ class RideTrackingController extends Notifier<TrackingState> {
     _liveRideId = null;
     _liveConnected = false;
     _liveTicks = 0;
+    // Le client est arrêté plus bas : la position n'a plus d'abonnement. Elle est effacée
+    // de l'état par `_syncPosition` (jamais ici : cette méthode peut tourner dans `build`).
+    final StompSubscription? position = _positionSubscription;
+    _positionSubscription = null;
+    _positionRideId = null;
+    _cancelStaleTimer();
+    _positionRefusals = 0;
+    _refusedRideId = null;
+    _positionGaveUpRideId = null;
     if (statuses != null) unawaited(statuses.cancel());
     if (client == null) return;
+    if (position != null && position.isActive) client.unsubscribe(position);
     if (subscription != null) client.unsubscribe(subscription);
     unawaited(client.stop());
   }
@@ -385,8 +512,170 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (connected == _liveConnected) return;
     _liveConnected = connected;
     _liveTicks = 0;
-    // Ordre de la section 5 : abonné, puis relecture REST, puis fusion.
-    if (connected) unawaited(refresh(resync: true));
+    if (connected) {
+      // Ordre de la section 5 : abonné au statut, puis relecture REST, puis fusion, puis
+      // seulement la position (`_syncPosition`, appelée à la fin de la relecture).
+      _connectionEpoch++;
+      unawaited(refresh(resync: true));
+    } else {
+      // Direct coupé : le client ne renverra pas la position à la reconnexion. La dernière
+      // position connue reste, présentée comme ancienne.
+      _dropPositionSubscription();
+      _markPositionOld();
+    }
+  }
+
+  // --- position du chauffeur (section 3.5) -------------------------------------
+
+  /// Abonne ou désabonne la position selon l'état appliqué de la course.
+  ///
+  /// Abonnement seulement si : la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`,
+  /// l'écran est ouvert au premier plan, le direct est ouvert, et l'état de la course a été
+  /// relu par REST depuis l'abonnement au statut de cette connexion (étapes 4 à 7). Sinon
+  /// la position est désabonnée ; hors des statuts, le suivi, le premier plan ou le direct,
+  /// elle est aussi effacée de l'état. Un refus ou une panne de la position ne touche ni
+  /// au statut ni à la relecture.
+  void _syncPosition() {
+    if (!ref.mounted) return;
+    final TrackedRide? ride = state.ride;
+    final StompClient? client = _liveClient;
+    if (ride == null ||
+        !ride.hasDriverPosition ||
+        client == null ||
+        !_active ||
+        _paused) {
+      _dropPositionSubscription();
+      _clearPosition();
+      return;
+    }
+    final StompSubscription? current = _positionSubscription;
+    if (current != null) {
+      if (_positionRideId != ride.id) {
+        _dropPositionSubscription();
+        _clearPosition();
+      } else if (!current.isActive) {
+        _dropPositionSubscription();
+        _markPositionOld();
+      }
+    }
+    if (_positionSubscription != null) return;
+    if (!_liveConnected || _syncedEpoch != _connectionEpoch) return;
+    if (_positionGaveUpRideId == ride.id) return;
+    final String rideId = ride.id;
+    _positionSubscription = client.subscribeOptional(
+      driverPositionTopic(rideId),
+      (StompMessage message) => _onPositionMessage(rideId, message),
+      onRefused: () => _onPositionRefused(rideId, client),
+    );
+    if (_positionSubscription != null) _positionRideId = rideId;
+  }
+
+  /// Message de position : appliqué s'il est bien formé, pour la course suivie, et plus
+  /// récent que la position déjà montrée (règle 5 de la section 2, par `recordedAt` : jamais
+  /// par l'horloge du téléphone).
+  void _onPositionMessage(String rideId, StompMessage message) {
+    if (!ref.mounted) return;
+    final TrackedRide? ride = state.ride;
+    if (ride == null || ride.id != rideId || _positionRideId != rideId) return;
+    if (!ride.hasDriverPosition) return;
+    final DriverPosition? incoming = DriverPosition.fromEnvelope(message.envelope, rideId: rideId);
+    if (incoming == null) return;
+    final DriverPosition? known = state.position;
+    if (known != null && !incoming.recordedAt.isAfter(known.recordedAt)) return;
+    _positionRefusals = 0;
+    state = TrackingState(
+      ride: ride,
+      issue: state.issue,
+      position: incoming,
+      positionLive: true,
+    );
+    _cancelStaleTimer();
+    _staleTimer = Timer(driverPositionStaleDelay, _onPositionStale);
+  }
+
+  /// Aucune nouvelle position depuis [driverPositionStaleDelay] : la dernière reste montrée,
+  /// comme ancienne. L'abonnement reste ouvert, la position suivante la remet en direct.
+  void _onPositionStale() {
+    _staleTimer = null;
+    if (!ref.mounted || !state.positionLive) return;
+    state = TrackingState(
+      ride: state.ride,
+      issue: state.issue,
+      position: state.position,
+      positionStale: true,
+    );
+  }
+
+  void _cancelStaleTimer() {
+    _staleTimer?.cancel();
+    _staleTimer = null;
+  }
+
+  /// Refus de la position (`FORBIDDEN`, étape 8) : le client a déjà résilié l'abonnement et
+  /// reprend la session avec le délai croissant ; la relecture suivante dira si la course est
+  /// encore dans les statuts. Après le plafond de refus consécutifs, la position n'est plus
+  /// demandée pour cette course et le statut continue seul.
+  void _onPositionRefused(String rideId, StompClient client) {
+    _positionSubscription = null;
+    _positionRideId = null;
+    _cancelStaleTimer();
+    if (!ref.mounted) return;
+    if (_refusedRideId != rideId) {
+      _refusedRideId = rideId;
+      _positionRefusals = 0;
+    }
+    _positionRefusals++;
+    if (_positionRefusals >= client.maxConsecutiveRefusals) {
+      _positionGaveUpRideId = rideId;
+      final TrackingState current = state;
+      if (current.ride?.id == rideId) {
+        state = TrackingState(
+          ride: current.ride,
+          issue: current.issue,
+          position: current.position,
+          positionUnavailable: true,
+        );
+        return;
+      }
+    }
+    _markPositionOld();
+  }
+
+  /// Résilie l'abonnement à la position, sans toucher à l'état affiché.
+  void _dropPositionSubscription() {
+    final StompSubscription? subscription = _positionSubscription;
+    _positionSubscription = null;
+    _positionRideId = null;
+    _cancelStaleTimer();
+    if (subscription != null && subscription.isActive) _liveClient?.unsubscribe(subscription);
+  }
+
+  /// La position gardée n'est plus en direct : elle est montrée comme ancienne.
+  void _markPositionOld() {
+    // Une position périmée redevient « Direct coupé » quand le direct se coupe ensuite.
+    if (!ref.mounted || (!state.positionLive && !state.positionStale)) return;
+    state = TrackingState(
+      ride: state.ride,
+      issue: state.issue,
+      position: state.position,
+      positionUnavailable: state.positionUnavailable,
+    );
+  }
+
+  /// Efface la position de l'état.
+  void _clearPosition() {
+    if (!ref.mounted) return;
+    final TrackingState current = state;
+    if (current.position == null && !current.positionLive && !current.positionUnavailable) return;
+    state = TrackingState(ride: current.ride, issue: current.issue);
+  }
+
+  /// Fermeture de l'écran : la position est effacée dès que l'arbre de widgets est libéré
+  /// (l'état ne se modifie pas pendant la libération des widgets).
+  void _forgetPositionLater() {
+    scheduleMicrotask(() {
+      if (ref.mounted && !_active) _clearPosition();
+    });
   }
 
   /// Fusionne un message du direct par `revision` (règle unique du contrat).
@@ -397,15 +686,22 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (incoming == null || known == null) return;
     if (known.id != rideId || incoming.id != known.id) return;
     if (incoming.revision <= known.revision) return;
-    // Un message prouve que le réseau répond : un bandeau « hors ligne » ou
-    // « indisponible » tombe ; un motif de fin de session reste.
+    _applyIncoming(incoming);
+  }
+
+  /// Applique une course plus récente que la connue. Une réponse du cœur prouve que le
+  /// réseau répond : un bandeau « hors ligne » ou « indisponible » tombe ; un motif de
+  /// fin de session reste.
+  void _applyIncoming(TrackedRide incoming) {
     final TrackingIssue? issue = state.issue;
     final bool transient = issue == TrackingIssue.offline || issue == TrackingIssue.unavailable;
-    state = TrackingState(ride: incoming, issue: transient ? null : issue);
+    state = state.withRide(incoming, transient ? null : issue);
     if (incoming.isClosed) {
       _cancelTimer();
       _closeLive();
     }
+    // Entrée dans les statuts de la position, ou sortie (`TERMINEE`, `ANNULEE`) : section 3.5.
+    _syncPosition();
   }
 
   /// Vrai quand une lecture n'appartient plus au suivi courant : la session a
@@ -439,8 +735,11 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (failure.isFinal) {
       _cancelTimer();
       _closeLive();
+      // Relecture arrêtée : ni direct, ni position gardée.
+      state = TrackingState(ride: ride, issue: issue);
+      return;
     }
-    state = TrackingState(ride: ride, issue: issue);
+    state = state.withRide(ride, issue);
   }
 }
 

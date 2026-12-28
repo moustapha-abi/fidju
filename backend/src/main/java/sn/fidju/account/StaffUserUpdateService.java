@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -25,7 +26,11 @@ import sn.fidju.account.security.AccountSessions;
  * <ol>
  *   <li>verrou consultatif de l'annuaire (le même que {@code createUser}) : les contrôles d'unicité restent vrais
  *       jusqu'à l'écriture ; puis ligne du compte verrouillée ({@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu
- *       ou n'est qu'un passager, comme {@code getUser}) ;
+ *       ou n'est qu'un passager, comme {@code getUser}) ; si le numéro change, verrou de l'ancien et du nouveau numéro
+ *       (ceux de la première connexion d'un passager, {@link PassengerAccounts}), dans l'ordre croissant de leur clé :
+ *       le changement et une première connexion du nouveau numéro passent l'un après l'autre : une connexion qui aboutit
+ *       ou est refusée ne laisse aucun compte Keycloak {@code PASSENGER} sans ligne locale (reste : un échec de la
+ *       connexion après la création dans Keycloak, voir {@link PassengerAccounts}) (ordre des verrous : {@link StaffUserRepository#lockPhoneNumber}) ;
  *   <li>règles qui dépendent du compte ({@link StaffUserUpdate#applyTo}) : {@code 400} pour un profil chauffeur sans le
  *       rôle {@code DRIVER}, {@code 422 DRIVER_PROFILE_REQUIRED} pour le rôle {@code DRIVER} sans profil ;
  *   <li>unicité dans la table locale, hors du compte lui-même, des seules valeurs qui changent : matricule
@@ -118,6 +123,12 @@ class StaffUserUpdateService {
         users.lockDirectory();
         StoredUser current = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
         StaffUserUpdate.Result result = update.applyTo(current);
+        if (result.changes(StaffUserUpdate.Field.PHONE_NUMBER)) {
+            // Même verrou de numéro que la première connexion d'un passager (PassengerAccounts), pour l'ancien et le
+            // nouveau numéro, pris dans l'ordre croissant de leur clé : le changement et une première connexion du
+            // nouveau numéro passent l'un après l'autre (limite de la garantie : PassengerAccounts).
+            users.lockPhoneNumbers(List.of(current.phoneNumber(), result.phoneNumber()));
+        }
 
         if (result.changes(StaffUserUpdate.Field.EMPLOYEE_NUMBER)
                 && users.employeeNumberTakenByOther(result.employeeNumber(), userId)) {

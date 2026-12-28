@@ -24,6 +24,10 @@ enum CloseFailure {
   /// `404 RESOURCE_NOT_FOUND` : service inconnu de ce téléphone.
   shiftNotFound,
 
+  /// `409 NO_OPEN_SHIFT` : le service est déjà fermé (par le gestionnaire, ADR 0021). Jamais
+  /// montré comme un échec de la fermeture : le contrôleur relit le service.
+  shiftAlreadyClosed,
+
   /// `401` ou aucune session ouverte : reconnexion nécessaire.
   sessionRequired,
 
@@ -53,14 +57,72 @@ final class ShiftClosed extends CloseShiftResult {
   final ShiftSummary summary;
 }
 
+/// Course désignée par le refus `409 WAVE_PAYMENT_PENDING` (`PendingWaveRide` du
+/// contrat, depuis 3.22.0). Aucune donnée du passager ; aucun identifiant lisible :
+/// l'identifiant n'est jamais affiché.
+class PendingWaveRide {
+  const PendingWaveRide({
+    required this.rideId,
+    required this.amountDueXof,
+    this.mobilePaymentDeadlineAt,
+  });
+
+  /// Identifiant de la course (`rideId`), à passer à l'encaissement en espèces.
+  final String rideId;
+
+  /// Montant dû en francs CFA entiers (`amountDueXof`), tel que servi par le cœur.
+  final int amountDueXof;
+
+  /// Échéance du délai d'attente Wave (`mobilePaymentDeadlineAt`), en UTC ; `null`
+  /// si le cœur n'en donne pas (le type du contrat est nullable).
+  final DateTime? mobilePaymentDeadlineAt;
+
+  /// Lit une entrée de `pendingWaveRides` ; `null` si elle n'a pas la forme du contrat
+  /// (identifiant vide ou mal typé, montant absent, négatif ou non entier).
+  static PendingWaveRide? tryParse(Object? json) {
+    if (json is! Map<String, Object?>) return null;
+    final Object? id = json['rideId'];
+    final Object? amount = json['amountDueXof'];
+    if (id is! String || id.isEmpty || amount is! int || amount < 0) return null;
+    final Object? deadline = json['mobilePaymentDeadlineAt'];
+    return PendingWaveRide(
+      rideId: id,
+      amountDueXof: amount,
+      mobilePaymentDeadlineAt: deadline is String ? DateTime.tryParse(deadline)?.toUtc() : null,
+    );
+  }
+}
+
+/// Courses désignées par le refus [problem] (`pendingWaveRides` du schéma
+/// `ShiftCloseProblem`). Liste vide si le refus n'est pas `WAVE_PAYMENT_PENDING`, si le
+/// champ est absent ou vide, ou si UNE seule entrée est illisible : l'app ne sait alors
+/// pas combien de courses sont en attente et n'en désigne aucune (comportement sans
+/// encaissement proposé).
+List<PendingWaveRide> pendingWaveRidesFromProblem(ApiProblem problem) {
+  if (problem.code != 'WAVE_PAYMENT_PENDING') return const <PendingWaveRide>[];
+  final Object? raw = problem.body?['pendingWaveRides'];
+  if (raw is! List<Object?>) return const <PendingWaveRide>[];
+  final List<PendingWaveRide> rides = <PendingWaveRide>[];
+  for (final Object? item in raw) {
+    final PendingWaveRide? ride = PendingWaveRide.tryParse(item);
+    if (ride == null) return const <PendingWaveRide>[];
+    rides.add(ride);
+  }
+  return List<PendingWaveRide>.unmodifiable(rides);
+}
+
 /// Le cœur a refusé définitivement (4xx) : le service reste ouvert.
 final class CloseRefused extends CloseShiftResult {
-  const CloseRefused(this.failure, {this.traceId});
+  const CloseRefused(this.failure, {this.traceId, this.pendingWaveRides = const <PendingWaveRide>[]});
 
   final CloseFailure failure;
 
   /// Identifiant de trace du cœur, à donner au support.
   final String? traceId;
+
+  /// Courses désignées par `409 WAVE_PAYMENT_PENDING` ; vide pour tout autre refus ou
+  /// quand le champ manque.
+  final List<PendingWaveRide> pendingWaveRides;
 }
 
 /// Pas de réponse du cœur : la demande est gardée sur le téléphone derrière les
@@ -92,6 +154,8 @@ CloseFailure closeFailureFromProblem(ApiProblem problem) {
       return CloseFailure.odometerInvalid;
     case 'RESOURCE_NOT_FOUND':
       return CloseFailure.shiftNotFound;
+    case 'NO_OPEN_SHIFT':
+      return CloseFailure.shiftAlreadyClosed;
     case 'TABLET_REVOKED':
     case 'TABLET_IDENTITY_REQUIRED':
       return CloseFailure.tabletRefused;
@@ -181,9 +245,15 @@ class ApiCloseGateway implements CloseGateway {
   CloseShiftResult _map(EnqueueResult result, String shiftId) => switch (result) {
     Sent(:final ApiResponse response) => _closed(response, shiftId),
     Rejected(:final ApiProblem problem) =>
-      CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId),
+      _refused(problem),
     Queued(:final String? idempotencyKey) => CloseQueued(idempotencyKey),
   };
+
+  CloseRefused _refused(ApiProblem problem) => CloseRefused(
+    closeFailureFromProblem(problem),
+    traceId: problem.traceId,
+    pendingWaveRides: pendingWaveRidesFromProblem(problem),
+  );
 
   /// `200` sans récapitulatif lisible, récapitulatif d'un service resté ouvert ou
   /// d'un autre service : ni fermé ni refusé, l'état est inconnu.
@@ -218,7 +288,7 @@ class ApiCloseGateway implements CloseGateway {
         case Sent(:final ApiResponse response):
           yield _closed(response, shiftId);
         case Rejected(:final ApiProblem problem):
-          yield CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId);
+          yield _refused(problem);
         case Queued():
           break;
       }

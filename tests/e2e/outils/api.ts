@@ -37,10 +37,17 @@ export interface Course {
   discountXof: number;
   amountDueXof: number;
   paymentMethod: string;
-  driver?: { id: string } | null;
+  /** Chauffeur de la course : `averageRating` (ADR 0033) n'est servi qu'au passager, de `ACCEPTEE` à `EN_COURSE`. */
+  driver?: { id: string; firstName?: string; lastName?: string | null; averageRating?: number | null } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
+  /** Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). */
+  passenger?: { id?: string | null } | null;
+  /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
+  dropoff?: Lieu | null;
   finalPriceXof?: number | null;
+  paymentStatus?: string | null;
+  paidAt?: string | null;
   cancellation?: {
     cancelledBy: { role: string; userId?: string | null };
     reason?: string;
@@ -306,9 +313,14 @@ export class ClientApi {
     return this.post<Service>('/api/v1/driver/shifts', { startOdometerKm }, cle);
   }
 
-  /** `closeShift` */
-  fermerService(shiftId: string, endOdometerKm: number, cle?: string): Promise<ReponseApi<unknown>> {
-    return this.post<unknown>(`/api/v1/driver/shifts/${shiftId}/close`, { endOdometerKm }, cle);
+  /** `closeShift` : le corps de succès est le récapitulatif du service (`ShiftSummary`). */
+  fermerService(shiftId: string, endOdometerKm: number, cle?: string): Promise<ReponseApi<RecapService>> {
+    return this.post<RecapService>(`/api/v1/driver/shifts/${shiftId}/close`, { endOdometerKm }, cle);
+  }
+
+  /** `getShiftSummary` */
+  lireRecapService(shiftId: string): Promise<ReponseApi<RecapService>> {
+    return this.get<RecapService>(`/api/v1/shifts/${shiftId}/summary`);
   }
 
   /** `assignRideManually` (opérateur) : `DISPATCH_OPERATEUR` vers `ACCEPTEE`. */
@@ -326,14 +338,197 @@ export class ClientApi {
     return this.post<Course>(`/api/v1/rides/${rideId}/start`, {}, cle);
   }
 
-  /** `completeRide` (chauffeur) : `EN_COURSE` vers `TERMINEE`. */
-  terminerCourse(rideId: string, cle?: string): Promise<ReponseApi<Course>> {
-    return this.post<Course>(`/api/v1/rides/${rideId}/complete`, {}, cle);
+  /** `completeRide` (chauffeur) : `EN_COURSE` vers `TERMINEE`. `dropoff` : destination, exigée pour une course hélée sans destination. */
+  terminerCourse(rideId: string, cle?: string, dropoff?: Lieu): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/rides/${rideId}/complete`, dropoff ? { dropoff } : {}, cle);
   }
 
-  /** `recordCashPayment` (chauffeur) : `TERMINEE` vers `PAYEE`. */
-  encaisserEspeces(rideId: string, amountXof: number, cle?: string): Promise<ReponseApi<Paiement>> {
-    return this.post<Paiement>('/api/v1/payments/cash', { rideId, amountXof }, cle);
+  /** `recordCashPayment` (chauffeur) : `TERMINEE` vers `PAYEE`. `discrepancyReason` : motif d'écart si le montant diffère du dû. */
+  encaisserEspeces(
+    rideId: string,
+    amountXof: number,
+    cle?: string,
+    discrepancyReason?: string,
+  ): Promise<ReponseApi<Paiement>> {
+    return this.post<Paiement>(
+      '/api/v1/payments/cash',
+      { rideId, amountXof, ...(discrepancyReason === undefined ? {} : { discrepancyReason }) },
+      cle,
+    );
+  }
+
+  /** `createHailedRide` (chauffeur) : course hélée créée `EN_COURSE` sur le service ouvert. */
+  creerCourseHelee(pickup: Point, dropoff?: Lieu, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>('/api/v1/driver/hailed-rides', { pickup, ...(dropoff ? { dropoff } : {}) }, cle);
+  }
+
+  /** `setRideDropoff` (chauffeur) : destination d'une course hélée `EN_COURSE`. */
+  definirDestination(rideId: string, dropoff: Lieu, cle?: string): Promise<ReponseApi<Course>> {
+    return this.put<Course>(`/api/v1/rides/${rideId}/dropoff`, { dropoff }, cle);
+  }
+
+  // --- Remise de caisse (L1-DRV-02, ADR 0012) ---
+
+  /** `listCashHandovers` : parcourt toutes les pages. */
+  listerRemises(filtre: Record<string, string> = {}): Promise<RemiseCaisse[]> {
+    return this.parcourirPages<RemiseCaisse>('/api/v1/cash-handovers', filtre);
+  }
+
+  /** `getCashHandover` */
+  lireRemise(cashHandoverId: string): Promise<ReponseApi<RemiseCaisse>> {
+    return this.get<RemiseCaisse>(`/api/v1/cash-handovers/${cashHandoverId}`);
+  }
+
+  /** `listCashHandoverPayments` : une seule page (100 au plus) ; les scénarios n'ont que quelques courses par remise. */
+  listerEncaissementsRemise(cashHandoverId: string): Promise<ReponseApi<{ items: EncaissementRemise[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/cash-handovers/${cashHandoverId}/cash-payments`, { limit: 100 });
+  }
+
+  /** `validateCashHandover` (gestionnaire) */
+  validerRemise(
+    cashHandoverId: string,
+    receivedAmountXof: number,
+    comment?: string,
+    cle?: string,
+  ): Promise<ReponseApi<RemiseCaisse>> {
+    return this.post<RemiseCaisse>(
+      `/api/v1/cash-handovers/${cashHandoverId}/validate`,
+      { receivedAmountXof, ...(comment === undefined ? {} : { comment }) },
+      cle,
+    );
+  }
+
+  /** `getPayment` */
+  lirePaiement(paymentId: string): Promise<ReponseApi<Paiement>> {
+    return this.get<Paiement>(`/api/v1/payments/${paymentId}`);
+  }
+
+  /** `listRidePayments` */
+  listerPaiementsCourse(rideId: string): Promise<ReponseApi<{ items: Paiement[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/rides/${rideId}/payments`, { limit: 100 });
+  }
+
+  /** `listUnpaidRides` : parcourt toutes les pages, filtrées par service. */
+  listerCoursesNonPayees(shiftId: string): Promise<Array<{ ride: Course }>> {
+    return this.parcourirPages<{ ride: Course }>('/api/v1/payments/unpaid-rides', { shiftId });
+  }
+
+  // --- Suivi des positions (L1-TRK-01) ---
+
+  /** `submitPositions` (chauffeur, sous l'identité de sa tablette) : `shiftId` est obligatoire avec le rôle `DRIVER`. */
+  envoyerPositions(
+    shiftId: string | undefined,
+    points: PointPosition[],
+    cle?: string,
+  ): Promise<ReponseApi<ResultatLot>> {
+    return this.post<ResultatLot>('/api/v1/tracking/positions', { ...(shiftId ? { shiftId } : {}), points }, cle);
+  }
+
+  /** `listLatestVehiclePositions` : une page (100 au plus), la flotte de test est petite. */
+  lireFlotte(): Promise<ReponseApi<{ items: EtatVehicule[]; nextCursor: string | null }>> {
+    return this.get('/api/v1/tracking/vehicles/positions/latest', { limit: 100 });
+  }
+
+  /** `getLatestVehiclePosition` */
+  lireEtatVehicule(vehicleId: string): Promise<ReponseApi<EtatVehicule>> {
+    return this.get<EtatVehicule>(`/api/v1/tracking/vehicles/${vehicleId}/positions/latest`);
+  }
+
+  /** `getTrackingSettings` : `404 TRACKING_SETTINGS_NOT_SET` tant que rien n'a été saisi. */
+  lireParametresSuivi(): Promise<ReponseApi<ParametresSuivi>> {
+    return this.get<ParametresSuivi>('/api/v1/admin/tracking/settings');
+  }
+
+  /** `updateTrackingSettings` (administrateur) : les cinq valeurs ensemble. */
+  modifierParametresSuivi(corps: ParametresSuivi, cle?: string): Promise<ReponseApi<ParametresSuivi>> {
+    return this.put<ParametresSuivi>('/api/v1/admin/tracking/settings', corps, cle);
+  }
+
+  // --- Alertes (L1-TRK-02) ---
+
+  /** `listAlerts` : une page, filtrée par un type, un statut et un véhicule au plus (le client ne répète pas un paramètre). */
+  listerAlertes(
+    filtre: { type?: string; status?: string; vehicleId?: string } = {},
+  ): Promise<ReponseApi<{ items: Alerte[]; nextCursor: string | null }>> {
+    const requete: Record<string, string | number> = { limit: 100 };
+    for (const [nom, valeur] of Object.entries(filtre)) {
+      if (valeur !== undefined) {
+        requete[nom] = valeur;
+      }
+    }
+    return this.get('/api/v1/alerts', requete);
+  }
+
+  /** `getAlert` */
+  lireAlerte(alertId: string): Promise<ReponseApi<Alerte>> {
+    return this.get<Alerte>(`/api/v1/alerts/${alertId}`);
+  }
+
+  /** `acknowledgeAlert` : le corps est facultatif ; un commentaire de 1000 caractères au plus. */
+  accuserAlerte(alertId: string, commentaire?: string, cle?: string): Promise<ReponseApi<Alerte>> {
+    return this.post<Alerte>(
+      `/api/v1/alerts/${alertId}/acknowledge`,
+      commentaire === undefined ? undefined : { comment: commentaire },
+      cle,
+    );
+  }
+
+  // --- Course de l'app passager et attribution automatique (L1-RID-01, L1-DSP-01, L1-DSP-02) ---
+
+  /** `createPassengerRide` (passager) : course d'origine `APP`, à partir d'une estimation demandée avec son jeton. */
+  creerCoursePassager(corps: CorpsCoursePassager, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>('/api/v1/rides', corps, cle);
+  }
+
+  /** `listRideEvents` : une page du journal des transitions (100 au plus), par ordre chronologique. */
+  listerEvenementsCourse(rideId: string): Promise<ReponseApi<{ items: EvenementCourse[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/rides/${rideId}/events`, { limit: 100 });
+  }
+
+  /** `getDispatchSettings` : `404 DISPATCH_SETTINGS_NOT_SET` tant que rien n'a été saisi. */
+  lireParametresAttribution(): Promise<ReponseApi<ParametresAttribution>> {
+    return this.get<ParametresAttribution>('/api/v1/admin/dispatch/settings');
+  }
+
+  /** `updateDispatchSettings` (administrateur) : les trois valeurs ensemble. */
+  modifierParametresAttribution(
+    corps: ParametresAttribution,
+    cle?: string,
+  ): Promise<ReponseApi<ParametresAttribution>> {
+    return this.put<ParametresAttribution>('/api/v1/admin/dispatch/settings', corps, cle);
+  }
+
+  /** `getCurrentDispatchOffer` (chauffeur) : `200` avec la proposition, ou `204` sans corps. */
+  lirePropositionCourante(): Promise<ReponseApi<Proposition | undefined>> {
+    return this.get<Proposition | undefined>('/api/v1/dispatch/offers/current');
+  }
+
+  /** `acceptDispatchOffer` (chauffeur, depuis la tablette du véhicule de la proposition). */
+  accepterProposition(offerId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/dispatch/offers/${offerId}/accept`, undefined, cle);
+  }
+
+  /** `declineDispatchOffer` (chauffeur) : le motif est facultatif et jamais conservé par le cœur. */
+  refuserProposition(offerId: string, cle?: string, motif?: string): Promise<ReponseApi<Proposition>> {
+    return this.post<Proposition>(
+      `/api/v1/dispatch/offers/${offerId}/decline`,
+      motif === undefined ? undefined : { reason: motif },
+      cle,
+    );
+  }
+
+  /** `listDrivers` : parcourt toutes les pages. `averageRating` n'y figure que pour le gestionnaire et l'administrateur. */
+  listerChauffeurs(): Promise<ChauffeurDeLaListe[]> {
+    return this.parcourirPages<ChauffeurDeLaListe>('/api/v1/drivers');
+  }
+
+  /** `rateRide` (passager ou chauffeur) : note de 1 à 5, commentaire facultatif. */
+  noterCourse(rideId: string, score: number, commentaire?: string, cle?: string): Promise<ReponseApi<Note>> {
+    return this.post<Note>(
+      '/api/v1/safety/ratings',
+      { rideId, score, ...(commentaire === undefined ? {} : { comment: commentaire }) },
+      cle,
+    );
   }
 
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
@@ -357,6 +552,70 @@ export class ClientApi {
     }
     throw new Error(`GET ${chemin} : plus de 50 pages, parcours interrompu.`);
   }
+}
+
+/** Extrait du schéma `Rating` (réponse de `rateRide`). */
+export interface Note {
+  id: string;
+  rideId: string;
+  rater: { role: string; userId?: string | null };
+  /** `null` pour un client sans compte, et dans la vue du chauffeur quand la personne notée est le passager. */
+  targetUserId: string | null;
+  score: number;
+  comment?: string | null;
+  createdAt: string;
+}
+
+/** Extrait du schéma `Driver` (élément de `listDrivers`). `averageRating` : clé absente pour l'opérateur et le support. */
+export interface ChauffeurDeLaListe {
+  id: string;
+  firstName: string;
+  lastName: string;
+  averageRating?: number | null;
+}
+
+/** Corps de `createPassengerRide` (schéma `PassengerRideCreate`). */
+export interface CorpsCoursePassager {
+  priceEstimateId: string;
+  pickup: Lieu;
+  dropoff: Lieu;
+  paymentMethod: 'CASH' | 'WAVE';
+}
+
+/** Schéma `DispatchSettings` : trois valeurs saisies ensemble, aucune valeur par défaut au contrat. */
+export interface ParametresAttribution {
+  searchRadiusMeters: number;
+  offerTimeoutSeconds: number;
+  maxAttempts: number;
+}
+
+/** Extrait du schéma `DispatchOffer`. */
+export interface Proposition {
+  id: string;
+  rideId: string;
+  status: string;
+  attempt: number;
+  pickup: Lieu;
+  dropoff?: Lieu | null;
+  announcedPriceXof?: number | null;
+  amountDueXof?: number | null;
+  paymentMethod?: string;
+  pickupEtaSeconds?: number | null;
+  pickupDistanceMeters?: number | null;
+  offeredAt: string;
+  expiresAt: string;
+}
+
+/** Extrait du schéma `RideEvent`. */
+export interface EvenementCourse {
+  id: string;
+  rideId: string;
+  sequence: number;
+  fromStatus?: StatutCourse | null;
+  toStatus: StatutCourse;
+  actor: { role: string; userId?: string | null };
+  occurredAt: string;
+  recordedAt: string;
 }
 
 /** Extrait du schéma `Vehicle`. */
@@ -427,6 +686,8 @@ export interface Service {
   vehicle: { id: string };
   status: string;
   startOdometerKm: number;
+  startedAt?: string;
+  endedAt?: string | null;
 }
 
 /** Extrait du schéma `Payment`. */
@@ -436,6 +697,115 @@ export interface Paiement {
   method: string;
   status: string;
   amountXof: number;
+  amountDueXof?: number | null;
+  /** Absent pour le passager, l'opérateur, le support et un autre chauffeur (question 40, contrat 3.5.0). */
+  discrepancyReason?: string | null;
+}
+
+/** Extrait du schéma `ShiftSummary` (réponse de `closeShift` et de `getShiftSummary`). */
+export interface RecapService {
+  shift: Service;
+  rideCount: number;
+  ridesByOrigin: { APP: number; OPERATEUR: number; HELEE: number };
+  cancelledRideCount: number;
+  cashCollectedXof: number;
+  mobileMoneyCollectedXof: number;
+  unpaidRideCount: number;
+  cashHandoverId: string | null;
+}
+
+/** Extrait du schéma `CashHandover`. */
+export interface RemiseCaisse {
+  id: string;
+  shiftId: string;
+  driverId: string;
+  vehicle: { id: string };
+  status: 'PENDING_VALIDATION' | 'VALIDATED';
+  cashRideCount: number;
+  expectedAmountXof: number;
+  declaredAmountXof: number;
+  receivedAmountXof?: number | null;
+  discrepancyXof?: number | null;
+  comment?: string | null;
+  validatedBy?: { role: string; userId?: string | null } | null;
+  validatedAt?: string | null;
+  createdAt: string;
+}
+
+/** Schéma `CashHandoverPayment` : un encaissement en espèces compté dans une remise. */
+export interface EncaissementRemise {
+  paymentId: string;
+  rideId: string;
+  collectedAt: string;
+  amountDueXof: number;
+  amountXof: number;
+  discrepancyXof: number;
+  discrepancyReason: string | null;
+}
+
+/** Extrait du schéma `PositionPoint`. */
+export interface PointPosition {
+  recordedAt: string;
+  point: Point;
+  speedMetersPerSecond?: number | null;
+  headingDegrees?: number | null;
+  accuracyMeters?: number | null;
+  source?: string;
+}
+
+/** Schéma `PositionBatchResult`. */
+export interface ResultatLot {
+  acceptedCount: number;
+  offDutyCount: number;
+  duplicateCount: number;
+  rejected: Array<{ index: number; reason: string }>;
+  reportingIntervals?: { idleSeconds: number; onRideSeconds: number; offDutySeconds: number } | null;
+  operatingHours?: unknown;
+}
+
+/** Schéma `TrackingSettings` : les cinq valeurs sont toujours envoyées ensemble. */
+export interface ParametresSuivi {
+  reportingIntervals: { idleSeconds: number; onRideSeconds: number; offDutySeconds: number };
+  operatingHours: {
+    timeZone: 'Africa/Dakar';
+    slots: Array<{ daysOfWeek: string[]; opensAt: string; closesAt: string }>;
+  };
+  offDutyMovementThresholdMeters: number;
+  silentTabletThresholdSeconds: number;
+  maxBatchSize: number;
+}
+
+/** Extrait du schéma `Alert` (champs lus par les scénarios de la tablette silencieuse). */
+export interface Alerte {
+  id: string;
+  type: string;
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  vehicle?: { id: string; plateNumber?: string; fleetNumber?: string | null } | null;
+  driver?: { id: string; firstName?: string; lastName?: string | null } | null;
+  rideId?: string | null;
+  shiftId?: string | null;
+  position?: Point | null;
+  positionRecordedAt?: string | null;
+  raisedBy?: unknown;
+  /** Réservé aux alertes `SAFETY` : nul pour `TABLET_SILENT`. */
+  passenger?: unknown;
+  createdAt: string;
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: { userId?: string | null; role: string } | null;
+  acknowledgementComment?: string | null;
+  resolvedAt?: string | null;
+}
+
+/** Extrait du schéma `VehicleLiveStatus`. */
+export interface EtatVehicule {
+  vehicle: { id: string; plateNumber: string; fleetNumber?: string | null };
+  driver?: { id: string; firstName: string; lastName?: string | null } | null;
+  shiftId?: string | null;
+  availability: 'OFF_DUTY' | 'AVAILABLE' | 'ON_RIDE';
+  currentRideId?: string | null;
+  lastPosition?: PointPosition | null;
+  receivedAt?: string | null;
+  silent: boolean;
 }
 
 /** Corps de `createOperatorRide` (schéma `OperatorRideCreate`). */

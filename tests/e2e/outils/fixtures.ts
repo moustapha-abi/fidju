@@ -9,6 +9,7 @@ import {
 } from './api';
 import {
   clientApiChauffeur,
+  jetonChauffeur,
   preparerChauffeurUneFois,
   type IdentiteChauffeur,
   type PreparationChauffeur,
@@ -16,7 +17,7 @@ import {
 import { lireConfig } from './config';
 import { jetonDe, type CompteTest } from './jetons';
 import { SessionStomp } from './stomp';
-import { preparerDecor, type DecorCourse } from './zone';
+import { destinationDeSecours, preparerDecor, type DecorCourse } from './zone';
 import { numeroFictif } from '../donnees/numeros-fictifs';
 
 /** Course créée par un scénario, avec l'estimation et la clé qui l'ont produite. */
@@ -39,18 +40,28 @@ export interface SceneChauffeur {
 export interface Scene {
   /** Client HTTP de l'opérateur de test, dont le journal est joint en preuve JRN-API en fin de test. */
   operateur: ClientApi;
+  /** Client HTTP d'un autre compte de test (gestionnaire, administrateur, support) ; son journal est joint en fin de test. */
+  client: (compte: CompteTest) => ClientApi;
   /** Zone de service et deux lieux dans cette zone, lus au cœur. */
   decor: DecorCourse;
   /** Crée une course saisie par l'opérateur (estimation puis `createOperatorRide`), annulée en fin de test. */
   creerCourse: (options?: { note?: string }) => Promise<CourseDeTest>;
   /** Ouvre une session STOMP pour le compte donné ; elle est fermée et ses trames jointes (TRAMES) en fin de test. */
   ouvrirStomp: (compte: CompteTest) => Promise<SessionStomp>;
+  /** Session STOMP au nom du chauffeur de test (jeton du client de sa tablette) ; fermée et jointe aux TRAMES en fin de test. */
+  ouvrirStompChauffeur: () => Promise<SessionStomp>;
   /**
    * Prépare le chauffeur de test (préalable P2, `outils/chauffeur.ts`, une fois par processus), retrouve un éventuel
    * service resté ouvert, le ferme, puis ouvre un service neuf sur le véhicule de sa tablette. Le service est fermé en
    * fin de test.
    */
   chauffeur: () => Promise<SceneChauffeur>;
+  /**
+   * Prépare le chauffeur de test (préalable P2) et ferme un éventuel service resté ouvert, sans en ouvrir un autre :
+   * pour les scénarios qui exigent « aucun service ouvert » (G2-4.2). Une remise de caisse naît de la fermeture d'un
+   * service resté ouvert.
+   */
+  chauffeurHorsService: () => Promise<{ identite: IdentiteChauffeur; api: ClientApi }>;
   /** Garde une course pour l'annuler en fin de test (création faite hors de `creerCourse`). */
   suivre: (rideId: string) => void;
 }
@@ -81,13 +92,31 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     const config = lireConfig();
     const operateur = new ClientApi('operateur-test', config);
     const courses = new Set<string>();
-    const sessions: Array<{ compte: CompteTest; session: SessionStomp }> = [];
+    const sessions: Array<{ compte: CompteTest | 'chauffeur'; session: SessionStomp }> = [];
     let chauffeurEnService: SceneChauffeur | undefined;
     let preparation: PreparationChauffeur | undefined;
+    let horsService: ClientApi | undefined;
+    const autresClients = new Map<CompteTest, ClientApi>();
+
+    const fermerServiceRestant = async (api: ClientApi): Promise<void> => {
+      const reste = await api.lireServiceCourant();
+      if (reste.statut === 200 && reste.corps) {
+        const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
+        expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
+      }
+    };
 
     const scene: Scene = {
       operateur,
       decor: decorPartage,
+      client: (compte) => {
+        let client = autresClients.get(compte);
+        if (!client) {
+          client = new ClientApi(compte, config);
+          autresClients.set(compte, client);
+        }
+        return client;
+      },
       suivre: (rideId) => {
         courses.add(rideId);
       },
@@ -115,6 +144,14 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         courses.add(reponse.corps.id);
         return { estimation: estimationReponse.corps, corps, cle, course: reponse.corps };
       },
+      chauffeurHorsService: async () => {
+        preparation = await preparerChauffeurUneFois(config);
+        const { identite } = preparation;
+        const api = clientApiChauffeur(identite, config);
+        horsService = api;
+        await fermerServiceRestant(api);
+        return { identite, api };
+      },
       chauffeur: async () => {
         if (chauffeurEnService) {
           return chauffeurEnService;
@@ -124,11 +161,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         const api = clientApiChauffeur(identite, config);
 
         // Un service resté ouvert par un essai interrompu : on le ferme avant d'en ouvrir un autre.
-        const reste = await api.lireServiceCourant();
-        if (reste.statut === 200 && reste.corps) {
-          const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
-          expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
-        }
+        await fermerServiceRestant(api);
 
         // Kilométrage de départ : le dernier relevé du véhicule (`openShift` refuse un kilométrage inférieur).
         const vehicules = await new ClientApi('gestionnaire-test', config).listerVehicules();
@@ -145,6 +178,13 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         sessions.push({ compte, session });
         return session;
       },
+      ouvrirStompChauffeur: async () => {
+        preparation = await preparerChauffeurUneFois(config);
+        const jeton = await jetonChauffeur(preparation.identite, config);
+        const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
+        sessions.push({ compte: 'chauffeur', session });
+        return session;
+      },
     };
 
     await use(scene);
@@ -155,7 +195,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         // Une course EN_COURSE (active pour le chauffeur, `hasActiveRide`) n'est pas annulable par l'opérateur : le
         // chauffeur la termine, puis encaisse les espèces, sinon il resterait indisponible (DRIVER_NOT_AVAILABLE).
         if (chauffeurEnService) {
-          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId);
+          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId, decorPartage);
         }
         await operateur.annulerCourse(rideId, 'Nettoyage du scénario e2e');
       } catch {
@@ -180,9 +220,16 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       body: JSON.stringify(operateur.journal, null, 2),
       contentType: 'application/json',
     });
-    if (chauffeurEnService && preparation) {
+    for (const [compte, client] of autresClients) {
+      await testInfo.attach(`JRN-API (${compte})`, {
+        body: JSON.stringify(client.journal, null, 2),
+        contentType: 'application/json',
+      });
+    }
+    const journalChauffeur = chauffeurEnService?.api ?? horsService;
+    if (journalChauffeur && preparation) {
       await testInfo.attach('JRN-API (chauffeur)', {
-        body: JSON.stringify(chauffeurEnService.api.journal, null, 2),
+        body: JSON.stringify(journalChauffeur.journal, null, 2),
         contentType: 'application/json',
       });
       await testInfo.attach('PREPARATION-P2', {
@@ -208,22 +255,34 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
 export { expect };
 
 /**
- * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` : le chauffeur la termine (`completeRide`), puis
- * encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Les statuts actifs `ACCEPTEE` et `SUR_PLACE`
- * restent annulés par l'opérateur ; `TERMINEE` n'est plus active pour le chauffeur. Ne lève jamais d'erreur.
+ * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` ou `TERMINEE` : le chauffeur la termine si besoin
+ * (`completeRide`, avec la destination de secours du décor si la course hélée n'en a pas, sinon `422 DROPOFF_REQUIRED`),
+ * puis encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Une course `TERMINEE` non payée ne
+ * s'annule pas (`RIDE_NOT_CANCELLABLE`) et bloquerait son passager sans limite de durée (`PASSENGER_RIDE_ALREADY_OPEN`,
+ * ADR 0069) : elle est donc encaissée aussi. Les statuts actifs `ACCEPTEE` et `SUR_PLACE` restent annulés par
+ * l'opérateur. Ne lève jamais d'erreur.
  */
-async function sortirDeLEtatActif(chauffeur: ClientApi, lecteur: ClientApi, rideId: string): Promise<void> {
+async function sortirDeLEtatActif(
+  chauffeur: ClientApi,
+  lecteur: ClientApi,
+  rideId: string,
+  decor: DecorCourse,
+): Promise<void> {
   try {
     const lue = await lecteur.lireCourse(rideId);
-    if (lue.statut !== 200 || lue.corps.status !== 'EN_COURSE') {
+    if (lue.statut !== 200 || (lue.corps.status !== 'EN_COURSE' && lue.corps.status !== 'TERMINEE')) {
       return;
     }
-    const terminee = await chauffeur.terminerCourse(rideId);
-    if (terminee.statut !== 200) {
-      return;
+    let terminee = lue.corps;
+    if (lue.corps.status === 'EN_COURSE') {
+      const fin = await chauffeur.terminerCourse(rideId, undefined, destinationDeSecours(lue.corps, decor));
+      if (fin.statut !== 200) {
+        return;
+      }
+      terminee = fin.corps;
     }
-    const montant = terminee.corps.amountDueXof;
-    if (terminee.corps.paymentMethod === 'CASH' && montant > 0) {
+    const montant = terminee.amountDueXof;
+    if (terminee.paymentMethod === 'CASH' && montant > 0) {
       await chauffeur.encaisserEspeces(rideId, montant);
     }
   } catch {

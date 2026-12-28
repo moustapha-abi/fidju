@@ -31,7 +31,8 @@ class AlertRepository {
             + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng, position_recorded_at, created_at,"
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
             + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id,"
-            + " raised_by_id, raised_by_role, passenger_id, escalated_by_sms_at";
+            + " raised_by_id, raised_by_role, passenger_id, escalated_by_sms_at,"
+            + " tablet_id, held_actions, held_since, expired_actions, held_safety_outcome, safety_alert_id";
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
@@ -120,7 +121,32 @@ class AlertRepository {
             String acknowledgementComment,
             Instant resolvedAt,
             MaintenanceDue maintenanceDue,
-            Safety safety) {
+            Safety safety,
+            HeldDetail heldDetail) {
+
+        /** Alerte qui n'est pas de type {@code HELD_DRIVER_ACTIONS} ni {@code HELD_SAFETY_ALERT}. */
+        StoredAlert(
+                UUID id,
+                AlertType type,
+                AlertStatus status,
+                UUID vehicleId,
+                UUID driverId,
+                UUID shiftId,
+                UUID rideId,
+                GeoPoint position,
+                Instant positionRecordedAt,
+                Instant createdAt,
+                Instant acknowledgedAt,
+                UUID acknowledgedById,
+                String acknowledgedByRole,
+                String acknowledgementComment,
+                Instant resolvedAt,
+                MaintenanceDue maintenanceDue,
+                Safety safety) {
+            this(id, type, status, vehicleId, driverId, shiftId, rideId, position, positionRecordedAt, createdAt,
+                    acknowledgedAt, acknowledgedById, acknowledgedByRole, acknowledgementComment, resolvedAt,
+                    maintenanceDue, safety, null);
+        }
 
         /** Alerte qui n'est pas de type {@code SAFETY} : sans auteur ni passager. */
         StoredAlert(
@@ -150,6 +176,28 @@ class AlertRepository {
             return "StoredAlert[id=" + id + ", type=" + type + ", status=" + status + ", vehicleId=" + vehicleId
                     + ", maintenancePlanId=" + (maintenanceDue == null ? null : maintenanceDue.planId())
                     + ", coordonnées et commentaire masqués]";
+        }
+    }
+
+    /**
+     * Téléphone et comptes d'une alerte {@code HELD_DRIVER_ACTIONS} (V57) ou {@code HELD_SAFETY_ALERT} (V58).
+     *
+     * @param expired actions supprimées, {@code null} pour {@code HELD_SAFETY_ALERT}
+     * @param safetyOutcome issue d'une alerte {@code HELD_SAFETY_ALERT}, {@code null} tant qu'elle est en cours et pour
+     *     l'autre type
+     * @param safetyAlertId alerte {@code SAFETY} réelle, avec la seule issue {@code SAFETY_ALERT_RECEIVED}
+     */
+    record HeldDetail(
+            UUID tabletId,
+            HeldDriverActionCounts held,
+            Instant heldSince,
+            HeldDriverActionCounts expired,
+            HeldSafetyAlertOutcome safetyOutcome,
+            UUID safetyAlertId) {
+
+        /** Alerte {@code HELD_DRIVER_ACTIONS}. */
+        HeldDetail(UUID tabletId, HeldDriverActionCounts held, Instant heldSince, HeldDriverActionCounts expired) {
+            this(tabletId, held, heldSince, expired, null, null);
         }
     }
 
@@ -610,6 +658,22 @@ class AlertRepository {
                 == 1;
     }
 
+    /** Espace de noms du verrou « actions gardées » par téléphone (voir {@link #TABLET_SILENT_LOCK_NAMESPACE}). */
+    static final int HELD_DRIVER_ACTIONS_LOCK_NAMESPACE = 0x48454c44;
+
+    /**
+     * Verrou consultatif de transaction du téléphone : ses signalements d'actions gardées et les accusés de réception
+     * de leurs alertes passent l'un après l'autre.
+     */
+    void lockHeldDriverActions(UUID tabletId) {
+        jdbc.query(
+                LOCK_TABLET_SILENT,
+                new MapSqlParameterSource()
+                        .addValue("namespace", HELD_DRIVER_ACTIONS_LOCK_NAMESPACE)
+                        .addValue("vehicleKey", tabletId.hashCode()),
+                (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
     Optional<StoredAlert> find(UUID id) {
         return jdbc.query(
                         "SELECT " + COLUMNS + " FROM alerts WHERE id = :id",
@@ -681,7 +745,27 @@ class AlertRepository {
                 rs.getString("acknowledgement_comment"),
                 instant(rs, "resolved_at"),
                 maintenanceDue(rs),
-                safety(rs));
+                safety(rs),
+                heldDetail(rs));
+    }
+
+    /** Détail d'une alerte d'actions ou d'alerte de sécurité gardées, {@code null} pour une alerte sans téléphone. */
+    private static HeldDetail heldDetail(ResultSet rs) throws SQLException {
+        UUID tabletId = rs.getObject("tablet_id", UUID.class);
+        if (tabletId == null) {
+            return null;
+        }
+        return new HeldDetail(
+                tabletId,
+                HeldDriverActionCounts.fromJson(rs.getString("held_actions")),
+                instant(rs, "held_since"),
+                rs.getString("expired_actions") == null
+                        ? null
+                        : HeldDriverActionCounts.fromJson(rs.getString("expired_actions")),
+                rs.getString("held_safety_outcome") == null
+                        ? null
+                        : HeldSafetyAlertOutcome.valueOf(rs.getString("held_safety_outcome")),
+                rs.getObject("safety_alert_id", UUID.class));
     }
 
     /** Auteur et passager d'une alerte {@code SAFETY}, {@code null} pour une alerte sans auteur. */

@@ -70,6 +70,7 @@ DriverRide hailedRide({
   amountDueXof: amountDueXof,
   paymentMethod: paymentMethod,
   revision: revision,
+  origin: RideOrigin.hailed,
 );
 
 /// Faux accès au cœur : le test décide de chaque réponse.
@@ -100,6 +101,9 @@ class FakeHailedGateway implements HailedGateway {
   /// Clé de la destination restée dans la file ; `null` : aucune.
   String? pendingDropoff;
   Object? pendingDropoffError;
+
+  /// Si posé, [pendingDropoffKey] attend ce signal : la lecture de la file est retenue.
+  Completer<void>? pendingDropoffGate;
 
   final List<({double latitude, double longitude, DateTime occurredAt})> created =
       <({double latitude, double longitude, DateTime occurredAt})>[];
@@ -163,6 +167,7 @@ class FakeHailedGateway implements HailedGateway {
 
   @override
   Future<String?> pendingDropoffKey(String rideId) async {
+    if (pendingDropoffGate != null) await pendingDropoffGate!.future;
     if (pendingDropoffError != null) throw pendingDropoffError!;
     return pendingDropoff;
   }

@@ -9,8 +9,14 @@ name: Bout en bout
 #   de infra/docker-compose.yml, cœur Spring Boot en profil `dev`, puis projet `scenarios`.
 #   OSRM n'est pas démarré : les scénarios ne l'appellent pas, et sa préparation est déjà vérifiée par
 #   le workflow « Infra ».
-# - Aucun secret ni environnement GitHub : le mot de passe des comptes de test est la valeur de
-#   développement publique de infra/.env.example.
+# - Connexion du passager avec le vrai Keycloak (L1-ACC-01, #671) : le job génère une clé jetable du ticket
+#   passager (infra/scripts/generer-cle-ticket.sh) AVANT le démarrage de Keycloak, qui importe la clé publique avec
+#   le royaume ; le cœur reçoit la clé privée, l'administration Keycloak réelle (client fidju-backend), les limites
+#   de verifyOtp de l'ADR 0090 et l'adaptateur LAfricaMobile pointé vers le bouchon local du scénario
+#   (tests/e2e/outils/faux-sms.ts, 127.0.0.1, identifiants factices : aucun appel au vrai LAfricaMobile).
+# - Aucun secret ni environnement GitHub : le mot de passe des comptes de test, le secret du client fidju-backend,
+#   l'émetteur et l'audience du ticket sont les valeurs de développement publiques de infra/.env.example ; la clé du
+#   ticket est jetable, créée dans le job, jamais écrite dans le dépôt.
 
 on:
   pull_request:
@@ -79,6 +85,8 @@ jobs:
     timeout-minutes: 45
     env:
       JOURNAUX: ${{ github.workspace }}/journaux
+      # Port du bouchon local de LAfricaMobile : même valeur pour le cœur (adresse de l'API) et pour le scénario.
+      FIDJU_E2E_SMS_STUB_PORT: '18090'
 
     steps:
       - name: Récupérer le dépôt
@@ -118,16 +126,27 @@ jobs:
           echo "FIDJU_KC_TEST_USERS_PASSWORD=${FIDJU_KC_TEST_USERS_PASSWORD}" >> "$GITHUB_ENV"
           mkdir -p "$JOURNAUX"
 
+      # Clé jetable du ticket passager : privée dans infra/secrets/ticket-passager/ (ignoré par git, droits 0600),
+      # publique dans infra/.env (ignoré par git, lue par Keycloak à l'import du royaume). À faire avant
+      # `docker compose up`. Rien n'est affiché : le script n'écrit jamais la clé.
+      - name: Générer la clé jetable du ticket passager
+        run: |
+          set -euo pipefail
+          infra/scripts/generer-cle-ticket.sh > /dev/null
+          test -s infra/secrets/ticket-passager/cle-privee.pem
+          grep -q '^FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS=.' infra/.env
+
       - name: Tirer les images
         timeout-minutes: 10
         working-directory: infra
-        run: docker compose pull --quiet postgres postgres-roles keycloak
+        run: docker compose pull --quiet --ignore-buildable postgres postgres-roles keycloak
 
       # Base neuve : aucun volume n'existe sur un poste d'exécution tout neuf. PostgreSQL démarre avec
       # postgres-depot et postgres-roles (rôles fidju_migration et fidju_app, schéma fidju) ; Keycloak
       # importe le royaume `fidju`.
       - name: Démarrer PostgreSQL, les rôles du cœur et Keycloak
-        timeout-minutes: 10
+        # Construit d'abord l'image Keycloak de l'extension « ticket passager » (tests de l'extension compris).
+        timeout-minutes: 20
         working-directory: infra
         run: docker compose up -d postgres postgres-roles keycloak
 
@@ -183,9 +202,20 @@ jobs:
         working-directory: backend
         run: ./mvnw --batch-mode --no-transfer-progress -DskipTests package
 
-      # Cœur en arrière-plan, profil `dev` (base et Keycloak de la pile, faux fournisseurs). Journal
-      # écrit dans journaux/coeur.log. Attente de /actuator/health bornée à 3 minutes, arrêt anticipé
-      # si le processus meurt.
+      # Cœur en arrière-plan, profil `dev` (base et Keycloak de la pile). Journal écrit dans journaux/coeur.log.
+      # Attente de /actuator/health bornée à 3 minutes, arrêt anticipé si le processus meurt.
+      #
+      # Réglages de la connexion du passager (L1-ACC-01, #671 ; backend/README.md, infra/README.md) :
+      # - administration Keycloak RÉELLE (client fidju-backend) : la création du passager à la première connexion ;
+      # - ticket : clé privée jetable (étape précédente), adresse de Keycloak, émetteur et audience lus dans
+      #   infra/.env.example (les mêmes que Keycloak à l'import du royaume) ;
+      # - limites de verifyOtp de l'ADR 0090 : 60 par 15 minutes ;
+      # - SMS : adaptateur LAfricaMobile vers le bouchon du scénario (127.0.0.1, http:// admis en profil dev),
+      #   identifiants factices, liste fermée des numéros fictifs (ADR 0062, décision 4). Les numéros fictifs des
+      #   autres scénarios y figurent aussi, mais le bouchon ne démarre qu'avec le scénario de connexion (le dernier) : un
+      #   éventuel SMS d'un autre scénario part vers une adresse locale sans écoute, échoue, sans effet sur la course (un SMS en
+      #   échec n'est pas retenté). Aucun numéro réel, aucun appel sortant.
+      # Les variables de infra/.env.example ne sont pas toutes données au cœur : seules les trois lues ci-dessous.
       - name: Démarrer le cœur en profil dev
         timeout-minutes: 6
         shell: bash
@@ -196,6 +226,37 @@ jobs:
             echo "Un seul jar attendu dans backend/target, trouvé : ${jars[*]}" >&2
             exit 1
           fi
+          lire_exemple() { ( set -a; . infra/.env.example; set +a; printf '%s' "${!1:-}" ); }
+          secret_coeur="$(lire_exemple FIDJU_KC_BACKEND_CLIENT_SECRET)"
+          emetteur_ticket="$(lire_exemple FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER)"
+          audience_ticket="$(lire_exemple FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE)"
+          for valeur in "$secret_coeur" "$emetteur_ticket" "$audience_ticket"; do
+            if [ -z "$valeur" ]; then
+              echo "infra/.env.example doit définir FIDJU_KC_BACKEND_CLIENT_SECRET, FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER et FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE." >&2
+              exit 1
+            fi
+          done
+          echo "::add-mask::${secret_coeur}"
+          numeros="$(printf '+2210000030%02d,' $(seq 0 99))"
+          for chiffre in 1 2 3 4 5 6 7 8; do numeros="${numeros}+22100000000${chiffre},"; done
+          for chiffre in 1 2 3; do numeros="${numeros}+22100000010${chiffre},"; done
+          export FIDJU_KC_ADMIN_PROVIDER=keycloak
+          export FIDJU_KC_ADMIN_SERVER_URL=http://localhost:8180
+          export FIDJU_KC_BACKEND_CLIENT_SECRET="$secret_coeur"
+          export FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY
+          FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY="$(cat infra/secrets/ticket-passager/cle-privee.pem)"
+          export FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://localhost:8180
+          export FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER="$emetteur_ticket"
+          export FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE="$audience_ticket"
+          export FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60
+          export FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m
+          export FIDJU_NOTIFICATION_SMS_PROVIDER=lafricamobile
+          export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL="http://127.0.0.1:${FIDJU_E2E_SMS_STUB_PORT}/"
+          export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_ACCOUNT_ID=compte-factice-e2e
+          export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_PASSWORD=mot-de-passe-factice-e2e
+          export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER=Fidju
+          export FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS="${numeros%,}"
+          export FIDJU_NOTIFICATION_SMS_DAILY_CAP=1000
           nohup java -jar "${jars[0]}" --spring.profiles.active=dev > "$JOURNAUX/coeur.log" 2>&1 &
           pid=$!
           echo "$pid" > "$JOURNAUX/coeur.pid"
@@ -220,13 +281,104 @@ jobs:
         working-directory: tests/e2e
         run: npm ci --no-audit --no-fund
 
+      # Fichier des secrets exacts du scénario de connexion du passager (codes SMS, jetons ; critère 5 de #671). Il est
+      # HORS des dossiers déposés en artefact (RUNNER_TEMP), en droits 0600, créé ici, avant les scénarios : le scénario y
+      # écrit chaque code et chaque jeton dès qu'il l'a, et le contrôle de fuite le lit puis le supprime. Jamais affiché.
+      - name: Préparer le fichier des secrets du scénario de connexion
+        run: |
+          set -euo pipefail
+          umask 077
+          fichier="$RUNNER_TEMP/secrets-e2e.txt"
+          : > "$fichier"
+          chmod 600 "$fichier"
+          echo "FIDJU_E2E_SECRETS_FICHIER=$fichier" >> "$GITHUB_ENV"
+
+      # FIDJU_E2E_JOURNAL_COEUR : le scénario de connexion du passager relit le journal du cœur pour y chercher les
+      # codes, jetons et numéros qu'il a manipulés (critère 5 de #671). FIDJU_E2E_SMS_STUB_PORT vient de l'env du job.
       - name: Jouer les scénarios
-        timeout-minutes: 15
+        id: scenarios
+        timeout-minutes: 20
         working-directory: tests/e2e
+        env:
+          FIDJU_E2E_JOURNAL_COEUR: ${{ env.JOURNAUX }}/coeur.log
         run: npx playwright test --project=scenarios
 
-      - name: Conserver les rapports Playwright
+      - name: Journaux du cœur et des services
         if: always()
+        working-directory: infra
+        run: |
+          docker compose ps -a > "$JOURNAUX/compose-ps.log" 2>&1 || true
+          # Keycloak à part : il peut écrire un numéro ou un ticket dans ses journaux (#671) ; le contrôle suivant les lit.
+          # Rien n'est affiché ici : l'affichage vient après le contrôle.
+          docker compose logs --no-color --timestamps keycloak > "$JOURNAUX/keycloak.log" 2>&1 || true
+          if [ "${{ job.status }}" != success ]; then
+            docker compose logs --no-color --timestamps --tail 1000 > "$JOURNAUX/compose.log" 2>&1 || true
+          fi
+
+      # Critère 5 de #671 : aucun jeton, ticket ni numéro de la connexion du passager dans les rapports Playwright et
+      # dans les journaux (cœur, Keycloak, services) AVANT de les déposer en artefact. Motifs : forme d'un JWT (jeton ou
+      # ticket) et numéros fictifs de la connexion du passager (tests/e2e/donnees/numeros-fictifs.ts), avec ou sans « + ».
+      # Le script (tests/e2e/outils/controle-fuites.cjs, testé par tests/e2e/unitaires/controle-fuites.spec.ts) lit les
+      # fichiers en binaire (un octet nul n'en cache pas le contenu) et décode ce qu'un grep ne voit pas : base64 des
+      # pièces jointes de rapport.json, zip en base64 de playwright-report/index.html, gzip. Il n'affiche JAMAIS le
+      # contenu trouvé, seulement le fichier et des nombres ; il supprime le fichier en cause et l'étape échoue.
+      # Codes SMS et valeurs exactes des jetons : le scénario les écrit, dès qu'il les a, dans le fichier des secrets
+      # (étape précédente), et le contrôle les cherche lui-même (--secrets), même si le dernier test du scénario est sauté
+      # ou échoue. Un code est cherché seul (ni chiffre ni lettre autour) et seulement dans du texte, pour ne pas le
+      # confondre avec un nombre d'un décodage binaire. Si les scénarios ont été joués (étape « scenarios » ni sautée
+      # ni absente), le fichier doit exister : sinon le contrôle échoue (--exiger-secrets) ; si les scénarios n'ont pas
+      # été joués (pile en échec avant), il n'y a aucun secret à chercher et les journaux restent disponibles. Le fichier
+      # est supprimé ensuite. Les numéros fictifs des autres scénarios ne sont pas cherchés. Les deux dépôts d'artefacts
+      # suivants n'ont lieu que si ce contrôle a réussi, même quand les scénarios ont échoué.
+      - name: Contrôler l'absence de jeton, de code et de numéro de la connexion dans les rapports et les journaux
+        id: controle-fuites
+        if: always()
+        env:
+          ISSUE_DES_SCENARIOS: ${{ steps.scenarios.outcome }}
+        run: |
+          set -uo pipefail
+          fichier_secrets="${FIDJU_E2E_SECRETS_FICHIER:-$RUNNER_TEMP/secrets-e2e.txt}"
+          options=(--supprimer --secrets "$fichier_secrets")
+          # Une ligne du corps de la clé privée jetable est cherchée comme un jeton exact (jamais affichée). Ajoutée
+          # seulement si le fichier existe : son absence doit rester visible pour --exiger-secrets.
+          if [ -f "$fichier_secrets" ] && [ -s infra/secrets/ticket-passager/cle-privee.pem ]; then
+            # La ligne est écrite par sed directement dans le fichier (aucune variable, aucun affichage).
+            sed -n -E '2{/^[A-Za-z0-9+\/=]{20,}$/s/^/jeton /p}' infra/secrets/ticket-passager/cle-privee.pem >> "$fichier_secrets"
+          fi
+          if [ "$ISSUE_DES_SCENARIOS" = success ] || [ "$ISSUE_DES_SCENARIOS" = failure ] || [ "$ISSUE_DES_SCENARIOS" = cancelled ]; then
+            options+=(--exiger-secrets)
+          fi
+          # « || » : le shell de l'étape s'arrête à la première erreur (bash -e), la suite doit pourtant s'exécuter.
+          code=0
+          node tests/e2e/outils/controle-fuites.cjs "${options[@]}" \
+            tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX" || code=$?
+          rm -f "$fichier_secrets"
+          if [ "$code" -ne 0 ]; then
+            # index.html est compressé et le script écarte déjà le fichier fautif : par prudence, les deux dossiers de
+            # rapports sont supprimés en entier (aucun artefact de rapport n'est déposé non plus).
+            rm -rf tests/e2e/playwright-report tests/e2e/test-results
+            echo "Un jeton, un code, un ticket ou un numéro de la connexion du passager a été trouvé, ou un fichier n'a pas pu être contrôlé en entier, ou le fichier des secrets manque (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
+          else
+            echo "Aucune forme de jeton, aucun code ni jeton exact, aucun numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
+          fi
+          exit "$code"
+
+      # Affichage de diagnostic, seulement après un contrôle réussi, jetons et numéros fictifs masqués.
+      - name: Fin du journal du cœur et avertissements de Keycloak (masqués)
+        if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
+        run: |
+          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{4}/[numéro masqué]/g; s/(Votre code FIDJU : )[0-9]+/\1[code masqué]/g; s/("?(otp|code)"?[:=] ?"?)[0-9]{4,8}/\1[code masqué]/g; s/BEGIN [A-Z ]*PRIVATE KEY/[clé masquée]/g'; }
+          echo "Fin du journal du cœur :"
+          if [ -f "$JOURNAUX/coeur.log" ]; then
+            tail -n 100 "$JOURNAUX/coeur.log" | masquer || true
+          else
+            echo "(journal du cœur écarté par le contrôle)"
+          fi
+          echo "Avertissements et erreurs de Keycloak :"
+          grep -aE ' (WARN|ERROR) ' "$JOURNAUX/keycloak.log" 2>/dev/null | tail -n 60 | masquer || true
+
+      - name: Conserver les rapports Playwright
+        if: ${{ always() && steps.controle-fuites.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rapports-e2e-scenarios
@@ -236,17 +388,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Journaux du cœur et des services
-        if: failure()
-        working-directory: infra
-        run: |
-          docker compose ps -a > "$JOURNAUX/compose-ps.log" 2>&1 || true
-          docker compose logs --no-color --timestamps --tail 1000 > "$JOURNAUX/compose.log" 2>&1 || true
-          echo "Fin du journal du cœur :"
-          tail -n 100 "$JOURNAUX/coeur.log" || true
-
+      # Journaux du cœur et de Keycloak conservés seulement en cas d'échec, et seulement si le contrôle a réellement
+      # réussi (il a lu les fichiers et le fichier des secrets) : ils servent à comprendre l'échec.
       - name: Conserver les journaux
-        if: failure()
+        if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: journaux-e2e

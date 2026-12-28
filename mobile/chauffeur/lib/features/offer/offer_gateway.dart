@@ -3,6 +3,7 @@ import 'dart:io' show HttpDate;
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import 'offer_models.dart';
 
 /// Résultat d'une réponse du chauffeur (« Accepter » ou « Refuser »).
@@ -46,6 +47,7 @@ final class OfferAnswerRetry extends OfferAnswerResult {
   const OfferAnswerRetry({
     required this.offline,
     this.inProgress = false,
+    this.neverRecorded = false,
     this.traceId,
     this.retryAfter,
   });
@@ -55,6 +57,14 @@ final class OfferAnswerRetry extends OfferAnswerResult {
 
   /// Vrai si le cœur traite déjà une requête de même clé (`IDEMPOTENCY_REQUEST_IN_PROGRESS`).
   final bool inProgress;
+
+  /// Vrai si le cœur n'a certainement rien enregistré : le renouvellement du jeton a échoué
+  /// (point de jeton de Keycloak en panne, ou réseau coupé pendant ce renouvellement) après un
+  /// `401`, ou avant tout envoi. Une acceptation
+  /// n'est alors PAS « en suspens » : l'écran dit que la réponse n'est pas partie, sans rejeu
+  /// automatique ; la clé est gardée. Avec [offline], c'est une coupure du réseau avant le départ
+  /// de la requête : l'état « sans réseau » s'affiche, sans suspens.
+  final bool neverRecorded;
   final String? traceId;
 
   /// Délai demandé par le cœur (`Retry-After`) avant de renvoyer, s'il l'a donné : le
@@ -101,16 +111,20 @@ abstract interface class OfferTransport {
 
 /// [OfferTransport] du socle : client d'API de la session.
 class ApiOfferTransport implements OfferTransport {
-  const ApiOfferTransport(this.client);
+  const ApiOfferTransport(this.client, {required this.reads});
 
   final ApiClient client;
 
+  /// Lectures ET envois sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de
+  /// session). L'envoi rejoué après un renouvellement garde sa clé d'idempotence et son corps.
+  final SessionReads reads;
+
   @override
-  Future<ApiResponse> get(String path) => client.get(path);
+  Future<ApiResponse> get(String path) => reads.get(client, path);
 
   @override
   Future<ApiResponse> post(String path, {required String idempotencyKey}) =>
-      client.post(path, idempotencyKey: idempotencyKey);
+      reads.send(() => client.post(path, idempotencyKey: idempotencyKey));
 }
 
 /// Codes d'erreur d'`acceptDispatchOffer` et `declineDispatchOffer` rangés pour
@@ -192,8 +206,18 @@ class ApiOfferGateway implements OfferGateway {
         pathFor(operation, offerId),
         idempotencyKey: idempotencyKey,
       );
+    } on RequestNotSent {
+      // Coupure pendant le renouvellement du jeton, avant tout envoi : le cœur n'a rien reçu.
+      // État « sans réseau » validé (le réseau est bien coupé), jamais « réponse envoyée » : ni
+      // suspens ni rejeu automatique, la clé est gardée. L'indicateur se réaligne sur le réseau
+      // à chaque seconde de la minuterie : le bouton revient dès que le réseau est de retour.
+      return const OfferAnswerRetry(offline: true, neverRecorded: true);
     } on NetworkUnavailable {
       return const OfferAnswerRetry(offline: true);
+    } on TokenRefreshUnavailable {
+      // Point de jeton de Keycloak en panne (ADR 0040, point 7) : la session reste ouverte et
+      // le geste se renvoie avec la même clé. Le cœur n'a rien enregistré (`401` ou aucun envoi).
+      return const OfferAnswerRetry(offline: false, neverRecorded: true);
     } on ApiProblem catch (problem) {
       if (problem.canRetryWithSameKey) {
         return OfferAnswerRetry(
@@ -221,5 +245,7 @@ class ApiOfferGateway implements OfferGateway {
 /// la session (`outboxApiClientProvider`) que l'app fournit ; aucune file locale.
 /// Les tests remplacent ce provider par un faux.
 final Provider<OfferGateway> offerGatewayProvider = Provider<OfferGateway>(
-  (Ref ref) => ApiOfferGateway(ApiOfferTransport(ref.watch(outboxApiClientProvider))),
+  (Ref ref) => ApiOfferGateway(
+    ApiOfferTransport(ref.watch(outboxApiClientProvider), reads: ref.watch(sessionReadsProvider)),
+  ),
 );

@@ -15,8 +15,13 @@ dependencies:
   flutter_riverpod: ^3.0.3
   geolocator: ^14.0.0
   go_router: ">=14.0.0 <20.0.0"
+  http: ^1.2.0
   intl: any
+  maplibre: ^0.4.0
+  path: ^1.9.1
+  path_provider: ^2.1.5
   riverpod_annotation: ^3.0.3
+  sqlite3: ^3.0.0
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.0
   fidju_shared:
@@ -27,9 +32,19 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   build_runner: ^2.10.0
+  crypto: ^3.0.8
   custom_lint: ^0.8.1
   riverpod_generator: ^3.0.3
   riverpod_lint: ^3.0.3
+
+# Base locale chiffrée (L1-MOB-00f, ADR 0014 point 7) : la bibliothèque SQLite native vient
+# du crochet de construction du paquet sqlite3 (3.x), qui remplace sqlite3_flutter_libs et
+# sqlcipher_flutter_libs. La variante « sqlite3mc » apporte le chiffrement ; le schéma
+# « sqlcipher » est choisi à l'ouverture (lib/data/local/encrypted_database.dart).
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
 
 flutter:
   uses-material-design: true

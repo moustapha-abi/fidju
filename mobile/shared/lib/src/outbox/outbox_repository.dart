@@ -181,7 +181,7 @@ class OutboxRepository {
           ),
         );
       });
-      return await _send(settled, key);
+      return await _send(settled, key, operation, target);
     } finally {
       await watch.cancel();
     }
@@ -204,8 +204,38 @@ class OutboxRepository {
     return done.future;
   }
 
-  Future<EnqueueResult> _send(Completer<EnqueueResult> settled, String key) async {
-    await _processor.process();
+  /// Lance le cycle d'envoi. Pour une opération indépendante (`OutboxConfig.independentOperations`),
+  /// la main est rendue dès que le sort de l'action est connu (envoyée, refusée ou gardée) : un
+  /// cycle plus long, sur des actions plus anciennes, n'immobilise pas l'écran. Les autres
+  /// actions attendent la fin du cycle, comme avant.
+  Future<EnqueueResult> _send(
+    Completer<EnqueueResult> settled,
+    String key,
+    ApiOperation operation,
+    String target,
+  ) async {
+    final Future<List<OutboxOutcome>> cycle = _processor.process();
+    final bool independent = _processor.config.independentOperations.any(
+      (ApiOperation op) => op.method == operation.method && op.path == target,
+    );
+    if (independent) {
+      final Completer<void> known = Completer<void>();
+      final StreamSubscription<String> keptWatch = _processor.kept.listen((String k) {
+        if (k == key && !known.isCompleted) known.complete();
+      });
+      unawaited(settled.future.then((_) {
+        if (!known.isCompleted) known.complete();
+      }));
+      try {
+        await Future.any(<Future<Object?>>[cycle, known.future]);
+      } finally {
+        await keptWatch.cancel();
+        // Un échec tardif du cycle laissé derrière n'est pas une erreur non gérée.
+        cycle.ignore();
+      }
+    } else {
+      await cycle;
+    }
     // Laisse arriver l'événement d'un cycle voisin qui aurait traité l'action.
     await Future<void>.delayed(Duration.zero);
     return settled.isCompleted ? settled.future : Queued(idempotencyKey: key);
@@ -213,6 +243,11 @@ class OutboxRepository {
 
   /// Lance un cycle d'envoi ([force] : sans attendre les attentes croissantes).
   Future<List<OutboxOutcome>> process({bool force = false}) => _processor.process(force: force);
+
+  /// Relance tout de suite les actions des opérations indépendantes gardées en file, avec leur
+  /// clé, sans attendre l'attente croissante ; un `Retry-After` reçu du cœur reste respecté.
+  /// Les autres actions ne sont pas touchées par cette demande.
+  Future<List<OutboxOutcome>> retryIndependentNow() => _processor.process(retryIndependentNow: true);
 
   /// Déconnexion volontaire ou connexion de [newUserId] (`null` : déconnexion) :
   /// purge la file du compte précédent avant toute nouvelle action. Les actions
@@ -231,6 +266,21 @@ class OutboxRepository {
   Future<void> onSessionExpired(String userId) => _serialized(() async {
     _expiredUsers.add(userId);
     await _store.isolate(userId);
+  });
+
+  /// Comme [onSessionExpired], quand l'app ne sait pas quel compte a expiré : met à
+  /// l'écart toutes les actions pas encore isolées. Les comptes sont lus dans le même
+  /// bloc que l'isolement : une action en cours d'enregistrement passe avant et est
+  /// isolée aussi. À appeler une fois la session fermée : plus rien ne s'ajoute ensuite.
+  Future<void> onCurrentSessionExpired() => _serialized(() async {
+    final Set<String> users = <String>{
+      for (final OutboxEntry entry in await _store.all())
+        if (!entry.isolated) entry.userId,
+    };
+    _expiredUsers.addAll(users);
+    for (final String userId in users) {
+      await _store.isolate(userId);
+    }
   });
 
   static void _refuseIfForbidden(ApiOperation operation, String path) {

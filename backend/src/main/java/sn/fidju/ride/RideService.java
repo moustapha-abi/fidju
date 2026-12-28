@@ -32,7 +32,6 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
 import sn.fidju.pricing.PriceEstimates;
 import sn.fidju.ride.RideRepository.NewRideEvent;
-import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideEventPage;
 import sn.fidju.ride.RideViews.RideEventView;
 import sn.fidju.ride.RideViews.RidePage;
@@ -352,8 +351,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *       dans son historique, et l'index de course active ne le retient plus.
      * </ol>
      *
-     * <p>Hors de cette partie : messages WebSocket, information du passager et du chauffeur (push, SMS, L1-NOT-01 :
-     * l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
+     * <p>Messages WebSocket : publiés par {@link #recordTransition} ({@code realtime.statusChanged}), dans les vues du
+     * back-office, du passager et du chauffeur. Hors de cette partie : information du passager et du chauffeur (push,
+     * SMS, L1-NOT-01 : l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
      *
      * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal (aucun consommateur) ; elle n'est
      * conservée qu'au travers de l'empreinte d'idempotence calculée par le contrôleur ; c'est une pseudonymisation,
@@ -796,7 +796,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
-        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
+        RideDrivers.Lookups driverCache = drivers.lookups();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
             items.add(view(ride, reader, vehicles, driverCache));
@@ -950,7 +950,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
-        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
+        RideDrivers.Lookups driverCache = drivers.lookups();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
             items.add(view(ride, reader, vehicles, driverCache));
@@ -1028,14 +1028,14 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     }
 
     private RideView view(StoredRide ride, RideReader reader, Map<UUID, VehicleSummary> vehicles) {
-        return view(ride, reader, vehicles, new HashMap<>());
+        return view(ride, reader, vehicles, drivers.lookups());
     }
 
     private RideView view(
             StoredRide ride,
             RideReader reader,
             Map<UUID, VehicleSummary> vehicles,
-            Map<UUID, Optional<DriverSummary>> driverCache) {
+            RideDrivers.Lookups driverCache) {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle = ride.vehicleId() == null
                 ? null

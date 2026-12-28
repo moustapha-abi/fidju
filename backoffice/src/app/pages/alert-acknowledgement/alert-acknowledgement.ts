@@ -1,5 +1,6 @@
 import { Alert, ALERT_ACKNOWLEDGEMENT_COMMENT_MAX, AlertType } from '../../api/alert.models';
 import { BackofficeRole } from '../../auth/roles';
+import { isHeldSafety, isLostHeldSafety } from '../live-fleet/held-safety';
 
 /**
  * Rôles du contrat (`x-roles`) de `acknowledgeAlert` : opérateur d'exploitation, gestionnaire de
@@ -20,7 +21,12 @@ export const ALERT_ACKNOWLEDGE_ROLES: readonly BackofficeRole[] = [
  * n'ont pas encore de volet de prise en charge ; ils reçoivent le texte sans fermeture. Pour une
  * alerte de sécurité, le texte dit ce que le contrat dit : l'accusé arrête l'escalade par SMS.
  */
-const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE', 'SAFETY', 'OUT_OF_ZONE'];
+const INTRO_TYPES: readonly AlertType[] = [
+  'TABLET_SILENT',
+  'MAINTENANCE_DUE',
+  'SAFETY',
+  'OUT_OF_ZONE',
+];
 
 /**
  * Alerte de sécurité : l'accusé de réception arrête l'escalade par SMS (`acknowledgeAlert`), la
@@ -31,8 +37,27 @@ export function isSafetyAlert(alert: Pick<Alert, 'type'>): boolean {
   return alert.type === 'SAFETY';
 }
 
+/**
+ * Actions gardées dont une partie a été supprimée à 72 heures : le volet parle d'accusé de
+ * réception, et cet accusé ferme l'alerte si plus rien n'est gardé (`acknowledgeAlert`).
+ */
+export function hasExpiredActions(alert: Pick<Alert, 'type' | 'expiredActions'>): boolean {
+  return alert.type === 'HELD_DRIVER_ACTIONS' && (alert.expiredActions?.length ?? 0) > 0;
+}
+
 /** Clé du texte d'introduction du volet de prise en charge, selon le type de l'alerte. */
 export function acknowledgementIntroKey(alert: Alert): string {
+  if (isHeldSafety(alert)) {
+    return isLostHeldSafety(alert) ? 'alertAck.intro.heldSafetyLost' : 'alertAck.intro.heldSafety';
+  }
+  if (alert.type === 'HELD_DRIVER_ACTIONS') {
+    if (!hasExpiredActions(alert)) {
+      return 'alertAck.intro.heldKept';
+    }
+    return alert.heldActions?.length
+      ? 'alertAck.intro.heldExpiredKept'
+      : 'alertAck.intro.heldExpiredOnly';
+  }
   return INTRO_TYPES.includes(alert.type) ? `alertAck.intro.${alert.type}` : 'alertAck.intro.other';
 }
 

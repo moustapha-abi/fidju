@@ -141,6 +141,16 @@ if [ "$app" = chauffeur ]; then
       '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:node="remove" />\n' \
       'tools:node="remove" />'
   fi
+  # Mode kiosque (ADR 0055 et 0056) : url_launcher_android, apporté par la dépendance maplibre,
+  # déclare une activité de navigateur intégré (WebViewActivity) que l'app n'ouvre jamais.
+  if ! grep -q 'urllauncher\.WebViewActivity' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(GeolocatorLocationService"\n            tools:node="remove" />\n)' \
+      '${1}        <activity\n            android:name="io.flutter.plugins.urllauncher.WebViewActivity"\n            tools:node="remove" />\n' \
+      'urllauncher\.WebViewActivity"\n            tools:node="remove" />'
+  fi
 fi
 
 # Localisation de l'app passager (ADR 0068, décision 2 et « Conséquences »). Lecture ponctuelle
@@ -173,19 +183,71 @@ if [ "$app" = passager ]; then
       'tools:node="remove" />'
   fi
 
-  # Sauvegardes (ADR 0068, décision 4 ; ADR 0014, point 7) : rien de l'app passager n'a
-  # vocation à être sauvegardé ni transféré (cache de la carte, repères, jetons du
-  # stockage sécurisé). Android : allowBackup coupé, plus les règles d'extraction pour
-  # cloud-backup et device-transfer (Android 12 et plus) et fullBackupContent (Android 8 à 11).
-  if ! grep -q 'android:dataExtractionRules' "$manifeste"; then
+  # iOS : le moteur de la carte garde son cache (maplibre_native.db) dans le dossier
+  # Application Support de l'app (getApplicationSupportDirectory de path_provider) ; comme
+  # l'emplacement exact ne peut pas être confirmé sans exécution, tout le dossier est exclu
+  # de la sauvegarde iCloud à chaque lancement, avant la création de la carte.
+  appdelegate="$dir/ios/Runner/AppDelegate.swift"
+  if ! grep -q 'isExcludedFromBackup' "$appdelegate"; then
+    # ${1} et ${2} sont les groupes capturés par perl, pas des variables du shell.
+    # shellcheck disable=SC2016
+    remplacer "$appdelegate" \
+      '(    )(return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\))' \
+      '${1}excludeApplicationSupportFromBackup()\n${1}${2}' \
+      'excludeApplicationSupportFromBackup\(\)\n    return super'
+    # shellcheck disable=SC2016
+    remplacer "$appdelegate" \
+      '(\n  func didInitializeImplicitFlutterEngine)' \
+      '\n  /// Exclut le dossier Application Support (cache de la carte, repères) de la sauvegarde iCloud.\n  private func excludeApplicationSupportFromBackup() {\n    let fileManager = FileManager.default\n    guard var url = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }\n    do {\n      try fileManager.createDirectory(at: url, withIntermediateDirectories: true)\n      var values = URLResourceValues()\n      values.isExcludedFromBackup = true\n      try url.setResourceValues(values)\n    } catch {\n      // Aucun journal : le chemin et l\x27erreur n\x27ont pas à être écrits.\n    }\n  }\n${1}' \
+      'values\.isExcludedFromBackup = true'
+  fi
+
+  # iOS : canal de plateforme « sn.fidju.passager/backup » (L1-MOB-00f partie 2, ADR 0014 point 7) :
+  # le code Dart (lib/data/local/backup_exclusion.dart) demande l'exclusion de la sauvegarde iCloud
+  # du dossier et des fichiers de la base locale (NSURLIsExcludedFromBackupKey). Le chemin doit se
+  # trouver sous Application Support ; aucun chemin ni erreur n'est journalisé.
+  if ! grep -q 'sn.fidju.passager/backup' "$appdelegate"; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
     # shellcheck disable=SC2016
-    remplacer "$manifeste" \
-      '(android:networkSecurityConfig="\@xml/network_security_config")>' \
-      '${1}\n        android:allowBackup="false"\n        android:dataExtractionRules="\@xml/data_extraction_rules"\n        android:fullBackupContent="\@xml/backup_rules">' \
-      'android:fullBackupContent="\@xml/backup_rules">'
+    remplacer "$appdelegate" \
+      '(    GeneratedPluginRegistrant\.register\(with: engineBridge\.pluginRegistry\)\n)' \
+      '${1}    registerBackupChannel(messenger: engineBridge.applicationRegistrar.messenger())\n' \
+      'registerBackupChannel\(messenger: engineBridge'
+    # shellcheck disable=SC2016
+    remplacer "$appdelegate" \
+      '(\n  func didInitializeImplicitFlutterEngine)' \
+      '\n  /// Canal « excludeFromBackup » : exclut un fichier ou un dossier de Application Support de la sauvegarde iCloud.\n  private func registerBackupChannel(messenger: FlutterBinaryMessenger) {\n    let channel = FlutterMethodChannel(name: "sn.fidju.passager/backup", binaryMessenger: messenger)\n    channel.setMethodCallHandler { call, result in\n      guard call.method == "excludeFromBackup",\n        let arguments = call.arguments as? [String: Any],\n        let path = arguments["path"] as? String\n      else {\n        result(FlutterMethodNotImplemented)\n        return\n      }\n      let fileManager = FileManager.default\n      guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,\n        URL(fileURLWithPath: path).standardizedFileURL.path.hasPrefix(support.standardizedFileURL.path)\n      else {\n        result(FlutterError(code: "OUTSIDE_SUPPORT", message: nil, details: nil))\n        return\n      }\n      guard fileManager.fileExists(atPath: path) else {\n        result(false)\n        return\n      }\n      do {\n        var url = URL(fileURLWithPath: path)\n        var values = URLResourceValues()\n        values.isExcludedFromBackup = true\n        try url.setResourceValues(values)\n        result(true)\n      } catch {\n        result(FlutterError(code: "EXCLUDE_FAILED", message: nil, details: nil))\n      }\n    }\n  }\n${1}' \
+      'private func registerBackupChannel'
   fi
-  cat > "$dir/android/app/src/main/res/xml/data_extraction_rules.xml" <<'XML'
+
+  # iOS : texte d'usage de la position pendant l'utilisation, en français (avis conformite).
+  if ! grep -q 'NSLocationWhenInUseUsageDescription' "$dir/ios/Runner/Info.plist"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$dir/ios/Runner/Info.plist" \
+      '(\t<key>LSRequiresIPhoneOS</key>)' \
+      '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position pour proposer votre point de départ et calculer le prix de votre course.</string>\n${1}' \
+      '<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position'
+  fi
+fi
+
+# Sauvegardes Android, les deux apps (ADR 0068, décision 4 ; ADR 0014, point 7 ; L1-MOB-00f) :
+# rien n'a vocation à être sauvegardé ni transféré. Passager : cache de la carte, repères, jetons
+# du stockage sécurisé. Chauffeur : bases locales (file des actions, positions) dans le dossier
+# fidju_db du dossier de fichiers de l'app, et préférences du stockage sécurisé (la clé de la base
+# reste dans le Keystore et ne peut pas être restaurée ailleurs). allowBackup coupé, plus les
+# règles d'extraction pour cloud-backup et device-transfer (Android 12 et plus) et
+# fullBackupContent (Android 8 à 11). Les règles visent le dossier de la base (domaines file et
+# database) ; contrôle : mobile/chauffeur/test/data/local/backup_rules_test.dart.
+if ! grep -q 'android:dataExtractionRules' "$manifeste"; then
+  # ${1} est le groupe capturé par perl, pas une variable du shell.
+  # shellcheck disable=SC2016
+  remplacer "$manifeste" \
+    '(android:networkSecurityConfig="\@xml/network_security_config")>' \
+    '${1}\n        android:allowBackup="false"\n        android:dataExtractionRules="\@xml/data_extraction_rules"\n        android:fullBackupContent="\@xml/backup_rules">' \
+    'android:fullBackupContent="\@xml/backup_rules">'
+fi
+cat > "$dir/android/app/src/main/res/xml/data_extraction_rules.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 et plus : aucune donnée de l'app n'est sauvegardée dans le cloud ni
      copiée d'un appareil à l'autre (cache de la carte, repères, stockage sécurisé). -->
@@ -206,7 +268,7 @@ if [ "$app" = passager ]; then
     </device-transfer>
 </data-extraction-rules>
 XML
-  cat > "$dir/android/app/src/main/res/xml/backup_rules.xml" <<'XML'
+cat > "$dir/android/app/src/main/res/xml/backup_rules.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 8 à 11 : aucune donnée de l'app n'est sauvegardée. -->
 <full-backup-content>
@@ -218,39 +280,10 @@ XML
 </full-backup-content>
 XML
 
-  # iOS : le moteur de la carte garde son cache (maplibre_native.db) dans le dossier
-  # Application Support de l'app (getApplicationSupportDirectory de path_provider) ; comme
-  # l'emplacement exact ne peut pas être confirmé sans exécution, tout le dossier est exclu
-  # de la sauvegarde iCloud à chaque lancement, avant la création de la carte.
-  appdelegate="$dir/ios/Runner/AppDelegate.swift"
-  if ! grep -q 'isExcludedFromBackup' "$appdelegate"; then
-    # ${1} et ${2} sont les groupes capturés par perl, pas des variables du shell.
-    # shellcheck disable=SC2016
-    remplacer "$appdelegate" \
-      '(    )(return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\))' \
-      '${1}excludeApplicationSupportFromBackup()\n${1}${2}' \
-      'excludeApplicationSupportFromBackup\(\)\n    return super'
-    # shellcheck disable=SC2016
-    remplacer "$appdelegate" \
-      '(\n  func didInitializeImplicitFlutterEngine)' \
-      '\n  /// Exclut le dossier Application Support (cache de la carte, repères) de la sauvegarde iCloud.\n  private func excludeApplicationSupportFromBackup() {\n    let fileManager = FileManager.default\n    guard var url = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }\n    do {\n      try fileManager.createDirectory(at: url, withIntermediateDirectories: true)\n      var values = URLResourceValues()\n      values.isExcludedFromBackup = true\n      try url.setResourceValues(values)\n    } catch {\n      // Aucun journal : le chemin et l\x27erreur n\x27ont pas à être écrits.\n    }\n  }\n${1}' \
-      'values\.isExcludedFromBackup = true'
-  fi
-
-  # iOS : texte d'usage de la position pendant l'utilisation, en français (avis conformite).
-  if ! grep -q 'NSLocationWhenInUseUsageDescription' "$dir/ios/Runner/Info.plist"; then
-    # ${1} est le groupe capturé par perl, pas une variable du shell.
-    # shellcheck disable=SC2016
-    remplacer "$dir/ios/Runner/Info.plist" \
-      '(\t<key>LSRequiresIPhoneOS</key>)' \
-      '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position pour proposer votre point de départ et calculer le prix de votre course.</string>\n${1}' \
-      '<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position'
-  fi
-fi
-
 # App chauffeur : orientation portrait imposée dans le manifeste (ADR 0056) et
 # MainActivity qui pose FLAG_SECURE à la demande de l'app, exclut l'activité de la
-# saisie automatique et n'expose aucune interface JavaScript (ADR 0055, décision 3).
+# saisie automatique et n'expose aucune interface JavaScript (ADR 0055, décision 3) ;
+# canal de la clé EC de la tablette dans l'Android Keystore (TabletKeyChannel, ADR 0040).
 if [ "$app" = chauffeur ]; then
   if ! grep -q 'android:screenOrientation="portrait"' "$manifeste_liens"; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
@@ -283,6 +316,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Clé EC de la tablette dans le Keystore (canal sn.fidju.chauffeur/tablet_key, ADR 0040).
+        TabletKeyChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sn.fidju.chauffeur/secure_screen")
             .setMethodCallHandler { call, result ->
                 if (call.method == "setSecure") {
@@ -296,6 +331,116 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+    }
+}
+KOTLIN
+  cat > "$dir/android/app/src/main/kotlin/sn/fidju/chauffeur/TabletKeyChannel.kt" <<'KOTLIN'
+package sn.fidju.chauffeur
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.ProviderException
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.concurrent.Executors
+
+// Clé EC P-256 de la tablette dans l'Android Keystore (ADR 0040, points 2 et 12).
+// La clé privée n'en sort jamais : seules la signature (DER) et la clé publique
+// (X.509 SubjectPublicKeyInfo, DER) traversent le canal. Toute la logique de
+// l'assertion JWT est en Dart. Rien du contenu signé n'est journalisé.
+object TabletKeyChannel {
+    private const val CHANNEL = "sn.fidju.chauffeur/tablet_key"
+    private const val PROVIDER = "AndroidKeyStore"
+    private const val ALIAS = "fidju_tablet_client_key"
+
+    // Un seul fil : la génération (StrongBox) et la signature peuvent durer.
+    private val executor = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var strongBoxPresent = false
+
+    fun register(context: Context, messenger: BinaryMessenger) {
+        strongBoxPresent = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "sign" -> {
+                    val data = call.arguments as? ByteArray
+                    if (data == null) {
+                        result.error("bad_arguments", "octets attendus", null)
+                    } else {
+                        respond(result) { sign(data) }
+                    }
+                }
+                "publicKey" -> respond(result) { publicKey() }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun respond(result: MethodChannel.Result, work: () -> ByteArray) {
+        executor.execute {
+            try {
+                val value = work()
+                main.post { result.success(value) }
+            } catch (e: Exception) {
+                // Le type seul est renvoyé : jamais de message, qui pourrait citer des données.
+                val type = e.javaClass.simpleName
+                main.post { result.error("key_error", type, null) }
+            }
+        }
+    }
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
+    // Génère la paire à la première demande ; la réutilise ensuite.
+    private fun ensureKey(store: KeyStore) {
+        if (store.containsAlias(ALIAS)) return
+        if (strongBoxPresent) {
+            try {
+                generate(strongBox = true)
+                return
+            } catch (e: ProviderException) {
+                // StrongBoxUnavailableException en est une sous-classe ; certains appareils lèvent
+                // une ProviderException générique. On retire un alias créé à moitié, puis repli TEE.
+                if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
+            }
+        }
+        generate(strongBox = false) // environnement d'exécution de confiance (TEE)
+    }
+
+    private fun generate(strongBox: Boolean) {
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setIsStrongBoxBacked(strongBox)
+            .build()
+        val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER)
+        generator.initialize(spec)
+        generator.generateKeyPair()
+    }
+
+    private fun sign(data: ByteArray): ByteArray {
+        val store = keyStore()
+        ensureKey(store)
+        val key = store.getKey(ALIAS, null) as PrivateKey
+        val signature = Signature.getInstance("SHA256withECDSA")
+        signature.initSign(key)
+        signature.update(data)
+        return signature.sign()
+    }
+
+    private fun publicKey(): ByteArray {
+        val store = keyStore()
+        ensureKey(store)
+        return store.getCertificate(ALIAS).publicKey.encoded
     }
 }
 KOTLIN

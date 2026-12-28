@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/core/outbox_wiring.dart';
 import 'package:chauffeur/features/alert/alert_controller.dart';
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_state.dart';
@@ -7,16 +8,20 @@ import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
+import 'package:chauffeur/features/hailed/resumed_dropoff_controller.dart';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/payment/cash_controller.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
+import 'package:chauffeur/features/payment/cash_reminder.dart';
 import 'package:chauffeur/features/payment/cash_state.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_state.dart';
 import 'package:chauffeur/features/queue/queue_controller.dart';
-import 'package:chauffeur/features/queue/queue_gateway.dart';
+import 'package:chauffeur/features/report/report_controller.dart';
+import 'package:chauffeur/features/report/report_gateway.dart';
+import 'package:chauffeur/features/report/report_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
@@ -33,12 +38,13 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../hailed/hailed_fakes.dart'
-    show FakeHailedGateway, FakeLocationReader, hailedContainer, hailedRide;
+    show FakeHailedGateway, FakeLocationReader, demoRideId, hailedContainer, hailedRide;
 import '../alert/alert_fakes.dart' show FakeAlertGateway;
 import '../offer/offer_fakes.dart' as offer show FakeOfferGateway, FakeTimer, demoNow;
 import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide;
 import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway;
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction;
+import '../report/report_fakes.dart' show FakeReportGateway, demoReportText;
 import '../ride/ride_fakes.dart' as ride show FakeRideGateway, demoNow, demoRideId;
 import 'service_fakes.dart';
 
@@ -106,6 +112,43 @@ void main() {
     await pumpEventQueue();
   });
 
+  group('course à reprendre du chauffeur précédent (L1-RID-04)', () {
+    for (final (String label, Future<void> Function(ServiceScopeListener) end) in
+        <(String, Future<void> Function(ServiceScopeListener))>[
+          ('changement de compte', (ServiceScopeListener l) => l.onUserChanged()),
+          ('session expirée', (ServiceScopeListener l) => l.onSessionExpired()),
+        ]) {
+      test('$label : l’identifiant est vidé, le contrôleur reconstruit ne relit pas sa course', () async {
+        final ride.FakeRideGateway rides = ride.FakeRideGateway();
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          offers: offer.FakeOfferGateway()..current = null,
+          extra: <Override>[
+            rideGatewayProvider.overrideWithValue(rides),
+            offerClockProvider.overrideWithValue(() => offer.demoNow),
+            offerTimerFactoryProvider.overrideWithValue(
+              (Duration period, void Function(Timer timer) callback) => offer.FakeTimer(),
+            ),
+          ],
+        );
+        c.read(offerResumeRideIdProvider.notifier).set(ride.demoRideId);
+        c.read(offerControllerProvider);
+        await pumpEventQueue();
+        expect(c.read(offerControllerProvider.notifier).resumePending, isTrue);
+
+        await end(c.read(listenerProvider));
+
+        expect(c.read(offerResumeRideIdProvider), isNull);
+        final OfferController rebuilt = c.read(offerControllerProvider.notifier);
+        expect(rebuilt.resumePending, isFalse);
+        rebuilt.markResumeReady();
+        await rebuilt.catchUp();
+        await pumpEventQueue();
+        expect(rides.loaded, isEmpty);
+      });
+    }
+  });
+
   test('la fin de session ne vide pas le récapitulatif du service fermé', () async {
     final ProviderContainer c = await withOpenShiftAndClosing();
     await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
@@ -153,11 +196,11 @@ void main() {
       queue = FakeQueueGateway(<OutboxPendingAction>[completeAction(), cashAction()]);
       c = serviceContainer(
         FakeShiftGateway(),
+        queue: queue,
         extra: <Override>[
           cashGatewayProvider.overrideWithValue(cash),
           waveQrGatewayProvider.overrideWithValue(waveQr),
           alertGatewayProvider.overrideWithValue(alert),
-          queueGatewayProvider.overrideWithValue(queue),
           rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
           rideClockProvider.overrideWithValue(() => ride.demoNow),
         ],
@@ -197,25 +240,32 @@ void main() {
         await pumpEventQueue();
       });
 
-      test('$event vide l\'alerte : ni course ni clé d\'idempotence gardée', () async {
-        alert.error = StateError('coupure');
+      test('$event vide l\'alerte : ni course, ni alerte gardée suivie, ni clé d\'idempotence', () async {
+        alert.answer = () => const AlertQueued('cle-1');
         final AlertController controller = c.read(alertControllerProvider.notifier)..open(ride.demoRideId);
         await pumpEventQueue();
         await controller.send();
-        expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
-        expect(alert.sent, hasLength(1));
+        expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
+        expect(alert.created, hasLength(1));
 
+        // La file du compte n'est plus lue : purgée ou mise à l'écart par l'écouteur de la file.
+        alert.clearForSessionEnd();
         await endSession(expired);
 
         expect(c.read(alertControllerProvider).rideId, isNull);
         expect(c.read(alertControllerProvider).phase, AlertPhase.confirm);
+        expect(c.read(alertControllerProvider).showsNotice, isFalse);
+        // Le résultat de l'alerte du chauffeur précédent n'écrit rien chez le suivant.
+        alert.publish(const AlertOutcome('cle-1', AlertSent()));
+        await pumpEventQueue();
+        expect(c.read(alertControllerProvider).rideId, isNull);
         // Un chauffeur suivant sur la même course n'hérite pas de la clé du précédent.
-        alert.error = null;
+        alert.answer = null;
         c.read(alertControllerProvider.notifier).open(ride.demoRideId);
         await pumpEventQueue();
         await c.read(alertControllerProvider.notifier).send();
-        expect(alert.sent, hasLength(2));
-        expect(alert.sent[1].$2, isNot(alert.sent[0].$2));
+        expect(alert.created, hasLength(2));
+        expect(alert.created[1].$2, isNot('cle-1'));
       });
 
       test('$event vide la vue de la file, sans toucher la file locale ni relancer un envoi', () async {
@@ -230,6 +280,29 @@ void main() {
         expect(queue.items, hasLength(2), reason: 'la file persistée reste intacte (ADR 0014)');
         expect(queue.retries, 0, reason: 'aucun renvoi relancé');
         await pumpEventQueue();
+      });
+
+      test('$event vide le rappel d\'encaissement en file : rien du compte d\'avant, file intacte', () async {
+        final _SwitchingQueueGateway gateway = _SwitchingQueueGateway(<OutboxPendingAction>[cashAction()]);
+        final ProviderContainer r = serviceContainer(
+          FakeShiftGateway(),
+          queue: gateway,
+        );
+        r.listen<AsyncValue<QueuedCashReminder?>>(
+          queuedCashReminderProvider,
+          (AsyncValue<QueuedCashReminder?>? _, AsyncValue<QueuedCashReminder?> _) {},
+        );
+        await pumpEventQueue();
+        expect(r.read(queuedCashReminderProvider).value?.rideId, 'ride-1');
+
+        // Le compte suivant (ou sans session) n'a aucun encaissement en file.
+        gateway.otherAccount = true;
+        await (expired ? r.read(listenerProvider).onSessionExpired() : r.read(listenerProvider).onUserChanged());
+        await pumpEventQueue();
+
+        expect(r.read(queuedCashReminderProvider).value, isNull);
+        expect(gateway.items, hasLength(1), reason: 'la file persistée reste intacte (ADR 0014)');
+        expect(gateway.retries, 0, reason: 'aucun renvoi relancé');
       });
     }
 
@@ -324,7 +397,10 @@ void main() {
     final List<UserScopeListener> listeners = c.read(chauffeurUserScopeListeners);
 
     expect(listeners.whereType<ServiceScopeListener>(), hasLength(1));
-    expect(listeners, hasLength(2));
+    expect(listeners.whereType<OutboxUserScopeListener>(), hasLength(1));
+    expect(listeners, hasLength(3));
+    // La file d'abord : isolée ou purgée avant l'effacement de la vue web et des écrans.
+    expect(listeners.first, isA<OutboxUserScopeListener>());
   });
 
   group('course hélée', () {
@@ -362,6 +438,102 @@ void main() {
         expect(c.read(hailedControllerProvider).phase, HailedPhase.idle);
         expect(c.read(hailedControllerProvider).ride, isNull);
       });
+
+      test('$event vide la destination en file d\'une course hélée reprise : un résultat tardif n\'est pas appliqué', () async {
+        final FakeHailedGateway gateway = FakeHailedGateway()..pendingDropoff = 'k-avant';
+        final ProviderContainer c = hailedContainer(gateway, reader: FakeLocationReader());
+        await c.read(rideControllerProvider.notifier).open(demoRideId);
+        await c.read(resumedDropoffControllerProvider.notifier).attach(demoRideId);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
+
+        await reset(c, expired);
+        gateway.emit('k-avant', HailedDone(hailedRide(revision: 2, dropoffLabel: 'Gare routière')));
+        await pumpEventQueue();
+
+        expect(c.read(resumedDropoffControllerProvider).rideId, isNull);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.none);
+        expect(c.read(rideControllerProvider).ride, isNull);
+      });
     }
   });
+
+  group('signalement d\'un passager', () {
+    for (final bool expired in <bool>[false, true]) {
+      final String event = expired ? 'une session expirée' : 'un changement de compte';
+
+      test('$event vide le texte, la clé d\'idempotence et les courses déjà signalées', () async {
+        final FakeReportGateway reports = FakeReportGateway()
+          ..results.add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy));
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          extra: <Override>[
+            reportGatewayProvider.overrideWithValue(reports),
+            reportNetworkPollProvider.overrideWithValue(const Duration(hours: 1)),
+          ],
+        );
+        c.read(reportedRidesProvider.notifier).add('autre-course');
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.paid, pickupLabel: 'Boucotte')
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        await c.read(reportControllerProvider.notifier).send();
+        expect(c.read(reportControllerProvider).textLocked, isTrue);
+        final String firstKey = reports.calls.single.key;
+
+        await (expired ? c.read(listenerProvider).onSessionExpired() : c.read(listenerProvider).onUserChanged());
+
+        expect(c.read(reportControllerProvider).rideId, isNull);
+        expect(c.read(reportControllerProvider).text, '');
+        expect(c.read(reportControllerProvider).textLocked, isFalse);
+        expect(c.read(reportedRidesProvider), isEmpty);
+        // Le chauffeur suivant, même course et même texte : jamais la clé du précédent.
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.paid)
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        await c.read(reportControllerProvider.notifier).send();
+        expect(reports.calls, hasLength(2));
+        expect(reports.calls[1].key, isNot(firstKey));
+        await pumpEventQueue();
+      });
+
+      test('$event : la réponse du signalement partie avant la fin de session est ignorée', () async {
+        final FakeReportGateway reports = FakeReportGateway()..gate = Completer<void>();
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          extra: <Override>[
+            reportGatewayProvider.overrideWithValue(reports),
+            reportNetworkPollProvider.overrideWithValue(const Duration(hours: 1)),
+          ],
+        );
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.cancelled)
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        final Future<void> sending = c.read(reportControllerProvider.notifier).send();
+
+        await (expired ? c.read(listenerProvider).onSessionExpired() : c.read(listenerProvider).onUserChanged());
+        reports.gate!.complete();
+        await sending;
+
+        expect(c.read(reportControllerProvider).rideId, isNull);
+        expect(c.read(reportControllerProvider).phase, ReportPhase.editing);
+        expect(c.read(reportedRidesProvider), isEmpty, reason: 'rien n\'est noté pour le chauffeur suivant');
+        await pumpEventQueue();
+      });
+    }
+  });
+}
+
+/// File dont la lecture rend, une fois [otherAccount] posé, une liste vide : le compte
+/// suivant (ou l'absence de session) ne voit pas les actions du précédent. Les actions
+/// gardées dans [items] ne sont pas touchées.
+class _SwitchingQueueGateway extends FakeQueueGateway {
+  _SwitchingQueueGateway(super.initial);
+
+  bool otherAccount = false;
+
+  @override
+  Stream<List<OutboxPendingAction>> watchPending() =>
+      otherAccount ? Stream<List<OutboxPendingAction>>.value(<OutboxPendingAction>[]) : super.watchPending();
 }

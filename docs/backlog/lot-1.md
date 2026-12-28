@@ -38,6 +38,8 @@ Décision du product owner titulaire du 22 novembre 2026 : ADR 0067. Information
 
 Décisions du product owner titulaire du 23 novembre 2026 : ADR 0069. Une seule course active par passager ; identifiant du compte passager masqué dans les vues du chauffeur (critères ajoutés à L1-RID-01, issue #413).
 
+Décision du product owner titulaire du 27 décembre 2026 : ADR 0094, **lot 1 complet** (issue #805). Les reports de L1-PRC-02 et de L1-PAY-03 (ADR 0052, D2), de L1-DRV-03, de la fin de L1-DRV-04 et de L1-PAY-04 (ADR 0064) et du partage du trajet par lien SMS de L1-RID-04 (#745) sont levés, et la date du 22 décembre 2026 est remplacée (cibles : `planning-lot-1.md`, section 00). **Restent suspendus** : la collecte des positions hors service (L1-TRK-01, ADR 0065) et l'alerte de circulation hors service (fin de L1-TRK-03). Les mentions de report plus haut et dans les stories se lisent avec ce paragraphe ; aucun critère d'acceptation n'est modifié.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -274,6 +276,7 @@ Questions ouvertes
 - Liste des points du contrôle avant service (aujourd'hui : pneus et freins, feux et klaxon, cabine propre, téléphone fixé et alimenté) : à valider par le titulaire (ADR 0060). Non tranché.
 - Trace du contrôle avant service : aucune, simple (qui, quand, résultat) ou point par point. Une trace est une donnée personnelle du chauffeur : registre et note d'information à mettre à jour avant le premier service réel (ADR 0060). Non tranché.
 - Seuil de 300 km et contrôle côté cœur du relevé élevé : voir les questions ouvertes de L1-FLT-02 (ADR 0060). Non tranchés.
+- Signalement au gestionnaire des actions gardées sur le téléphone d'un chauffeur déconnecté (ADR 0014, arbitrage 3 ; issue #64) : contrat 3.28.0, `reportHeldDriverActions` et alerte `HELD_DRIVER_ACTIONS` ; ADR 0092 acceptée ; questions 100 et 101 de `docs/api/README.md` tranchées le 27 décembre 2026 par le product owner titulaire (option A, rôle `TABLET` ; option B, fermeture automatique si tout a été renvoyé, accusé de réception du gestionnaire après une suppression à 72 heures).
 
 ## Suivi des positions
 
@@ -495,12 +498,22 @@ Critères d'acceptation
 - Étant donné une tablette sans réseau, quand le chauffeur déclare « payé par Wave », alors la déclaration est mise en file et rejouée au retour du réseau, sans doublon grâce à son identifiant client unique.
 - Paiement d'une course hélée en deux parts, Wave et espèces : voir L1-PAY-01 (ADR 0081, décision 2).
 
+Réglage « paiement Wave par QR fixe actif » (ADR 0089, toutes les courses ; contrat 3.26.0)
+- Cœur : étant donné un déploiement qui ne configure pas le réglage, alors il est inactif. Il se change par la configuration du déploiement, sans écran.
+- Cœur : étant donné le réglage inactif, quand le chauffeur déclare « payé par Wave » une course `TERMINEE`, alors la déclaration est refusée (`422 PAYMENT_PROVIDER_NOT_AVAILABLE`) et rien n'est enregistré : la course reste `TERMINEE`, un paiement Wave en ligne en attente n'est pas annulé, l'encaissement en espèces est accepté.
+- Cœur : étant donné une déclaration enregistrée avant que le réglage devienne inactif, quand elle est rejouée avec la même clé, alors la réponse d'origine est rendue, sans second paiement. Les déclarations passées restent lisibles et inchangées.
+- Cœur : le réglage, actif ou inactif, ne change rien au paiement Wave en ligne (L1-PAY-02).
+- App chauffeur : étant donné un service dont le champ `waveQrPaymentEnabled` est absent ou `false`, quand une course est terminée, alors le bouton de paiement par Wave (QR fixe) n'est affiché sur aucun écran ; « Encaisser en espèces » reste affiché. Avec `true`, le bouton est affiché.
+- App chauffeur : étant donné un bouton encore affiché alors que le réglage est devenu inactif, ou une déclaration gardée sur le téléphone et envoyée ensuite, quand le cœur la refuse, alors l'app dit que le paiement par Wave n'est pas disponible, ne présente pas la course comme payée et laisse l'encaissement en espèces possible. Elle n'invite pas à faire payer de nouveau un passager qui a déjà payé par Wave.
+
 Questions ouvertes
 - Ce que le chauffeur doit voir à l'écran du passager avant de déclarer (montant, heure, nom du marchand, référence), et saisie ou non d'une référence de transaction (ADR 0081, question 2).
 - Correction d'une déclaration « payé par Wave » faite par erreur : possible ou non, jusqu'à quand, avec quelle trace (ADR 0081, question 10).
 - Rôles autorisés à déclarer « payé par Wave » : seul le chauffeur de la course pendant son service, déclaration rejouée après la fermeture du service, opérateur ou administrateur si la tablette est en panne (ADR 0081, question 13).
 - Reçu d'une course hélée sans compte passager (voir L1-PAY-04).
 - Numéro, nom affiché et code QR du compte marchand : dépendent du compte Wave de Kanuuren (#12, action humaine en cours ; ADR 0081, question 12).
+- Activation du réglage « paiement Wave par QR fixe actif » (ADR 0089) : qui la décide, et à quelles conditions au-delà de l'ouverture du compte marchand (ADR 0081, question 22). D'ici la réponse, le réglage reste à sa valeur par défaut, inactif, en production.
+- Argent versé par le QR puis déclaration refusée parce que le réglage est inactif (ADR 0089) : sort de l'argent déjà versé, à trancher avant la première activation du réglage. D'ici la réponse, le réglage reste inactif en production.
 
 ## Dispatch et cycle de course
 
@@ -838,7 +851,7 @@ Critères d'acceptation
 - `DriverRatingProvider` (`safety`) renvoie, pour un chauffeur et une fenêtre donnée, le nombre de notes et leur somme, deux entiers ; `driver` applique la fenêtre, le seuil et l'arrondi (`docs/conception/evenements-modules.md`). Aucune note individuelle ni aucun commentaire ne sort du module `safety` par ce chemin.
 - Note vue par le chauffeur (arbitrage du 31 octobre 2026, `UserProfile.averageRating`) : même règle que celle du passager, recalculée une fois par nuit. Étant donné un chauffeur dont la note du jour est calculée, quand il reçoit une nouvelle note dans la journée, alors sa note sur la tablette ne change pas avant le passage de minuit (`Africa/Dakar`), et elle en tient compte après (test avec horloge simulée). Rien n'est enregistré par course.
 - Note vue au back-office (arbitrage du 31 octobre 2026, `Driver.averageRating` de `listDrivers`) : même calcul que celle du passager, renvoyée au gestionnaire de flotte et à l'administrateur seulement ; absente pour l'opérateur et le support (test d'API pour chacun des quatre rôles). Elle ne sert pas à l'attribution des courses.
-- Une note, un commentaire ou un signalement est horodaté par le serveur à sa réception, jamais par l'appareil ; une note rejouée depuis la file hors ligne avec la même clé d'idempotence n'est comptée qu'une fois.
+- Une note, un commentaire ou un signalement est horodaté par le serveur à sa réception, jamais par l'appareil ; une note rejouée avec la même clé d'idempotence n'est comptée qu'une fois par le cœur. L'app passager ne met pas la note en file hors ligne (ADR 0088, décision 2).
 - Conservation : notes et commentaires 12 mois après leur enregistrement (politique de confidentialité publiée, PR #92) ; signalements 12 mois après leur dépôt (arbitrage du 31 octobre 2026). Test de purge avec horloge simulée : au passage de minuit, une note enregistrée plus de 12 mois avant est supprimée avec son commentaire, une note enregistrée moins de 12 mois avant est gardée et reste comptée dans la moyenne ; un signalement déposé plus de 12 mois avant est supprimé, un signalement plus récent est gardé.
 - Le cœur refuse de démarrer si le seuil est inférieur à 1 ou si la fenêtre de calcul dépasse la durée de conservation des notes (test de démarrage).
 

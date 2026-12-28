@@ -1,5 +1,6 @@
 package sn.fidju.tracking;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,11 +11,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import sn.fidju.account.DirectoryUser;
 import sn.fidju.account.UserDirectory;
-import sn.fidju.fleet.FleetErrorCode;
-import sn.fidju.fleet.FleetException;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.MaintenancePlanService;
-import sn.fidju.fleet.Vehicle;
 import sn.fidju.tracking.AlertRepository.StoredAlert;
 import sn.fidju.tracking.VehicleLiveStatus.DriverView;
 import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
@@ -42,6 +40,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  */
 @Component
 class AlertViews {
+
+    /** Âge maximal d'une action gardée sur le téléphone (ADR 0014, arbitrage 1). */
+    static final Duration HELD_ACTIONS_MAX_AGE = Duration.ofHours(72);
 
     private final FleetService fleet;
     private final MaintenancePlanService plans;
@@ -128,6 +129,9 @@ class AlertViews {
             DriverView driver,
             String maintenancePlanLabel,
             String passengerName) {
+        var held = alert.heldDetail();
+        // ADR 0093 : le téléphone d'une alerte de sécurité gardée reste au registre, il n'est jamais servi.
+        boolean tabletServed = held != null && alert.type() != AlertType.HELD_SAFETY_ALERT;
         return new Alert(
                 alert.id(),
                 alert.type(),
@@ -155,19 +159,19 @@ class AlertViews {
                         : new Alert.ActorView(alert.safety().raisedById(), alert.safety().raisedByRole(), null),
                 alert.safety() == null || alert.safety().passengerId() == null
                         ? null
-                        : new Alert.PassengerView(alert.safety().passengerId(), passengerName));
+                        : new Alert.PassengerView(alert.safety().passengerId(), passengerName),
+                tabletServed ? held.tabletId() : null,
+                held == null ? null : held.held().items(),
+                held == null ? null : held.heldSince(),
+                held == null || held.heldSince() == null ? null : held.heldSince().plus(HELD_ACTIONS_MAX_AGE),
+                held == null || held.expired() == null ? null : held.expired().items(),
+                held == null ? null : held.safetyOutcome(),
+                held == null ? null : held.safetyAlertId());
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {
-        try {
-            Vehicle vehicle = fleet.getVehicle(vehicleId);
-            return Optional.of(new VehicleView(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()));
-        } catch (FleetException e) {
-            if (e.code() == FleetErrorCode.RESOURCE_NOT_FOUND) {
-                return Optional.empty();
-            }
-            throw e;
-        }
+        return fleet.findVehicle(vehicleId)
+                .map(vehicle -> new VehicleView(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()));
     }
 
     private Optional<DriverView> driver(UUID driverId) {

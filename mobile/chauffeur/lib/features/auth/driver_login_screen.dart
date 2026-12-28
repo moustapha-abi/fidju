@@ -8,6 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../commissioning/commissioning_controller.dart' show recetteModeProvider;
+import '../commissioning/commissioning_widgets.dart' show RecetteBand, RecetteWarning;
+import '../commissioning/recette_door.dart';
 import 'auth_providers.dart';
 import 'driver_auth_config.dart';
 import 'driver_login_controller.dart';
@@ -59,6 +62,9 @@ class _DriverLoginScreenState extends ConsumerState<DriverLoginScreen> {
       if (next.value is SessionSignedIn) context.go('/');
     });
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // Compilation de recette seulement (ADR 0087) : la porte vers l'écran de la clé est native,
+    // hors de la vue web, donc présente même sans réseau ou si la page de Keycloak est en erreur.
+    final bool recette = ref.watch(recetteModeProvider);
 
     return Scaffold(
       backgroundColor: FidjuColors.black,
@@ -69,7 +75,9 @@ class _DriverLoginScreenState extends ConsumerState<DriverLoginScreen> {
             // La partie haute défile d'elle-même quand le texte est très agrandi :
             // la zone de la page garde toujours au moins [_minZoneHeight].
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: math.max(0, constraints.maxHeight - _minZoneHeight)),
+              constraints: BoxConstraints(
+                maxHeight: math.max(0, constraints.maxHeight - _minZoneHeight - (recette ? _doorHeight : 0)),
+              ),
               child: SingleChildScrollView(
                 child: SafeArea(bottom: false, child: _NativeHeader(collapsed: keyboardOpen)),
               ),
@@ -82,10 +90,18 @@ class _DriverLoginScreenState extends ConsumerState<DriverLoginScreen> {
                 ),
                 child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
-                  child: Semantics(
-                    container: true,
-                    label: l10n.loginTitle,
-                    child: const _LoginZone(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Expanded(
+                        child: Semantics(
+                          container: true,
+                          label: l10n.loginTitle,
+                          child: const _LoginZone(),
+                        ),
+                      ),
+                      if (recette) const SafeArea(top: false, child: RecetteDoor()),
+                    ],
                   ),
                 ),
               ),
@@ -99,6 +115,10 @@ class _DriverLoginScreenState extends ConsumerState<DriverLoginScreen> {
 
 /// Hauteur minimale de la zone de la page de connexion, en dp.
 const double _minZoneHeight = 300;
+
+/// Hauteur réservée à la porte « Identifiant et clé » (compilation de recette), en dp : la
+/// zone de la page garde ses 300 dp.
+const double _doorHeight = 80;
 
 class _NativeHeader extends ConsumerWidget {
   const _NativeHeader({required this.collapsed});
@@ -123,6 +143,10 @@ class _NativeHeader extends ConsumerWidget {
             ],
           ),
           if (!collapsed) ...<Widget>[
+            if (ref.watch(recetteModeProvider)) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              const RecetteBand(),
+            ],
             const SizedBox(height: FidjuSpacing.md),
             _Reminder(
               icon: Icons.schedule,
@@ -238,15 +262,22 @@ class _LoginZone extends ConsumerWidget {
           ),
         );
       case DriverLoginPhase.failed:
-        return _FailureView(login: login, onRetry: () => unawaited(controller.begin()));
+        return _FailureView(
+          login: login,
+          recette: ref.watch(recetteModeProvider),
+          onRetry: () => unawaited(controller.begin()),
+        );
     }
   }
 }
 
 class _FailureView extends StatelessWidget {
-  const _FailureView({required this.login, required this.onRetry});
+  const _FailureView({required this.login, required this.recette, required this.onRetry});
 
   final DriverLoginState login;
+
+  /// Compilation de recette : ajoute la ligne « si ce téléphone n'est pas encore enrôlé ».
+  final bool recette;
   final VoidCallback onRetry;
 
   @override
@@ -294,6 +325,10 @@ class _FailureView extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (recette && failure == DriverLoginFailure.serverError) ...<Widget>[
+                    const SizedBox(height: FidjuSpacing.md),
+                    RecetteWarning(text: l10n.commissioningLoginRefused),
+                  ],
                 ],
               ),
             ),

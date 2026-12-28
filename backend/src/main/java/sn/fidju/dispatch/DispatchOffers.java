@@ -1,6 +1,7 @@
 package sn.fidju.dispatch;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -55,9 +56,9 @@ interface DispatchOffers {
     /**
      * Retire les propositions en attente de la course.
      *
-     * @return nombre de propositions retirées
+     * @return propositions retirées (une course n'en a qu'une en attente au plus), pour en informer leur chauffeur
      */
-    int withdrawPendingOfRide(UUID rideId, Instant closedAt);
+    List<WithdrawnOffer> withdrawPendingOfRide(UUID rideId, Instant closedAt);
 
     /**
      * Proposition à écrire.
@@ -103,5 +104,8 @@ interface DispatchOffers {
     }
 
     /** Proposition échue. */
-    record DueOffer(UUID id, UUID rideId, int attempt) {}
+    record DueOffer(UUID id, UUID rideId, UUID driverId, UUID vehicleId, int attempt) {}
+
+    /** Proposition retirée par {@link #withdrawPendingOfRide}. */
+    record WithdrawnOffer(UUID id, UUID driverId, UUID vehicleId) {}
 }

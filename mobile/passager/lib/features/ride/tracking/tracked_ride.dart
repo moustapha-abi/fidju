@@ -1,10 +1,14 @@
+import '../destination/landmark.dart';
 import '../order/order_models.dart';
 import '../price/price_providers.dart';
 
 /// Étape du suivi que montre l'écran, déduite du statut de la course.
 enum TrackingStage {
-  /// `DEMANDEE`, `RECHERCHE` et `DISPATCH_OPERATEUR` : pas de chauffeur encore.
+  /// `DEMANDEE` et `RECHERCHE` : pas de chauffeur encore, la recherche continue.
   searching,
+
+  /// `DISPATCH_OPERATEUR` : aucun tricycle libre, un opérateur attribue la course.
+  operatorDispatch,
 
   /// `ACCEPTEE` : le chauffeur vient chercher le passager.
   accepted,
@@ -26,6 +30,18 @@ enum TrackingStage {
 
   /// Statut que cette version de l'app ne connaît pas.
   unknown,
+}
+
+/// Qui a annulé la course, quand ce n'est ni le passager ni un rôle que l'écran
+/// nomme (L1-RID-04, ADR 0084 décision 3). Le passager, un autre rôle, un rôle
+/// inconnu ou une donnée absente ou illisible ne donnent aucune valeur : l'écran
+/// reste celui d'une annulation sans auteur.
+enum CancellationAuthor {
+  /// `cancellation.cancelledBy.role` vaut `DRIVER`.
+  driver,
+
+  /// `cancellation.cancelledBy.role` vaut `OPERATOR`.
+  operator,
 }
 
 /// Chauffeur de la course tel que le contrat le sert au passager
@@ -90,9 +106,13 @@ class TrackedRide {
     required this.amountDueXof,
     required this.paymentMethod,
     this.destinationName,
+    this.pickupName,
+    this.pickupPoint,
+    this.dropoffPoint,
     this.driver,
     this.vehicle,
     this.anonymized = false,
+    this.cancelledBy,
   });
 
   /// Course créée ou retrouvée, avant la première relecture : sa révision vaut 0,
@@ -126,6 +146,8 @@ class TrackedRide {
     if (payment == null) throw const FormatException('mode de paiement inattendu');
     final Object? dropoff = json['dropoff'];
     final Object? label = dropoff is Map<String, Object?> ? dropoff['label'] : null;
+    final Object? pickup = json['pickup'];
+    final Object? pickupLabel = pickup is Map<String, Object?> ? pickup['label'] : null;
     return TrackedRide(
       id: id,
       status: status,
@@ -133,10 +155,39 @@ class TrackedRide {
       amountDueXof: due,
       paymentMethod: payment,
       destinationName: label is String && label.isNotEmpty ? label : null,
+      pickupName: pickupLabel is String && pickupLabel.trim().isNotEmpty ? pickupLabel.trim() : null,
+      pickupPoint: _readPlacePoint(pickup),
+      dropoffPoint: _readPlacePoint(dropoff),
       driver: _readDriver(json['driver']),
       vehicle: _readVehicle(json['vehicle']),
       anonymized: json['anonymizedAt'] != null,
+      cancelledBy: _readCancelledBy(json['cancellation']),
     );
+  }
+
+  /// Lit le seul rôle de l'auteur de l'annulation. Le motif (`reason`) et le reste de
+  /// `cancellation` ne sont jamais lus. Tout ce qui n'est pas `DRIVER` ou `OPERATOR`,
+  /// ou qui est illisible, vaut `null`, sans erreur.
+  static CancellationAuthor? _readCancelledBy(Object? cancellation) {
+    if (cancellation is! Map<String, Object?>) return null;
+    final Object? actor = cancellation['cancelledBy'];
+    if (actor is! Map<String, Object?>) return null;
+    return switch (actor['role']) {
+      'DRIVER' => CancellationAuthor.driver,
+      'OPERATOR' => CancellationAuthor.operator,
+      _ => null,
+    };
+  }
+
+  /// Point d'un `Place` du contrat ; `null` si le lieu est absent (course anonymisée, course
+  /// hélée sans destination) ou si son point est illisible : la carte se passe alors du repère.
+  static GeoPoint? _readPlacePoint(Object? place) {
+    if (place is! Map<String, Object?>) return null;
+    try {
+      return GeoPoint.fromJson(place['point']);
+    } on FormatException {
+      return null;
+    }
   }
 
   static TrackedDriver? _readDriver(Object? json) {
@@ -177,6 +228,17 @@ class TrackedRide {
   /// anonymisée).
   final String? destinationName;
 
+  /// Libellé du départ ; `null` quand le cœur n'en rend pas (course anonymisée).
+  final String? pickupName;
+
+  /// Point de départ, pour le repère de la carte ; `null` si absent (course anonymisée).
+  /// Gardé en mémoire seulement, comme tout le suivi.
+  final GeoPoint? pickupPoint;
+
+  /// Point d'arrivée, pour le repère de la carte ; `null` si absent (course hélée sans
+  /// destination, course anonymisée).
+  final GeoPoint? dropoffPoint;
+
   /// Chauffeur, quand le cœur le sert.
   final TrackedDriver? driver;
 
@@ -186,9 +248,15 @@ class TrackedRide {
   /// Vrai pour une course anonymisée (`anonymizedAt` renseigné).
   final bool anonymized;
 
+  /// Auteur de l'annulation quand c'est le chauffeur ou un opérateur ; `null`
+  /// sinon (passager, autre rôle, donnée absente ou illisible). Une course anonymisée
+  /// garde son auteur (contrat, `Ride` : seul le motif est effacé).
+  final CancellationAuthor? cancelledBy;
+
   /// Étape à montrer.
   TrackingStage get stage => switch (status) {
-    'DEMANDEE' || 'RECHERCHE' || 'DISPATCH_OPERATEUR' => TrackingStage.searching,
+    'DEMANDEE' || 'RECHERCHE' => TrackingStage.searching,
+    'DISPATCH_OPERATEUR' => TrackingStage.operatorDispatch,
     'ACCEPTEE' => TrackingStage.accepted,
     'SUR_PLACE' => TrackingStage.arrived,
     'EN_COURSE' => TrackingStage.inProgress,
@@ -200,6 +268,21 @@ class TrackedRide {
 
   /// Vrai quand plus aucun changement n'est attendu : `PAYEE` ou `ANNULEE`.
   bool get isClosed => stage == TrackingStage.paid || stage == TrackingStage.cancelled;
+
+  /// Vrai de `ACCEPTEE` à `EN_COURSE` : seuls statuts où le cœur publie la position du
+  /// chauffeur au passager (`docs/api/websocket.md`, section 3.5).
+  bool get hasDriverPosition =>
+      stage == TrackingStage.accepted ||
+      stage == TrackingStage.arrived ||
+      stage == TrackingStage.inProgress;
+
+  /// Repère de la carte : le départ jusqu'à la prise en charge, l'arrivée ensuite (maquette
+  /// `p_suivi`) ; `null` s'il n'est pas servi.
+  GeoPoint? get mapTargetPoint =>
+      stage == TrackingStage.inProgress ? dropoffPoint : pickupPoint;
+
+  /// Libellé du repère de la carte, quand il est servi.
+  String? get mapTargetName => stage == TrackingStage.inProgress ? destinationName : pickupName;
 
   @override
   String toString() => 'TrackedRide($status)';

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'auth_fakes.dart';
 
 void main() {
-  const String client = 'fidju-tablette-test';
+  const String client = 'fidju-tablette-00000000-0000-4000-8000-000000000001';
 
   void expectRefused(String jwt, {String? expectedSubject}) => expect(
     () => verifyDriverToken(jwt, clientId: client, expectedSubject: expectedSubject),
