@@ -2,6 +2,7 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -112,7 +113,8 @@ class RideAnonymizationIntegrationTests {
                 transactionManager,
                 new RideAnonymizationProperties(Period.ofMonths(12), batchSize),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                environment);
+                environment,
+                new SimpleMeterRegistry());
     }
 
     // ---------------------------------------------------------------- démarrage et planification

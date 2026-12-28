@@ -48,6 +48,8 @@ void main() {
       tester,
       gateway,
       close: FakeCloseGateway()..summaryError = offline,
+      // Écran « Hors réseau » : le planning ne se lit pas non plus.
+      planning: FakePlanningGateway()..loadError = offline,
       boundaryKey: boundary,
       textScale: textScale,
       extra: <Override>[pendingActionCountProvider.overrideWithValue(() async => pending)],

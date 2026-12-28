@@ -141,6 +141,7 @@ class SessionHarness {
     FakeSecureStore? store,
     List<UserScopeListener>? listeners,
     DateTime? start,
+    List<Future<void> Function()> closingSteps = const <Future<void> Function()>[],
   }) : store = store ?? FakeSecureStore(),
        clock = Clock(start ?? DateTime.utc(2026, 11, 22, 10)),
        listeners = listeners ?? <UserScopeListener>[] {
@@ -151,6 +152,7 @@ class SessionHarness {
         sessionEnderProvider.overrideWithValue(ender),
         userScopeListenersProvider.overrideWithValue(this.listeners),
         sessionClockProvider.overrideWithValue(clock.call),
+        sessionClosingStepsProvider.overrideWithValue(closingSteps),
       ],
     );
   }

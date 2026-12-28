@@ -9,6 +9,9 @@ import 'core/live_providers.dart';
 import 'core/outbox_wiring.dart';
 import 'data/local/local_databases.dart';
 import 'features/alert/alert_host.dart';
+import 'features/push/firebase_push_token_source.dart';
+import 'features/push/push_registration.dart';
+import 'features/push/push_token_source.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +27,8 @@ Future<void> main() async {
   // Base locale ouverte avant runApp (ADR 0014, point 7). Si elle ne s'ouvre pas, l'app démarre
   // quand même, sans file : l'alerte garde son envoi direct. Rien n'est effacé ni journalisé.
   final LocalDatabases? databases = await tryOpenLocalDatabases();
+  // Jeton push (L1-NOT-01) : source inactive sans les valeurs Firebase de la compilation.
+  final PushTokenSource push = await createPushTokenSource();
   runApp(
     ProviderScope(
       overrides: [
@@ -32,6 +37,7 @@ Future<void> main() async {
         ...passengerSessionAndFirstLaunchOverrides(),
         ...passengerLiveOverrides(),
         ...passengerOutboxOverrides(databases),
+        ...pushOverrides(push),
       ],
       // La file se relance au démarrage, au retour du réseau et à la connexion ; le suivi de
       // l'alerte gardée la précède. Sans base ouverte, ni l'un ni l'autre.

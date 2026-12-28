@@ -94,6 +94,12 @@ test.describe('libererPassager', () => {
     expect(requetes.filter((r) => r.includes('/payments/cash'))).toHaveLength(1);
   });
 
+  test('course TERMINEE prévue en Wave : encaissée aussi en espèces (repli, G2-2.7)', async () => {
+    courses = [{ id: 'w', status: 'TERMINEE', amountDueXof: 500, paymentMethod: 'WAVE' }];
+    await libererPassager(client('passager-test'), client('operateur-test'), client('chauffeur'));
+    expect(requetes.filter((r) => r.includes('/payments/cash'))).toHaveLength(1);
+  });
+
   test('course EN_COURSE non annulable : terminée puis encaissée', async () => {
     courses = [{ id: 'c', status: 'EN_COURSE', amountDueXof: 500, paymentMethod: 'CASH' }];
     await libererPassager(client('passager-test'), client('operateur-test'), client('chauffeur'));
