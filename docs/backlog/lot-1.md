@@ -38,6 +38,8 @@ Décision du product owner titulaire du 22 novembre 2026 : ADR 0067. Information
 
 Décisions du product owner titulaire du 23 novembre 2026 : ADR 0069. Une seule course active par passager ; identifiant du compte passager masqué dans les vues du chauffeur (critères ajoutés à L1-RID-01, issue #413).
 
+Décision du product owner titulaire du 27 décembre 2026 : ADR 0094, **lot 1 complet** (issue #805). Les reports de L1-PRC-02 et de L1-PAY-03 (ADR 0052, D2), de L1-DRV-03, de la fin de L1-DRV-04 et de L1-PAY-04 (ADR 0064) et du partage du trajet par lien SMS de L1-RID-04 (#745) sont levés, et la date du 22 décembre 2026 est remplacée (cibles : `planning-lot-1.md`, section 00). **Restent suspendus** : la collecte des positions hors service (L1-TRK-01, ADR 0065) et l'alerte de circulation hors service (fin de L1-TRK-03). Les mentions de report plus haut et dans les stories se lisent avec ce paragraphe ; aucun critère d'acceptation n'est modifié.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité

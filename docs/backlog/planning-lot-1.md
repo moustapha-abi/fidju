@@ -1,12 +1,69 @@
-# Lot 1 — Planning de référence jusqu'au 22 décembre 2026
+# Lot 1 — Planning du lot 1 complet
 
+- Mis à jour le 28 décembre 2026, sur la décision du 27 : lot 1 complet, ADR 0094 (issue #805). Cibles : code fusionné du 5 au 7 janvier 2027, recette des critères de sortie vers le 15 janvier 2027, avec réserves. **La section 00 prévaut sur toutes les suivantes**, ainsi que sur la date butoir et le titre d'origine (« jusqu'au 22 décembre 2026 »).
 - Établi le 8 novembre 2026, mis à jour le 12 novembre 2026, par l'agent `product-owner`, à la demande du product owner titulaire (message du 7 novembre 2026, 22 h 57, heure de Dakar : « Je veux une date engageante. Je me suis engagé à finir l'appli avant fin décembre et je suis en congés à partir du 23/12. »).
-- Statut : **planning de référence**, décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 et D10 tranchées le 13 novembre 2026 (ADR 0061). Les reports décidés (L1-PRC-02, L1-PAY-03) sont inscrits en tête de `docs/backlog/lot-1.md`.
+- Statut : **planning de référence**, périmètre et dates fixés par l'ADR 0094 (section 00). Historique : décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 et D10 tranchées le 13 novembre 2026 (ADR 0061). Les reports de L1-PRC-02 et de L1-PAY-03 sont levés par l'ADR 0094.
 - Tient lieu du chiffrage des durées prévu au début du lot 1 (ADR 0025, conséquences ; dossier de conception, section 11).
 - Sources : état du dépôt, des issues et des pull requests lu le 12 novembre 2026 (`main` au commit `5afb760`), ADR 0049 à 0053, messages du titulaire des 8 et 11 novembre 2026 ; `docs/backlog/lot-1.md`, `docs/conception/dossier-conception.md` (sections 7, 10, 11), ADR 0002, 0008, 0013, 0039, 0045 à 0048, `docs/backlog/actions/`, issues et pull requests du dépôt lues le 8 novembre 2026, historique de `main` depuis le 26 octobre 2026, contenu de `backend/`, `backoffice/` et `mobile/` au commit `5c73df2`.
 - Convention : **[M]** mesuré dans le dépôt ; **[E]** estimé par l'équipe, avec son hypothèse.
 
-Date butoir : **mardi 22 décembre 2026** (lot 1 livré ; pilote après le retour de congé, D7). Tout geste ou accord écrit du product owner titulaire doit être donné au plus tard ce jour-là.
+Cibles : **code fusionné du 5 au 7 janvier 2027, recette vers le 15 janvier 2027** (ADR 0094 ; pilote après le retour de congé, D7). La date butoir d'origine, le mardi 22 décembre 2026, est remplacée.
+
+---
+
+## 00. Lot 1 complet, décision du 27 décembre 2026 (ADR 0094)
+
+Cette section prévaut sur les sections 0 à 11, gardées comme historique du planning au 22 décembre. Les reports des sections 0.2 et 6.1 sont levés, sauf le hors service ; les coupes de l'option C (6.2) ne sont pas appliquées, et toute coupe demanderait une nouvelle décision.
+
+### 00.1 Périmètre
+
+| Priorité | Stories de `lot-1.md` |
+| --- | --- |
+| P0 | L1-ACC-01 à 04, L1-FLT-01, L1-DRV-01, L1-DRV-02, L1-TRK-01, L1-TRK-02, L1-PRC-01, L1-RID-01 à 05, L1-DSP-01, L1-DSP-02, L1-PAY-01, L1-PAY-02, L1-SAF-01, L1-NOT-01 |
+| P1 | L1-FLT-02, L1-DRV-03, L1-DRV-04, L1-TRK-03 (sans le hors service), L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-SAF-02 |
+| P2 | L1-TRK-04, hors des P0 et P1 de la décision, déjà faite (6.1) |
+
+La liste donne le périmètre, pas l'avancement : une partie des stories est déjà livrée.
+
+**Exclu** : la collecte des positions hors service (L1-TRK-01, ADR 0065) et l'alerte de circulation hors service (fin de L1-TRK-03).
+
+### 00.2 Cibles
+
+| Jalon | Cible **[E]** |
+| --- | --- |
+| Code du lot 1 fusionné, au plus tôt | du 5 au 7 janvier 2027 |
+| À partir du 5 janvier 2027 | recette et correctifs seulement |
+| Recette des critères de sortie (dossier, section 11) | vers le 15 janvier 2027 |
+
+Ces cibles sont des estimations, sans calcul de marge : le débit par flux n'a pas été remesuré pour cette section. Le titulaire a écrit pouvoir attendre « limite » la première semaine de janvier ; la recette visée tombe après. La cible de code (du 5 au 7 janvier) chevauche la période réservée à la recette et aux correctifs (à partir du 5, 00.3) : une story non fusionnée le 5 est signalée au point quotidien.
+
+### 00.3 Ordre de réalisation
+
+1. L'ADR de périmètre (ADR 0094).
+2. Ce qui bloque une démonstration en recette d'un critère de sortie.
+3. Maquettes et contrats des stories non commencées : L1-ACC-03, L1-PAY-02 (paiement en ligne), L1-PAY-03, L1-PAY-04, L1-PRC-02, L1-DRV-03, partage SMS de L1-RID-04.
+4. Cœur, dans cet ordre : L1-PAY-02, L1-ACC-03, L1-RID-05, L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-DRV-04, L1-DRV-03, partage SMS de L1-RID-04, L1-PAY-01.
+5. Écrans sur bouchon dès que le contrat existe, sans attendre le cœur.
+6. À partir du 5 janvier 2027 : recette et correctifs seulement.
+
+Les suites mineures (issues de retouche et de relecture qui ne contribuent à aucun critère de sortie ni à un critère d'acceptation) sont regroupées et reportées après le lot 1.
+
+### 00.4 Point de départ, lu dans le dépôt le 28 décembre 2026 **[M]** (`main` au commit `fec057b9`)
+
+| Objet | Constat |
+| --- | --- |
+| Contrat 3.29.0 | routes présentes pour les codes promotionnels, le remboursement, le reçu, les pièces des chauffeurs, le paiement mobile en ligne et le partage du trajet ; **aucune route de suppression du compte** (L1-ACC-03) |
+| Cœur | aucun contrôleur trouvé pour les codes promotionnels, le remboursement, le reçu, les pièces des chauffeurs, le partage, le paiement mobile en ligne ni la suppression du compte |
+| L1-DRV-04 | consultation du planning par le chauffeur en PR #587, ouverte |
+| L1-RID-05 | code d'anonymisation présent dans `ride` ; reste à mesurer contre les critères |
+
+### 00.5 Réserves et risques
+
+- **Questions métier ouvertes** dans `lot-1.md` : L1-ACC-03, L1-PAY-02, L1-PAY-03, L1-PAY-04, L1-PRC-02, L1-DRV-03 et L1-DRV-04. Elles sont posées au titulaire avec options et recommandation dès les maquettes et les contrats (étape 3).
+- **iOS** : TestFlight dépend du compte Apple (#11, ADR 0070).
+- **Wave réel** : compte marchand non ouvert (#12, #634) ; recette sur bouchon.
+- **Terrain** : les 8 tricycles équipés ne sont pas démontrables par l'équipe seule.
+- **Données personnelles** : partage du trajet, dossier chauffeur et reçus demandent l'avis `conformite` ; les vraies pièces des chauffeurs dépendent de la déclaration ou de l'autorisation de la CDP (`docs/conformite/dossier-cdp.md`).
 
 ---
 
