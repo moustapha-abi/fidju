@@ -120,3 +120,24 @@ Captures des golden tests : `docs/design/captures/2026-12-17-passager-noter-cour
 | Tests | `test/features/alert/alert_queue_*_test.dart`, `test/core/outbox_wiring_test.dart`, `test/data/local/local_databases_test.dart`. |
 
 Captures des golden tests : `docs/design/captures/2026-12-18-passager-alerte-hors-reseau/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/alert/alert_queue_captures_test.dart`).
+
+## Notifications push (L1-NOT-01)
+
+L'app enregistre le jeton Firebase Cloud Messaging de l'installation après la connexion du passager (`registerPushDevice`), à chaque nouveau jeton, et le retire à la déconnexion (`unregisterPushDevice`). La réception des notifications n'est pas encore faite.
+
+La configuration arrive par options de compilation. Copier `firebase.defines.example.json` en `firebase.defines.json` (ignoré par git), le remplir hors du dépôt, puis :
+
+```sh
+flutter run --dart-define-from-file=firebase.defines.json
+```
+
+| `--dart-define` | Valeur attendue (console Firebase) |
+| --- | --- |
+| `FIDJU_FIREBASE_PROJECT_ID` | Identifiant du projet |
+| `FIDJU_FIREBASE_MESSAGING_SENDER_ID` | Identifiant de l'expéditeur (numéro du projet) |
+| `FIDJU_FIREBASE_ANDROID_API_KEY`, `FIDJU_FIREBASE_ANDROID_APP_ID` | App Android `sn.fidju.passager` |
+| `FIDJU_FIREBASE_IOS_API_KEY`, `FIDJU_FIREBASE_IOS_APP_ID` | App iOS `sn.fidju.passager` |
+
+Une valeur absente pour la plateforme : aucune notification, aucun identifiant créé, l'app fonctionne normalement. Le dépôt ne contient ni `google-services.json` ni `GoogleService-Info.plist`.
+
+Sur iPhone, il manquera encore la capacité « Push Notifications » (droit `aps-environment`) et la clé APNs déposée dans Firebase : elles demandent le compte Apple Developer.
