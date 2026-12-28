@@ -14,7 +14,7 @@ import '../payment/cash_fakes.dart' show FakeCashGateway, FakeNetworkStatus, pum
 import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway, pumpWaveQr;
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction, pumpQueue;
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
-import 'service_fakes.dart' show FakeShiftGateway, frTexts, pumpService;
+import 'service_fakes.dart' show FakePlanningGateway, FakeShiftGateway, frTexts, pumpService;
 
 /// Captures de l'accueil sans service lu (option B), de la relecture au retour du réseau et
 /// des textes « partira seul dès que possible » des cartes gardées et de la file (téléphone
@@ -50,14 +50,16 @@ void main() {
   }
 
   FakeShiftGateway unread() => FakeShiftGateway()..loadError = offline;
+  // Sans réseau, le planning ne se lit pas non plus : jamais « Aucun créneau ».
+  FakePlanningGateway unreadPlanning() => FakePlanningGateway()..loadError = offline;
 
   testWidgets('capture service non lu', (tester) async {
-    await pumpService(tester, unread(), boundaryKey: boundary);
+    await pumpService(tester, unread(), planning: unreadPlanning(), boundaryKey: boundary);
     await shoot(tester, '01-service-non-lu');
   }, skip: !capture);
 
   testWidgets('capture service non lu texte 130', (tester) async {
-    await pumpService(tester, unread(), boundaryKey: boundary, textScale: 1.3);
+    await pumpService(tester, unread(), planning: unreadPlanning(), boundaryKey: boundary, textScale: 1.3);
     // Avec les vraies polices (la police de test, plus large, ferait défiler le corps) :
     // le vide de 32 dp sous le texte ne fait pas apparaître l'indice de défilement à 130 %.
     expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
@@ -65,7 +67,7 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture service non lu texte 200', (tester) async {
-    await pumpService(tester, unread(), boundaryKey: boundary, textScale: 2.0);
+    await pumpService(tester, unread(), planning: unreadPlanning(), boundaryKey: boundary, textScale: 2.0);
     // Preuve exacte, avec les vraies polices : « Actualiser » est visible sans défiler.
     expect(tester.getRect(find.widgetWithText(ServiceButton, fr.serviceRefresh)).bottom, lessThanOrEqualTo(800));
     await shoot(tester, '03-service-non-lu-texte-200');
@@ -73,7 +75,7 @@ void main() {
 
   testWidgets('capture lecture du service en cours', (tester) async {
     final FakeShiftGateway gateway = unread();
-    await pumpService(tester, gateway, boundaryKey: boundary);
+    await pumpService(tester, gateway, planning: unreadPlanning(), boundaryKey: boundary);
     final Completer<void> release = Completer<void>();
     gateway
       ..loadError = null
@@ -88,8 +90,10 @@ void main() {
   testWidgets('capture service relu au retour du réseau', (tester) async {
     final FakeNetworkStatus network = FakeNetworkStatus();
     final FakeShiftGateway gateway = unread();
-    await pumpService(tester, gateway, boundaryKey: boundary, network: network);
+    final FakePlanningGateway planning = unreadPlanning();
+    await pumpService(tester, gateway, planning: planning, boundaryKey: boundary, network: network);
     gateway.loadError = null;
+    planning.loadError = null;
     network.changes.add(true);
     await tester.pumpAndSettle();
     await shoot(tester, '05-service-relu');

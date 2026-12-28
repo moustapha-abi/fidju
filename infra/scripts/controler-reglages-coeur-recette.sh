@@ -4,6 +4,7 @@
 # Vérifie que le service `coeur` reçoit, avec ces valeurs exactes :
 #   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m   (ADR 0090)
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
+#   FIDJU_PRICING_ESTIMATE_VALIDITY=10m                       (décision du titulaire du 28 décembre 2026, #117)
 # et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) est décidée par le seul
 # infra/recette/coeur/demarrer.sh, d'après des fichiers montés (clé de signature, interrupteur, secret fidju-backend) :
 #   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable), et l'interrupteur
@@ -58,6 +59,7 @@ exige() { # variable, valeur attendue, décision
 exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT 60 "ADR 0090"
 exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW 15m "ADR 0090"
 exige FIDJU_PAYMENT_WAVE_QR_ENABLED false "ADR 0089"
+exige FIDJU_PRICING_ESTIMATE_VALIDITY 10m "décision du 28 décembre 2026, #117"
 
 # Connexion du passager : décidée par demarrer.sh seul (clé, interrupteur et client fidju-backend lus dans des fichiers montés).
 trouvees="$(jq -r '.services.coeur.environment | keys[] | select(test("^FIDJU_ANONYMOUS_REQUEST_OTP_|^FIDJU_ACCOUNT_OTP_|PASSENGER_?TICKET_?(PRIVATE|SERVER)"; "i"))' "$rendu")"

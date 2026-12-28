@@ -47,6 +47,30 @@ export const CHAUFFEUR_DE_TEST = {
   telephone: NUMEROS_CHAUFFEURS_FICTIFS[0] as string,
 } as const;
 
+/** Fiche fixe d'un chauffeur de test : ce qui permet de retrouver son véhicule, sa tablette et son compte. */
+export type FicheChauffeur = { readonly [Cle in keyof typeof CHAUFFEUR_DE_TEST]: (typeof CHAUFFEUR_DE_TEST)[Cle] extends number ? number : string };
+
+/**
+ * Second chauffeur de test, pour les scénarios à plusieurs tricycles en service en même temps (G2-2.14) : autre
+ * véhicule, autre tablette, autre compte, mêmes garde-fous et même mécanisme (ADR 0079). Le nom de famille est un
+ * marqueur distinctif : il permet de vérifier qu'il n'arrive jamais au passager.
+ */
+export const SECOND_CHAUFFEUR_DE_TEST: FicheChauffeur = {
+  imei: '000000000000102',
+  modeleTablette: 'Téléphone de test e2e',
+  sim: 'SIM-E2E-0002',
+  plaque: 'E2E-0002-ZG',
+  modeleVehicule: 'Tricycle de test e2e',
+  places: 3,
+  kilometrageInitial: 1000,
+  matricule: 'FDJ-E2E-02',
+  permis: 'PERMIS-E2E-02',
+  prenom: 'Second',
+  nom: 'Nomdefamillefictif',
+  courriel: 'fdj-e2e-02@e2e.fidju.invalid',
+  telephone: NUMEROS_CHAUFFEURS_FICTIFS[1] as string,
+};
+
 /** Identité du chauffeur de test, prête à servir. */
 export interface IdentiteChauffeur {
   /** Identifiant du compte dans l'annuaire du cœur, égal au `sub` du jeton Keycloak. */
@@ -133,7 +157,10 @@ function exiger(reponse: { statut: number; corps: unknown; code: string | undefi
  * Prépare le chauffeur de test (voir l'en-tête du fichier). Idempotent : relancée, elle retrouve les mêmes fiches, le
  * même client et le même utilisateur, sans rien dupliquer.
  */
-export async function preparerChauffeur(config: Config = lireConfig()): Promise<PreparationChauffeur> {
+export async function preparerChauffeur(
+  config: Config = lireConfig(),
+  fiche: FicheChauffeur = CHAUFFEUR_DE_TEST,
+): Promise<PreparationChauffeur> {
   if (!config.testUsersPassword) {
     throw new Error('Variable FIDJU_KC_TEST_USERS_PASSWORD absente : elle sert aussi de mot de passe au chauffeur de test.');
   }
@@ -142,7 +169,7 @@ export async function preparerChauffeur(config: Config = lireConfig()): Promise<
   const gestionnaire = new ClientApi('gestionnaire-test', config);
   const admin = new ClientApi('admin-test', config);
   const traces: string[] = [];
-  const valeurs = CHAUFFEUR_DE_TEST;
+  const valeurs = fiche;
 
   // 1. Véhicule et tablette, associés.
   let vehicule = trouverVehicule(await gestionnaire.listerVehicules(), valeurs.plaque);
@@ -271,15 +298,20 @@ export function clientApiChauffeur(identite: IdentiteChauffeur, config: Config =
   return new ClientApi(`chauffeur ${identite.matricule}`, config, () => jetonChauffeur(identite, config));
 }
 
-let preparation: Promise<PreparationChauffeur> | undefined;
+const preparations = new Map<string, Promise<PreparationChauffeur>>();
 
-/** Préparation faite une seule fois par processus de test, au premier scénario qui a besoin du chauffeur. */
-export function preparerChauffeurUneFois(config: Config = lireConfig()): Promise<PreparationChauffeur> {
+/** Préparation faite une seule fois par processus de test et par chauffeur, au premier scénario qui en a besoin. */
+export function preparerChauffeurUneFois(
+  config: Config = lireConfig(),
+  fiche: FicheChauffeur = CHAUFFEUR_DE_TEST,
+): Promise<PreparationChauffeur> {
+  let preparation = preparations.get(fiche.matricule);
   if (!preparation) {
-    preparation = preparerChauffeur(config).catch((erreur: unknown) => {
-      preparation = undefined;
+    preparation = preparerChauffeur(config, fiche).catch((erreur: unknown) => {
+      preparations.delete(fiche.matricule);
       throw erreur;
     });
+    preparations.set(fiche.matricule, preparation);
   }
   return preparation;
 }
