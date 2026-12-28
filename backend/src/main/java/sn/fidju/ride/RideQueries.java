@@ -15,8 +15,8 @@ import sn.fidju.shared.PhoneNumber;
  * {@code RideQueries}). Pour l'instant, les courses {@code TERMINEE} sans paiement réussi, dont le module
  * {@code payment} a besoin pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, ADR 0009), rendues
  * dans la vue {@code Ride} du back-office pour tous les rôles de la route, et le statut et les personnes d'une course
- * ({@link #findParties}), que le module {@code safety} lit pour déclencher une alerte (L1-SAF-01). Les
- * autres lectures prévues (données du reçu, contact du client) viendront avec les
+ * ({@link #findParties}), que le module {@code safety} lit pour déclencher une alerte (L1-SAF-01), et les données
+ * du reçu ({@link #findReceiptRide}, L1-PAY-04). Les autres lectures prévues (contact du client) viendront avec les
  * stories qui les utilisent.
  */
 public interface RideQueries {
@@ -77,6 +77,64 @@ public interface RideQueries {
      * masque). Lu dans la transaction de l'appelant s'il y en a une, sans verrou.
      */
     Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId);
+
+    /**
+     * Ce qu'il faut d'une course pour son reçu ({@code getRideReceipt}, L1-PAY-04), pour le module {@code payment}.
+     * Course inconnue : vide. La course est rendue quel que soit son statut : l'appelant contrôle d'abord le périmètre,
+     * puis le statut. Lu dans la transaction de l'appelant s'il y en a une, sans verrou. Ni nom, ni numéro, ni point.
+     */
+    Optional<ReceiptRide> findReceiptRide(UUID rideId);
+
+    /**
+     * Données d'une course utiles à son reçu. Les libellés sont des données de position : le {@code toString} ne les
+     * montre pas.
+     *
+     * @param passengerId compte du passager, {@code null} pour une course hélée ou saisie par l'opérateur
+     * @param startedAt passage à {@code EN_COURSE}, ou {@code null}
+     * @param completedAt passage à {@code TERMINEE}, ou {@code null}
+     * @param pickupLabel libellé du départ, {@code null} sans libellé ou pour une course anonymisée
+     * @param dropoffLabel libellé de l'arrivée, {@code null} sans libellé ou pour une course anonymisée
+     * @param paymentMethod mode de paiement prévu à la commande ({@code CASH}, {@code WAVE} ou {@code ORANGE_MONEY})
+     * @param settlement passage à {@code PAYEE}, {@code null} pour une course qui n'est pas {@code PAYEE}
+     */
+    record ReceiptRide(
+            UUID rideId,
+            RideStatus status,
+            UUID passengerId,
+            Instant startedAt,
+            Instant completedAt,
+            String pickupLabel,
+            String dropoffLabel,
+            long announcedPriceXof,
+            long discountXof,
+            String paymentMethod,
+            Settlement settlement) {
+
+        public ReceiptRide {
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(paymentMethod, "paymentMethod");
+        }
+
+        @Override
+        public String toString() {
+            return "ReceiptRide[rideId=" + rideId + ", status=" + status + ", lieux masqués]";
+        }
+    }
+
+    /**
+     * Passage d'une course à {@code PAYEE}.
+     *
+     * @param paymentId paiement qui a réglé la course, {@code null} pour un montant dû nul (aucun paiement)
+     * @param amountPaidXof montant payé ({@code Ride.finalPriceXof})
+     * @param paidAt heure de réception du paiement par le serveur
+     */
+    record Settlement(UUID paymentId, long amountPaidXof, Instant paidAt) {
+
+        public Settlement {
+            Objects.requireNonNull(paidAt, "paidAt");
+        }
+    }
 
     /**
      * Statut et départ d'une course, pour la recherche d'un chauffeur. Le départ est une position : le
