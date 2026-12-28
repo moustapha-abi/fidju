@@ -118,6 +118,26 @@ void main() {
       expect(push.core.puts.map(_keyOf).toSet(), hasLength(1));
     });
 
+    test('nouveau jeton pendant une coupure : envoi repris au retour du réseau', () async {
+      final PushRig push = newRig();
+      await push.start();
+
+      push.core.offline = true;
+      push.source.current = secondToken;
+      push.source.refreshes.add(secondToken);
+      await settle();
+      final int bounded = push.core.puts.length;
+      expect(bounded, 6);
+
+      push.core.offline = false;
+      push.rig.network.changes.add(true);
+      await settle();
+
+      expect(push.core.puts, hasLength(bounded + 1));
+      expect(_tokenOf(push.core.puts.last), secondToken);
+      expect(push.core.puts.skip(1).map(_keyOf).toSet(), hasLength(1));
+    });
+
     test('renvois bornés, repris au retour au premier plan', () async {
       final PushRig push = newRig();
       push.core.offline = true;
@@ -340,6 +360,31 @@ void main() {
       await push.rig.controller.signIn(_grant());
       await settle();
       expect(push.core.puts, hasLength(2));
+    });
+
+    // La déconnexion attend ici `sessionClosingTimeout` en temps réel.
+    test('retrait abandonné à son délai : le jeton de la session suivante reste valide', () async {
+      final PushRig push = newRig();
+      await push.start();
+      // Jeton d'accès expiré et renouvellement sans réponse : le DELETE reste en attente.
+      push.rig.advance(const Duration(minutes: 5));
+      final Completer<SessionGrant> renewal = Completer<SessionGrant>();
+      push.rig.refresher.script.add(renewal);
+      push.source.onDelete = () => push.source.current = secondToken;
+
+      await push.rig.controller.signOut();
+      await push.rig.controller.signIn(_grant());
+      await settle();
+
+      // Ancien jeton invalidé avant la lecture de celui de la nouvelle session.
+      expect(push.source.deletions, 1);
+      expect(push.core.puts.map(_tokenOf), <String>[firstToken, secondToken]);
+
+      renewal.complete(push.rig.refresher.grant(1));
+      await settle();
+
+      expect(push.source.deletions, 1);
+      expect(push.core.deletes, isEmpty);
     });
 
     test('session terminée par le cœur : aucun DELETE, plus aucun renvoi', () async {

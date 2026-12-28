@@ -67,6 +67,13 @@ class PushRegistration {
   /// abandonné.
   int _generation = 0;
 
+  /// Sessions ouvertes depuis le lancement : un retrait abandonné à son délai ne touche
+  /// plus à rien dès qu'une autre s'est ouverte.
+  int _openedSessions = 0;
+
+  /// Déconnexion dont l'invalidation du jeton push n'a pas encore été lancée.
+  bool _invalidationDue = false;
+
   /// Dernier jeton reçu par [PushTokenSource.tokenRefreshes].
   String? _refreshed;
 
@@ -121,6 +128,9 @@ class PushRegistration {
     _reset();
     _userId = session.userId;
     _closing = false;
+    _openedSessions++;
+    // Retrait précédent abandonné : son jeton est invalidé avant la lecture du suivant.
+    if (_invalidationDue) _invalidateToken();
     unawaited(_openSession(_generation));
   }
 
@@ -140,10 +150,19 @@ class PushRegistration {
   void retryNow() {
     if (_userId == null || _closing || _prompt != null || _serverWait || _queued > 0) return;
     final bool removalPending = _removalKey != null;
-    if (!removalPending && (_registered != null || _refused)) return;
+    if (!removalPending && (_upToDate || _refused)) return;
     _retries = 0;
     _cancelRetry();
     unawaited(_sync());
+  }
+
+  /// Le dernier jeton connu est enregistré. Faux tant qu'un renouvellement n'a pas abouti,
+  /// même si le jeton précédent l'est.
+  bool get _upToDate {
+    final ({String installationId, String token})? registered = _registered;
+    return registered != null &&
+        _pending == null &&
+        (_refreshed == null || _refreshed == registered.token);
   }
 
   /// Retour au premier plan : l'autorisation a pu changer dans les réglages du téléphone.
@@ -160,15 +179,22 @@ class PushRegistration {
   /// l'installation du compte, puis invalide le jeton push. Au mieux : sans réseau, la
   /// déconnexion se poursuit ; le jeton invalidé, ou le prochain enregistrement, défait le
   /// rattachement.
+  ///
+  /// La déconnexion n'attend pas plus que `sessionClosingTimeout` : si une autre session
+  /// s'ouvre avant la fin, le reste du retrait est abandonné, et c'est elle qui invalide
+  /// le jeton, avant de lire le sien.
   Future<void> unregister() async {
     if (_source.platform == null || _userId == null) return;
     _closing = true;
     _reset();
+    _invalidationDue = true;
+    final int session = _openedSessions;
     // Un `PUT` déjà parti passe avant le `DELETE`, sans quoi il rattacherait de nouveau.
     await _tail.timeout(pushUnregisterStepTimeout, onTimeout: () {});
     try {
       final String? installationId = await _ref.read(installationIdStoreProvider).read();
-      if (installationId != null) {
+      // Parti après l'ouverture d'une autre session, le `DELETE` la viserait.
+      if (installationId != null && session == _openedSessions) {
         final PushDeviceGateway gateway = PushDeviceGateway(_ref.read(apiClientProvider));
         final String key = IdempotencyKey.generate();
         await _ref
@@ -184,11 +210,13 @@ class PushRegistration {
     } on Object {
       // Au mieux.
     }
-    try {
-      await _source.deleteToken().timeout(pushUnregisterStepTimeout);
-    } on Object {
-      // Au mieux.
-    }
+    if (session != _openedSessions) return;
+    _invalidationDue = false;
+    // Lancée sans attendre les envois, pour tenir dans le délai ; ajoutée à leur file pour
+    // que le jeton suivant ne soit lu qu'après.
+    final Future<void> deletion = _deleteTokenQuietly();
+    _tail = _tail.then((_) => deletion);
+    await deletion;
   }
 
   void dispose() {
@@ -226,13 +254,16 @@ class PushRegistration {
   /// Invalide le jeton push, au mieux. Dans la file des envois : le jeton d'une session
   /// suivante n'est lu qu'après.
   void _invalidateToken() {
-    _tail = _tail.then((_) async {
-      try {
-        await _source.deleteToken().timeout(pushUnregisterStepTimeout);
-      } on Object {
-        // Sans réseau ou sans réponse : rien n'est journalisé.
-      }
-    });
+    _invalidationDue = false;
+    _tail = _tail.then((_) => _deleteTokenQuietly());
+  }
+
+  Future<void> _deleteTokenQuietly() async {
+    try {
+      await _source.deleteToken().timeout(pushUnregisterStepTimeout);
+    } on Object {
+      // Sans réseau ou sans réponse : rien n'est journalisé.
+    }
   }
 
   void _reset() {
