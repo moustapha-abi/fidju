@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.29.0
+  version: 3.30.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -211,7 +211,11 @@ info:
     passager par le chauffeur reste une question ouverte de l'ADR 0084.
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
-    même si son jeton n'a pas encore expiré.
+    même si son jeton n'a pas encore expiré. Il en va de même d'un compte passager dont la
+    suppression est demandée (L1-ACC-03, depuis 3.30.0), du moment où la demande est enregistrée
+    jusqu'à l'effacement ; après l'effacement, ses jetons reçoivent `401 UNAUTHENTICATED`. Seule
+    exception : le renvoi de la demande de suppression avec la même clé d'idempotence
+    (`requestMyAccountDeletion`), qui reçoit la réponse mémorisée.
 
     ## Idempotence
 
@@ -410,6 +414,17 @@ tags:
 
       **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
       directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
+
+      **Suppression du compte passager** (L1-ACC-03, depuis 3.30.0). Depuis l'app :
+      `getAccountDeletionTerms` (durées affichées avant la confirmation), puis
+      `requestMyAccountDeletion`. Hors de l'app, sur demande par courriel à `contact@fidju.sn`
+      (D6 bis, ADR 0052) : `lookUpPassengerAccount`, puis `createAccountDeletionRequest`, par le
+      support ou l'administrateur. Suivi : `listAccountDeletionRequests`,
+      `getAccountDeletionRequest`. Dans les deux cas, le compte est désactivé aussitôt (jetons
+      refusés, sessions Keycloak et STOMP fermées, jetons de notification supprimés, liens de
+      partage arrêtés), puis ses données sont effacées à l'échéance du délai de traitement,
+      paramètre de configuration du cœur sans valeur fixée. Règles ouvertes : questions 110 à 118
+      de `docs/api/README.md`.
   - name: fleet
     description: |
       Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule, relevés de
@@ -986,6 +1001,160 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/me/deletion-terms:
+    get:
+      tags: [account]
+      operationId: getAccountDeletionTerms
+      summary: Lire les délais affichés avant la suppression du compte
+      description: |
+        Rend les durées que l'écran de confirmation de « Supprimer mon compte » affiche au
+        passager (L1-ACC-03, depuis 3.30.0) : délai de traitement entre la désactivation et
+        l'effacement, durée de conservation des pièces comptables. Les deux sont des paramètres de
+        configuration du cœur ; le contrat n'en fixe aucune valeur (questions 4 et 8 de L1-ACC-03 ;
+        question 112 de `docs/api/README.md`). Un paramètre non réglé vaut `null` : l'app n'affiche
+        alors aucune durée inventée (texte de repli à proposer par l'agent `design`).
+
+        Lecture seule, sans effet : aucune demande n'est créée. Les textes affichés restent dans le
+        fichier de traduction `fr` de l'app (ADR 0057) ; seules les durées viennent du serveur.
+      x-roles: [PASSENGER]
+      responses:
+        '200':
+          description: Durées en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionTerms'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/me/deletion-request:
+    post:
+      tags: [account]
+      operationId: requestMyAccountDeletion
+      summary: Supprimer son compte passager
+      description: |
+        Le passager demande la suppression définitive de son compte depuis l'app (L1-ACC-03,
+        depuis 3.30.0 ; règle 5.1.1(v) de l'App Store, exigence de suppression de compte de Google
+        Play). Aucun corps de requête. Mêmes effets qu'une demande enregistrée au back-office
+        (`createAccountDeletionRequest`) ; seuls le canal (`APP`) et l'auteur (le passager) changent.
+
+        **Effets immédiats, dans la transaction qui enregistre la demande** :
+
+        - le compte est enregistré inactif dans le cœur : dès la validation, l'API refuse ses jetons
+          (`403 ACCOUNT_DISABLED`), y compris un jeton d'accès émis avant la demande et pas encore
+          expiré, sur toutes les routes et depuis toute installation de l'app (autre téléphone
+          compris) ; les sessions STOMP ouvertes avec un jeton de ce compte sont fermées
+          (`ERROR` `message:ACCOUNT_DISABLED`, `websocket.md`, section 1) ;
+        - la demande est enregistrée (`AccountDeletionRequest`, canal `APP`), avec son échéance
+          d'effacement (`erasureDueAt`).
+
+        **Effets qui suivent aussitôt la validation**, chacun repris automatiquement en cas
+        d'échec :
+
+        - le compte est désactivé dans Keycloak et toutes ses sessions sont révoquées, session hors
+          ligne comprise (ADR 0086 : l'essai prévu doit prouver que le jeton de renouvellement hors
+          ligne est alors refusé) ; la demande passe à `ACCOUNT_DISABLED`, ou à `FAILED` (étape
+          `DEACTIVATION`, visible au back-office) tant que Keycloak échoue ;
+        - les jetons de notification (FCM) de toutes ses installations sont supprimés
+          (`registerPushDevice`) ;
+        - ses liens de partage de trajet cessent de fonctionner (`getSharedRide` répond
+          `404 SHARE_LINK_NOT_FOUND`) ;
+        - plus aucune notification ni aucun SMS de course ne lui est envoyé.
+
+        **Effacement à l'échéance** (`erasureDueAt`, délai de traitement : paramètre de
+        configuration du cœur, question 4 de L1-ACC-03). Le compte et le profil (numéro, nom
+        affiché, langue) sont supprimés, compte Keycloak compris ; les courses ne sont plus
+        rattachées au compte (`PassengerSummary.id` absent, nom et numéro à `null`) ; les autres
+        données suivent les durées de conservation de la politique de confidentialité (§7) et du
+        registre des traitements (questions 7 à 9 de L1-ACC-03). Les pièces comptables (reçus,
+        paiements, remboursements, remises de caisse) sont gardées pendant leur durée légale, sans
+        numéro ni nom du passager ; montants, remises validées et totaux ne changent pas
+        (question 8). Un échec de l'effacement est journalisé et repris automatiquement ; la demande
+        passe `FAILED` (étape `ERASURE`) puis `DATA_ERASED` à la reprise réussie, et une demande
+        non effacée à l'échéance est signalée en retard au back-office (`overdue`). Après
+        l'effacement, un jeton de ce compte reçoit `401 UNAUTHENTICATED` ; une connexion avec le
+        même numéro (`verifyOtp`) crée un nouveau compte, sans historique (L1-ACC-01).
+
+        **Pendant le délai de traitement**, le compte reste désactivé : `verifyOtp` avec le même
+        numéro applique la règle existante du compte passager désactivé (`403 ACCOUNT_DISABLED`).
+        Aucune route du contrat ne réactive le compte ni n'annule la demande. Le retour du passager
+        sur sa demande est **à décider** (question 4 de L1-ACC-03 ; question 113 de
+        `docs/api/README.md`).
+
+        **Refus pour une course ouverte** (proposition de la question 2 de L1-ACC-03, **choix
+        ouvert**, question 110 de `docs/api/README.md`). Rien n'est enregistré et le compte reste
+        actif :
+
+        - course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`,
+          `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ;
+        - course du passager terminée et non payée (`TERMINEE`), sans course active :
+          `409 ACCOUNT_DELETION_RIDE_UNPAID`.
+
+        L'app traduit chaque code en français, avec sa raison (fichier de traduction `fr`). Les
+        deux codes sont des refus métier mémorisés avec la clé (point 2 de la section
+        « Idempotence ») : une fois la course payée ou annulée, le passager confirme de nouveau,
+        avec une **nouvelle** clé.
+
+        **Autres refus** : demande déjà enregistrée pour ce compte, reçue en même temps sous une
+        autre clé ou au back-office : `409 ACCOUNT_DELETION_IN_PROGRESS`. Une erreur `5xx` n'a
+        rien enregistré : le compte reste actif et le passager peut réessayer.
+
+        **Idempotence et réponse perdue.** `Idempotency-Key` obligatoire. Exception à l'ordre des
+        contrôles de la section « Sécurité et rôles » : quand le compte est désactivé par une
+        demande de suppression faite **avec cette même clé**, le contrôle du compte désactivé ne
+        s'applique pas à cette opération, et le renvoi reçoit la réponse mémorisée (`202`, même
+        corps, `Idempotent-Replayed: true`), sans rien traiter de nouveau. Le jeton présenté doit
+        rester valable (signature et expiration) : un jeton expiré reçoit `401 UNAUTHENTICATED`,
+        et Keycloak refuse le renouvellement (sessions révoquées). Toute autre clé, et toute autre
+        opération, reçoivent `403 ACCOUNT_DISABLED`. La réponse ne contient aucun secret et suit
+        la règle générale de mémorisation.
+
+        **Sans réseau** (proposition de la question 3 de L1-ACC-03, **choix ouvert**,
+        question 111 de `docs/api/README.md`) : l'opération ne passe pas par la file locale. L'app
+        ne l'envoie qu'en ligne, garde la clé en mémoire le temps des renvois de la même tentative
+        (comme `requestOtp`), et n'affiche « Compte supprimé » qu'après une réponse `202`, première
+        ou rejouée. Sur `401` puis renouvellement refusé, ou sur `403 ACCOUNT_DISABLED` après un
+        envoi resté sans réponse, l'app efface les données locales du compte et revient à l'écran
+        du numéro, sans afficher « Compte supprimé ».
+
+        **Sur le téléphone**, après `202` : l'app efface les jetons, l'historique en cache et la
+        file locale du compte, affiche « Compte supprimé » avec l'échéance (`erasureDueAt`, ou le
+        texte de repli si elle vaut `null`), puis revient à l'écran de connexion.
+
+        **Nouvelle vérification par code SMS avant la confirmation** : aucune en 3.30.0 (question 5
+        de L1-ACC-03, **choix ouvert**, question 114 de `docs/api/README.md`).
+
+        **Journal d'audit** : demande, désactivation, effacement, échec et reprise, avec l'heure,
+        le canal, l'auteur (le passager), l'identifiant interne du compte et le résultat ; jamais
+        le numéro complet, le nom ni un jeton.
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '202':
+          description: |
+            Demande acceptée : compte désactivé dans le cœur, effacement prévu à `erasureDueAt`.
+            Même réponse, avec `Idempotent-Replayed: true`, pour un renvoi avec la même clé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionAcknowledgement'
+              example:
+                deletionRequestId: 3f1c2b9e-6a4d-4c1e-9d8a-0b7e5f2a1c34
+                status: ACCOUNT_DISABLED
+                requestedAt: '2026-12-28T10:15:00Z'
+                erasureDueAt: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/admin/users:
     get:
       tags: [account]
@@ -1169,7 +1338,13 @@ paths:
       tags: [account]
       operationId: activateUser
       summary: Réactiver un compte
-      description: Action journalisée.
+      description: |
+        Action journalisée.
+
+        Un compte passager dont la suppression est demandée (`requestMyAccountDeletion`,
+        `createAccountDeletionRequest`) n'est pas réactivé par cette route :
+        `409 ACCOUNT_DELETION_IN_PROGRESS` (depuis 3.30.0). Le retour sur une demande de
+        suppression est à décider (question 113 de `docs/api/README.md`).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1180,6 +1355,199 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/passenger-accounts/lookup:
+    post:
+      tags: [account]
+      operationId: lookUpPassengerAccount
+      summary: Retrouver un compte passager par son numéro (demande de suppression hors de l'app)
+      description: |
+        Le support ou l'administrateur retrouve le compte passager visé par une demande de
+        suppression reçue hors de l'app, par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis,
+        ADR 0052 ; depuis 3.30.0). Lecture seule, sans effet sur le compte.
+
+        **Numéro dans le corps, jamais dans l'adresse** : la recherche est un `POST` pour que le
+        numéro ne figure ni dans l'adresse de la requête ni dans le journal d'accès du frontal
+        (registre T9). L'en-tête `Idempotency-Key` est ignoré : rien n'est écrit ni mémorisé.
+
+        **Compte passager seulement** : un numéro inconnu, ou rattaché à un compte qui n'est pas un
+        compte passager (chauffeur, back-office), reçoit la même réponse
+        `404 RESOURCE_NOT_FOUND`, sans révéler le rôle. Après l'effacement, le numéro n'est plus
+        rattaché à aucun compte : `404`.
+
+        **Minimisation** : la réponse ne rend ni le numéro, ni le nom, ni la langue, ni les
+        courses ; seulement ce qu'il faut pour lancer la suppression ou retrouver la demande en
+        cours. La vérification du titulaire se fait avant `createAccountDeletionRequest`, selon la
+        procédure à venir (question 6 de L1-ACC-03 ; question 115 de `docs/api/README.md`).
+
+        **Journalisée** : auteur, heure et résultat (compte trouvé ou non), avec l'identifiant du
+        compte trouvé ; jamais le numéro complet.
+      x-roles: [SUPPORT, ADMIN]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PassengerAccountLookup'
+      responses:
+        '200':
+          description: Compte passager trouvé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PassengerAccountLookupResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/account-deletion-requests:
+    get:
+      tags: [account]
+      operationId: listAccountDeletionRequests
+      summary: Suivre les demandes de suppression de compte passager
+      description: |
+        Toutes les demandes de suppression, faites depuis l'app (`APP`) ou reçues hors de l'app et
+        enregistrées au back-office (`EMAIL`), avec leur état et leurs dates (L1-ACC-03, depuis
+        3.30.0). Tri par `requestedAt` décroissant, puis par `id`.
+
+        Le numéro n'est jamais rendu en entier (`phoneNumberMasked`, puis `null` après
+        l'effacement ; question 116 de `docs/api/README.md`) ; le contenu du courriel du demandeur et la réponse du support ne sont
+        jamais enregistrés dans le cœur : seuls le canal, la date de réception et la référence le
+        sont.
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Filtre sur l'état de la demande.
+          schema:
+            $ref: '#/components/schemas/AccountDeletionStatus'
+        - name: channel
+          in: query
+          required: false
+          description: Filtre sur le canal de la demande.
+          schema:
+            $ref: '#/components/schemas/AccountDeletionChannel'
+        - name: overdue
+          in: query
+          required: false
+          description: |
+            `true` : seulement les demandes en retard (`AccountDeletionRequest.overdue`) ; `false` :
+            seulement celles qui ne le sont pas.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequestPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [account]
+      operationId: createAccountDeletionRequest
+      summary: Lancer la suppression d'un compte passager demandée hors de l'app
+      description: |
+        Le support ou l'administrateur lance la suppression d'un compte passager après une demande
+        reçue par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis, ADR 0052 ; depuis 3.30.0). Le
+        compte est d'abord retrouvé par `lookUpPassengerAccount`, et la demande vérifiée comme
+        venant du titulaire selon la procédure à venir (question 6 de L1-ACC-03, question 115 de
+        `docs/api/README.md`) ; le contrat n'en porte aucune trace en 3.30.0.
+
+        **Effets** : ceux de `requestMyAccountDeletion` (désactivation immédiate dans le cœur, puis
+        dans Keycloak avec la révocation des sessions, suppression des jetons de notification,
+        liens de partage arrêtés, plus aucune notification ni SMS de course ; effacement à
+        l'échéance). Seuls changent le canal (`EMAIL`), l'auteur (l'utilisateur du back-office),
+        la référence de la demande et sa date de réception.
+
+        **Ce qui est enregistré** : canal, référence (`requestReference`), date de réception
+        (`receivedAt`) et auteur. Jamais le contenu du courriel, ni l'adresse du demandeur, ni la
+        réponse du support (`requestReference` refuse le caractère `@` et les espaces).
+
+        **Refus** :
+
+        - compte inconnu ou qui n'est pas un compte passager : `404 RESOURCE_NOT_FOUND` ;
+        - course ouverte : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ou
+          `409 ACCOUNT_DELETION_RIDE_UNPAID`, même règle que `requestMyAccountDeletion`
+          (proposition de la question 2, **choix ouvert**, question 110 de `docs/api/README.md`) ;
+        - demande déjà enregistrée et pas encore effacée pour ce compte :
+          `409 ACCOUNT_DELETION_IN_PROGRESS` ;
+        - `receivedAt` postérieure à l'heure du cœur : `400 VALIDATION_ERROR`.
+
+        **Réponse au demandeur** par courriel, hors du cœur, dans le délai de réponse retenu
+        (question 4 de L1-ACC-03) ; l'échéance est rendue dans `responseDueAt`. Le contrat ne suit
+        pas l'envoi de cette réponse (question 117 de `docs/api/README.md`).
+
+        **Journal d'audit** : comme `requestMyAccountDeletion`, avec le canal `EMAIL`, la
+        référence et l'utilisateur du back-office comme auteur ; jamais le numéro complet, le nom ni
+        le contenu du message.
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequestCreate'
+      responses:
+        '201':
+          description: Demande enregistrée, compte désactivé dans le cœur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/account-deletion-requests/{deletionRequestId}:
+    parameters:
+      - $ref: '#/components/parameters/DeletionRequestId'
+    get:
+      tags: [account]
+      operationId: getAccountDeletionRequest
+      summary: Consulter une demande de suppression de compte passager
+      description: |
+        Une demande et son état, avec ses dates (L1-ACC-03, depuis 3.30.0). Mêmes règles que
+        `listAccountDeletionRequests` : numéro jamais rendu en entier, aucun contenu de message.
+      x-roles: [SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -6569,6 +6937,14 @@ components:
       schema:
         type: string
         format: uuid
+    DeletionRequestId:
+      name: deletionRequestId
+      in: path
+      required: true
+      description: Identifiant de la demande de suppression de compte (`AccountDeletionRequest.id`).
+      schema:
+        type: string
+        format: uuid
 
   responses:
     BadRequest:
@@ -6777,6 +7153,9 @@ components:
         | `ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION` | 422 | Relevé saisi (`recordOdometerReading`, `recordedAt`) ou entretien (`recordMaintenance`, `performedAt`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
+        | `ACCOUNT_DELETION_IN_PROGRESS` | 409 | Suppression du compte passager déjà demandée et pas encore effacée : nouvelle demande refusée (`requestMyAccountDeletion` sous une autre clé, `createAccountDeletionRequest`) ; réactivation refusée (`activateUser`) (L1-ACC-03, depuis 3.30.0) |
+        | `ACCOUNT_DELETION_RIDE_IN_PROGRESS` | 409 | Suppression du compte refusée : une course du passager est dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, proposition de la question 2, depuis 3.30.0) |
+        | `ACCOUNT_DELETION_RIDE_UNPAID` | 409 | Suppression du compte refusée : une course du passager est terminée et pas encore payée (`TERMINEE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, proposition de la question 2, depuis 3.30.0) |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
         | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
@@ -6865,6 +7244,9 @@ components:
         - ODOMETER_READING_ALREADY_INVALIDATED
         - RIDE_IN_PROGRESS
         - PASSENGER_RIDE_ALREADY_OPEN
+        - ACCOUNT_DELETION_IN_PROGRESS
+        - ACCOUNT_DELETION_RIDE_IN_PROGRESS
+        - ACCOUNT_DELETION_RIDE_UNPAID
         - WAVE_PAYMENT_PENDING
         - CASH_HANDOVER_ALREADY_VALIDATED
         - DISCREPANCY_COMMENT_REQUIRED
@@ -7308,6 +7690,245 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/UserSummary'
+    AccountDeletionTerms:
+      type: object
+      description: |
+        Durées affichées au passager avant la confirmation de la suppression de son compte
+        (`getAccountDeletionTerms`, L1-ACC-03, depuis 3.30.0). Paramètres de configuration du
+        cœur, sans valeur fixée par le contrat ; `null` tant qu'ils ne sont pas réglés.
+      required: [processingDelayDays, accountingRecordsRetentionMonths]
+      properties:
+        processingDelayDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: |
+            Délai de traitement, en jours, entre la désactivation du compte et l'effacement de ses
+            données (question 4 de L1-ACC-03, délai légal à vérifier par le juriste). `null` tant
+            que le paramètre n'est pas réglé. Le même délai fixe `AccountDeletionRequest.erasureDueAt`.
+        accountingRecordsRetentionMonths:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: |
+            Durée légale de conservation des pièces comptables, en mois (question 8 de L1-ACC-03 ;
+            ADR 0063, décision 17 ; durée à confirmer par le comptable et le juriste). Même
+            paramètre que la conservation de la course anonymisée (`Ride`, « Suppression »).
+            `null` tant que le paramètre n'est pas réglé.
+    AccountDeletionChannel:
+      type: string
+      description: |
+        Canal de la demande de suppression (L1-ACC-03, depuis 3.30.0). `APP` : depuis l'app
+        passager (`requestMyAccountDeletion`) ; `EMAIL` : demande reçue par courriel à
+        `contact@fidju.sn` et enregistrée au back-office (`createAccountDeletionRequest`, D6 bis,
+        ADR 0052). Les clients tolèrent une valeur inconnue.
+      enum: [APP, EMAIL]
+    AccountDeletionStatus:
+      type: string
+      description: |
+        État d'une demande de suppression (L1-ACC-03, depuis 3.30.0) :
+
+        - `RECEIVED` : demande enregistrée et compte inactif dans le cœur (ses jetons sont déjà
+          refusés) ; la désactivation dans Keycloak et la révocation des sessions ne sont pas
+          encore confirmées ;
+        - `ACCOUNT_DISABLED` : compte désactivé dans Keycloak, sessions révoquées ; effacement
+          attendu à `erasureDueAt` ;
+        - `DATA_ERASED` : données effacées ou rendues anonymes ; état final ;
+        - `FAILED` : la dernière tentative d'une étape (`failure.step`) a échoué ; elle est
+          journalisée et reprise automatiquement, et la demande reprend l'état suivant dès que la
+          reprise réussit. Ce n'est pas un état final.
+      enum: [RECEIVED, ACCOUNT_DISABLED, DATA_ERASED, FAILED]
+    AccountDeletionStep:
+      type: string
+      description: |
+        Étape de la suppression : `DEACTIVATION` (désactivation dans Keycloak et révocation des
+        sessions) ou `ERASURE` (effacement à l'échéance).
+      enum: [DEACTIVATION, ERASURE]
+    AccountDeletionFailure:
+      type: object
+      description: Dernier échec d'une étape, repris automatiquement. Aucun message technique, aucune donnée du compte.
+      required: [step, failedAt, attempts]
+      properties:
+        step:
+          $ref: '#/components/schemas/AccountDeletionStep'
+        failedAt:
+          type: string
+          format: date-time
+          description: Heure du dernier échec, en UTC.
+        attempts:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre de tentatives échouées de cette étape.
+    AccountDeletionAcknowledgement:
+      type: object
+      description: |
+        Réponse au passager qui demande la suppression de son compte (`requestMyAccountDeletion`,
+        depuis 3.30.0). Rejouée à l'identique pour un renvoi avec la même clé.
+      required: [deletionRequestId, status, requestedAt, erasureDueAt]
+      properties:
+        deletionRequestId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: '`RECEIVED` ou `ACCOUNT_DISABLED` (`AccountDeletionStatus`) au moment de la réponse ; l''app affiche « Compte supprimé » dans les deux cas.'
+          enum: [RECEIVED, ACCOUNT_DISABLED]
+        requestedAt:
+          type: string
+          format: date-time
+          description: Heure d'enregistrement de la demande par le cœur, en UTC.
+        erasureDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de l'effacement, en UTC : `requestedAt` plus le délai de traitement
+            (`AccountDeletionTerms.processingDelayDays`). `null` si le délai n'est pas réglé.
+    PassengerAccountLookup:
+      type: object
+      description: Corps de `lookUpPassengerAccount` (depuis 3.30.0).
+      required: [phoneNumber]
+      properties:
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+    PassengerAccountLookupResult:
+      type: object
+      description: |
+        Compte passager retrouvé par son numéro (`lookUpPassengerAccount`, depuis 3.30.0). Ni
+        numéro, ni nom, ni langue, ni course.
+      required: [userId, createdAt, enabled, deletionBlocker, activeDeletionRequestId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Identifiant du compte, à passer à `createAccountDeletionRequest`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Création du compte, en UTC.
+        enabled:
+          type: boolean
+          description: '`false` si le compte est désactivé, notamment par une demande de suppression en cours.'
+        deletionBlocker:
+          description: |
+            Raison qui ferait refuser la suppression maintenant (proposition de la question 2 de
+            L1-ACC-03) : `RIDE_IN_PROGRESS` (course dans un statut actif) ou `RIDE_UNPAID` (course
+            `TERMINEE` non payée) ; `null` si rien ne s'y oppose. Valeur lue à l'instant de la
+            recherche : `createAccountDeletionRequest` refait le contrôle.
+          oneOf:
+            - type: string
+              enum: [RIDE_IN_PROGRESS, RIDE_UNPAID]
+            - type: 'null'
+        activeDeletionRequestId:
+          type: [string, 'null']
+          format: uuid
+          description: Demande de suppression enregistrée et pas encore effacée pour ce compte ; `null` s'il n'y en a pas.
+    AccountDeletionRequestCreate:
+      type: object
+      description: Corps de `createAccountDeletionRequest` (depuis 3.30.0).
+      required: [userId, channel, requestReference, receivedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Compte passager visé (`PassengerAccountLookupResult.userId`).
+        channel:
+          type: string
+          description: Canal de la demande reçue hors de l'app ; seul `EMAIL` est ouvert (D6 bis, ADR 0052).
+          enum: [EMAIL]
+        requestReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9._#/-]+$'
+          description: |
+            Référence de la demande dans la messagerie ou le suivi du support (numéro de ticket,
+            référence interne). Ni adresse de courriel, ni espace, ni contenu du message : lettres
+            non accentuées, chiffres et `. _ # / -` seulement.
+        receivedAt:
+          type: string
+          format: date-time
+          description: Date de réception du courriel, en UTC ; pas dans le futur (`400 VALIDATION_ERROR`). Point de départ de `responseDueAt`.
+    AccountDeletionRequest:
+      type: object
+      description: |
+        Demande de suppression d'un compte passager et son suivi (L1-ACC-03, depuis 3.30.0),
+        vue du back-office (`SUPPORT`, `ADMIN`). Le numéro complet n'est jamais rendu ; le nom et
+        le contenu du message du demandeur ne le sont jamais. La demande est gardée après
+        l'effacement, sans numéro ni nom, pour rejouer les suppressions après une restauration de
+        sauvegarde (registre des traitements, T10) ; sa durée de conservation reste à fixer
+        (question 118 de `docs/api/README.md`).
+      required: [id, userId, channel, status, requestReference, requestedBy, requestedAt, receivedAt, deactivatedAt, erasureDueAt, erasedAt, responseDueAt, overdue, failure, phoneNumberMasked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+          description: Identifiant interne du compte, gardé après l'effacement (pseudonyme).
+        channel:
+          $ref: '#/components/schemas/AccountDeletionChannel'
+        status:
+          $ref: '#/components/schemas/AccountDeletionStatus'
+        requestReference:
+          type: [string, 'null']
+          maxLength: 64
+          description: Référence saisie au back-office (`EMAIL`) ; `null` pour `APP`.
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+        requestedAt:
+          type: string
+          format: date-time
+          description: Enregistrement de la demande par le cœur, en UTC.
+        receivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Réception du courriel (`EMAIL`), en UTC ; `null` pour `APP`.
+        deactivatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Désactivation confirmée dans Keycloak et sessions révoquées, en UTC ; `null` avant.
+        erasureDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de l'effacement : `requestedAt` plus le délai de traitement
+            (`AccountDeletionTerms.processingDelayDays`) ; `null` tant que le délai n'est pas réglé.
+            Une demande enregistrée avant le réglage reçoit son échéance au réglage, comptée depuis
+            `requestedAt`.
+        erasedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Effacement terminé (`DATA_ERASED`), en UTC ; `null` avant.
+        responseDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de la réponse par courriel au demandeur (`EMAIL`) : `receivedAt` plus le délai
+            de réponse, paramètre de configuration du cœur sans valeur fixée (question 4 de
+            L1-ACC-03). `null` pour `APP`, ou tant que le délai n'est pas réglé.
+        overdue:
+          type: boolean
+          description: '`true` quand `erasureDueAt` est passée et que la demande n''est pas `DATA_ERASED`.'
+        failure:
+          oneOf:
+            - $ref: '#/components/schemas/AccountDeletionFailure'
+            - type: 'null'
+          description: Dernier échec, renseigné quand `status` vaut `FAILED` ; `null` sinon.
+        phoneNumberMasked:
+          type: [string, 'null']
+          description: Numéro du compte masqué (par exemple `+221 77 *** ** 67`) ; `null` après l'effacement.
+    AccountDeletionRequestPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AccountDeletionRequest'
 
     # ------------------------------------------------------------ fleet
     VehicleStatus:
