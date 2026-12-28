@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -174,7 +175,8 @@ class RideAnonymizedReadApiIntegrationTests {
                 transactionManager,
                 new RideAnonymizationProperties(Period.ofMonths(12), 50),
                 Clock.fixed(PASS_AT, ZoneOffset.UTC),
-                environment);
+                environment,
+                new SimpleMeterRegistry());
     }
 
     // ---------------------------------------------------------------- getRide, par rôle

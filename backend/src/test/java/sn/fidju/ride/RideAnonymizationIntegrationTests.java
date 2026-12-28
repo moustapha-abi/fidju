@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,7 +113,8 @@ class RideAnonymizationIntegrationTests {
                 transactionManager,
                 new RideAnonymizationProperties(Period.ofMonths(12), batchSize),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                environment);
+                environment,
+                new SimpleMeterRegistry());
     }
 
     // ---------------------------------------------------------------- démarrage et planification
