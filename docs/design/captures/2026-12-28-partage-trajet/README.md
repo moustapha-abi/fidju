@@ -15,7 +15,8 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 
 - À texte agrandi : actions du suivi empilées, étapes en lignes, indicatif au-dessus du numéro, écran entier qui défile (règles simulées par le script de captures).
 - Le statut `RECHERCHE` sur la page couvre une course revenue sans chauffeur après le partage. `PAYEE` s'affiche comme `TERMINEE` : rien sur le paiement.
-- Page du proche : ne pas afficher `pickup` ni `dropoff` ; `noindex`, aucune adresse transmise à un tiers (le jeton est dans l'adresse), aucune police, tuile ou mesure d'audience d'un tiers ; heures en `Africa/Dakar`.
+- Page du proche : ne pas transmettre `pickup` ni `dropoff`. Pour l'option A dessinée (question 2), ces champs sont à retirer de la réponse publique ; le retrait au contrat revient à l'agent `architecte`, hors de cette pull request.
+- Page du proche : `noindex`, aucune adresse transmise à un tiers (le jeton est dans l'adresse), aucune police, tuile ou mesure d'audience d'un tiers ; heures en `Africa/Dakar`.
 - Réponse non reçue : le doute reste après un réessai en échec (`app/16b`) et après un retour au suivi, jusqu'à un SMS envoyé ou un lien créé sans SMS ; même clé d'idempotence, numéro non modifiable.
 - Feuille de partage : l'app ne sait pas si le message est parti et ne l'affirme pas.
 - Les réponses 401, 403 et 404 de `createRideShareLink` ne sont pas dessinées à part : elles suivent le traitement commun de l'app.
@@ -31,8 +32,9 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 | `p.partage.vuStatut` | où en est la course |
 | `p.partage.vuChauffeur` | le prénom du chauffeur |
 | `p.partage.vuTricycle` | le numéro et la plaque du tricycle |
-| `p.partage.vuPosition` | la position du tricycle sur une carte |
+| `p.partage.vuPosition` | la position du tricycle sur une carte ; pendant la course, c’est la vôtre |
 | `p.partage.sansNumero` | Aucun numéro de téléphone n’est montré. |
+| `p.partage.ouvert` | Toute personne qui reçoit le lien peut ouvrir la page. |
 | `p.partage.duree` | Durée du lien : {fixer} |
 | `p.partage.parSms` | Envoyer par SMS |
 | `p.partage.autre` | Partager avec une application |

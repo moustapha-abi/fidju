@@ -307,7 +307,7 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 ### Partage du trajet (L1-RID-04, proposition 75, à valider)
 
 - **Suivi** : « Partager mon trajet » reste entre « Appeler » et « Alerte », sur deux lignes à la taille de texte par défaut. À texte agrandi, les trois actions s'empilent, les trois étapes passent en lignes et le volet défile sous le bandeau.
-- **App** : avant tout envoi, l'écran dit ce que verra le proche. Champ du numéro précédé de « +221 » (à texte agrandi, l'indicatif passe au-dessus : aucun chiffre coupé). Ligne de raison au-dessus d'un bouton inactif. Rouge pour les échecs seulement ; sans réseau, trop de demandes et réponse perdue sont en gris.
+- **App** : avant tout envoi, l'écran dit ce que verra le proche, que pendant la course la position du tricycle est celle du passager, et que toute personne qui reçoit le lien peut ouvrir la page. Champ du numéro précédé de « +221 » (à texte agrandi, l'indicatif passe au-dessus : aucun chiffre coupé). Ligne de raison au-dessus d'un bouton inactif. Rouge pour les échecs seulement ; sans réseau, trop de demandes et réponse perdue sont en gris.
 - **Page du proche** : logo du client (sans slogan) et « Trajet partagé », carte de statut noire, carte du chauffeur, carte avec l'heure du relevé en toutes lettres (« Position relevée à 10:31 », jamais « en direct »), « Actualiser » de 56 px, lien « Confidentialité ». Une colonne sur téléphone ; à partir de 900 px, informations à gauche (440 px) et carte à droite. Aucune ressource tierce ni traceur ; attribution d'OpenStreetMap sur la carte.
 
 ## 6. Icônes

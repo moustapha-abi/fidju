@@ -44,7 +44,8 @@
     var contenu = pastilleRetour(c, E.ptEtape(d), envoi) +
       '<h1 class="titre-page">' + c.t('p.partage.titre') + '</h1>' +
       '<div class="pt-vu"><h2>' + c.t('p.partage.vuTitre') + '</h2><ul>' + vu.map(function (v) { return '<li>' + ic(v[0], 22) + '<span>' + c.t(v[1]) + '</span></li>'; }).join('') + '</ul>' +
-      '<p class="pt-sansnum">' + ic('bouclier', 22) + '<span>' + c.t('p.partage.sansNumero') + '</span></p></div>' +
+      '<p class="pt-sansnum">' + ic('bouclier', 22) + '<span>' + c.t('p.partage.sansNumero') + '</span></p>' +
+      '<p class="pt-ouvert">' + ic('partager', 22) + '<span>' + c.t('p.partage.ouvert') + '</span></p></div>' +
       '<p class="pt-note">' + c.t('p.partage.duree', { fixer: fixer(c) }) + '</p>';
     var pied = (envoi ? attente(c, 'p.partage.preparation') : etat(c, d, 'autre')) +
       btn('btn-p', ic('sms', 24) + '<span>' + c.t('p.partage.parSms') + '</span>', 'data-act="partagerSms"', bloque) +
