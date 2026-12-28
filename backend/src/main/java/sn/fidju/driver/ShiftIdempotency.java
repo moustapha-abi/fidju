@@ -77,7 +77,34 @@ class ShiftIdempotency {
     record Call(
             UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {}
 
+    /**
+     * Protection du corps mémorisé, pour une réponse qui porte une donnée chiffrée au repos (numéro d'une pièce du
+     * dossier chauffeur) : {@code seal} avant l'écriture, {@code open} au rejeu.
+     */
+    interface BodyProtection {
+
+        String seal(String body);
+
+        String open(String stored);
+    }
+
+    private static final BodyProtection CLEAR = new BodyProtection() {
+        @Override
+        public String seal(String body) {
+            return body;
+        }
+
+        @Override
+        public String open(String stored) {
+            return stored;
+        }
+    };
+
     ResponseEntity<JsonNode> execute(Call call, Supplier<?> action) {
+        return execute(call, action, CLEAR);
+    }
+
+    ResponseEntity<JsonNode> execute(Call call, Supplier<?> action, BodyProtection protection) {
         byte[] hash = sha256(call.operation() + "\n" + call.fingerprint());
         return transaction.execute(status -> {
             if (!requests.tryTransactionLock(lockKey(call.callerId(), call.key()))) {
@@ -89,7 +116,7 @@ class ShiftIdempotency {
             }
             Optional<IdempotentRequestEntity> stored = requests.findByCallerAndKey(call.callerId(), call.key());
             if (stored.isPresent()) {
-                return replay(stored.get(), hash, call.instance());
+                return replay(stored.get(), hash, call.instance(), protection);
             }
 
             int responseStatus;
@@ -108,7 +135,7 @@ class ShiftIdempotency {
                     call.operation(),
                     hash,
                     responseStatus,
-                    body.toString(),
+                    protection.seal(body.toString()),
                     clock.instant().truncatedTo(ChronoUnit.MILLIS)));
             return ResponseEntity.status(responseStatus)
                     .contentType(DriverProblems.contentType(responseStatus))
@@ -116,7 +143,8 @@ class ShiftIdempotency {
         });
     }
 
-    private ResponseEntity<JsonNode> replay(IdempotentRequestEntity stored, byte[] hash, String instance) {
+    private ResponseEntity<JsonNode> replay(
+            IdempotentRequestEntity stored, byte[] hash, String instance, BodyProtection protection) {
         if (!MessageDigest.isEqual(stored.requestHash(), hash)) {
             return problem(
                     new DriverException(
@@ -126,7 +154,7 @@ class ShiftIdempotency {
         }
         JsonNode body;
         try {
-            body = mapper.readTree(stored.responseBody());
+            body = mapper.readTree(protection.open(stored.responseBody()));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
         }
