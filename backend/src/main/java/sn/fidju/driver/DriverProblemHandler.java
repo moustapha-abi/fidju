@@ -3,6 +3,7 @@ package sn.fidju.driver;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -12,6 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 /**
  * Erreurs des routes du module au format Problem Details (RFC 9457), type {@code application/problem+json}, avec le
@@ -27,7 +30,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
             ShiftController.class,
             PlannedShiftController.class,
             DriverListController.class,
-            CashHandoverController.class
+            CashHandoverController.class,
+            DriverDocumentController.class
         })
 class DriverProblemHandler {
 
@@ -39,6 +43,24 @@ class DriverProblemHandler {
                     .body(DriverProblems.body(e, request.getRequestURI()));
         }
         return problem(e.code(), e.getMessage(), e.field(), request);
+    }
+
+    /**
+     * Traitement d'image occupé au-delà de l'attente : {@code 503 DOCUMENT_PROCESSING_BUSY} avec {@code Retry-After}.
+     * Rien n'est enregistré ni mémorisé sous la clé d'idempotence.
+     */
+    @ExceptionHandler(DriverDocumentImageGate.Busy.class)
+    public ResponseEntity<Map<String, Object>> imageProcessingBusy(
+            DriverDocumentImageGate.Busy e, HttpServletRequest request) {
+        DriverErrorCode code = DriverErrorCode.DOCUMENT_PROCESSING_BUSY;
+        return ResponseEntity.status(code.httpStatus())
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(DriverProblems.body(
+                        code,
+                        "Une autre image est en cours de traitement. Renvoyez la pièce après le délai indiqué.",
+                        null,
+                        request.getRequestURI()));
     }
 
     /** {@code Idempotency-Key} absent (ou vide) sur une opération où il est obligatoire. */
@@ -82,6 +104,23 @@ class DriverProblemHandler {
         }
         return problem(
                 DriverErrorCode.VALIDATION_ERROR, "Le paramètre " + e.getName() + " est invalide.", e.getName(), request);
+    }
+
+    /** Fichier au-delà de la limite du conteneur ({@code spring.servlet.multipart}) : même refus que celui du module. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> uploadTooLarge(
+            MaxUploadSizeExceededException e, HttpServletRequest request) {
+        return driverError(DriverDocumentRules.fileTooLarge(), request);
+    }
+
+    /** Envoi interrompu ou corps multipart illisible : rien n'est enregistré, l'envoi est à recommencer. */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Map<String, Object>> incompleteUpload(MultipartException e, HttpServletRequest request) {
+        return problem(
+                DriverErrorCode.VALIDATION_ERROR,
+                "Envoi du fichier interrompu ou illisible : aucune pièce n'est enregistrée, recommencer l'envoi.",
+                null,
+                request);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
