@@ -17,8 +17,13 @@ import 'service_notice.dart';
 /// une ligne par créneau (jour, heures de Dakar, tricycle), créneau du jour mis en
 /// avant. Lecture échouée : dernière version reçue avec sa date, ou, faute de version,
 /// un message honnête (jamais un planning vide présenté comme « pas de créneau »).
+/// [showRefresh] à faux retire « Actualiser le planning » (les messages restent) : sur
+/// « Votre service », « Actualiser » relit déjà le service et recrée la section.
 class PlanningSection extends ConsumerStatefulWidget {
-  const PlanningSection({super.key});
+  const PlanningSection({super.key, this.showRefresh = true});
+
+  /// Propose « Actualiser le planning » après une lecture échouée.
+  final bool showRefresh;
 
   @override
   ConsumerState<PlanningSection> createState() => _PlanningSectionState();
@@ -69,7 +74,7 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
           ),
         // Dernière version affichée : « Actualiser » sous sa date, au-dessus des créneaux,
         // pour rester visible sans défiler (relecture design des captures).
-        if (stale && !state.loading) ...<Widget>[
+        if (widget.showRefresh && stale && !state.loading) ...<Widget>[
           refreshButton,
           const SizedBox(height: FidjuSpacing.md),
         ],
@@ -88,7 +93,7 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
             PlanningTile(shift: shifts[i], now: now),
           ],
         // Sans version reçue, le bouton suit le message d'échec.
-        if (state.failed && !state.loading && !stale) ...<Widget>[
+        if (widget.showRefresh && state.failed && !state.loading && !stale) ...<Widget>[
           const SizedBox(height: FidjuSpacing.md),
           refreshButton,
         ],

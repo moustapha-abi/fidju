@@ -187,7 +187,25 @@ void main() {
       expect(find.byType(PlanningTile), findsNWidgets(2));
       expect(find.text(fr.planningToday), findsOneWidget);
       expect(find.text(fr.planningUnavailable), findsNothing);
-      expect(find.text(fr.planningRefresh), findsOneWidget);
+      // « Votre service » : « Actualiser » suffit, pas de second bouton.
+      expect(find.text(fr.planningRefresh), findsNothing);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+    });
+
+    testWidgets('« Votre service » sans aucune version : le message reste, sans « Actualiser le planning »', (
+      tester,
+    ) async {
+      await pumpService(
+        tester,
+        FakeShiftGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+        planning: FakePlanningGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      );
+
+      expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
+      expect(find.text(fr.planningUnavailable), findsOneWidget);
+      expect(find.text(fr.planningEmpty), findsNothing);
+      expect(find.text(fr.planningRefresh), findsNothing);
+      expect(button(fr.serviceRefresh), findsOneWidget);
     });
 
     testWidgets('texte agrandi à 200 % : aucune erreur d\'affichage, le bouton principal reste atteignable', (
@@ -224,6 +242,8 @@ void main() {
       expect(planning.loadCount, 2);
       expect(find.byType(PlanningTile), findsNWidgets(2));
       expect(find.text('Dernière version reçue le 05/12 à 07:04.'), findsOneWidget);
+      // L'accueil hors service complet garde son bouton.
+      expect(button(fr.planningRefresh), findsOneWidget);
     });
   });
 

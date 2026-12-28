@@ -418,7 +418,9 @@ Widget _offDutyUnread(
         const SizedBox(height: FidjuSpacing.lg),
         // Coupure au démarrage : la dernière version du planning, ou le message de lecture
         // impossible, reste visible ici (L1-DRV-04, maquette `c_planning` hors réseau).
-        const PlanningSection(),
+        // Sans « Actualiser le planning » : le bouton « Actualiser » de l'écran suffit, et
+        // le planning se relit aussi seul au retour du réseau.
+        const PlanningSection(showRefresh: false),
         // Le texte agrandi défile : la dernière ligne doit pouvoir finir au-dessus du
         // chevron de défilement (24 dp) posé au pied du corps.
         const SizedBox(height: FidjuSpacing.xxxl),

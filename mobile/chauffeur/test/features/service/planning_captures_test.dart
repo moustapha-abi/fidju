@@ -55,17 +55,16 @@ void main() {
     ),
   ];
 
-  testWidgets('capture planning nominal', (tester) async {
-    await pumpService(
-      tester,
-      FakeShiftGateway(),
-      planning: FakePlanningGateway(shifts: planning()),
-      boundaryKey: boundary,
-    );
-    await shoot(tester, '01-planning-nominal');
-  }, skip: !capture);
+  Future<void> pumpNominal(WidgetTester tester, {double textScale = 1.0}) => pumpService(
+    tester,
+    FakeShiftGateway(),
+    planning: FakePlanningGateway(shifts: planning()),
+    boundaryKey: boundary,
+    textScale: textScale,
+  );
 
-  testWidgets('capture planning sans reseau avec derniere version', (tester) async {
+  /// Version reçue à 06:12, puis le réseau tombe : la lecture de 07:04 échoue.
+  Future<void> pumpOfflineWithVersion(WidgetTester tester, {double textScale = 1.0}) async {
     DateTime now = DateTime.utc(2026, 12, 5, 6, 12);
     final FakePlanningGateway gateway = FakePlanningGateway(shifts: planning());
     final ProviderContainer container = await pumpService(
@@ -73,16 +72,29 @@ void main() {
       FakeShiftGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
       planning: gateway,
       boundaryKey: boundary,
+      textScale: textScale,
       // Horloge du test : un second override de serviceClockProvider serait refusé.
       clock: () => now,
     );
-    // Version reçue à 06:12, puis le réseau tombe : la lecture de 07:04 échoue.
     now = DateTime.utc(2026, 12, 5, 7, 4);
     gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
     await container.read(planningControllerProvider.notifier).refresh();
     await tester.pumpAndSettle();
-    await shoot(tester, '02-planning-sans-reseau');
-  }, skip: !capture);
+  }
+
+  for (final double scale in <double>[1.0, 1.3]) {
+    final String suffix = scale == 1.0 ? '' : '-texte-130';
+
+    testWidgets('capture planning nominal ($scale)', (tester) async {
+      await pumpNominal(tester, textScale: scale);
+      await shoot(tester, '01-planning-nominal$suffix');
+    }, skip: !capture);
+
+    testWidgets('capture planning sans reseau avec derniere version ($scale)', (tester) async {
+      await pumpOfflineWithVersion(tester, textScale: scale);
+      await shoot(tester, '02-planning-sans-reseau$suffix');
+    }, skip: !capture);
+  }
 
   testWidgets('capture planning sans reseau et sans version', (tester) async {
     await pumpService(
@@ -102,8 +114,20 @@ void main() {
   // Garde le fichier compilé et exécuté sans les captures : les états se montent sans erreur.
   testWidgets('les états de capture se montent sans erreur', (tester) async {
     final AppLocalizations fr = frTexts();
-    await pumpService(tester, FakeShiftGateway(), planning: FakePlanningGateway(shifts: planning()), boundaryKey: boundary);
+    await pumpNominal(tester);
     expect(find.text(fr.planningTitle), findsOneWidget);
     expect(find.text('Mardi 8 décembre'), findsOneWidget);
+  });
+
+  testWidgets('les états à 130 % se montent sans erreur : nominal', (tester) async {
+    await pumpNominal(tester, textScale: 1.3);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Mardi 8 décembre'), findsOneWidget);
+  });
+
+  testWidgets('les états à 130 % se montent sans erreur : sans réseau avec version', (tester) async {
+    await pumpOfflineWithVersion(tester, textScale: 1.3);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Dernière version reçue le 05/12 à 06:12.'), findsOneWidget);
   });
 }
