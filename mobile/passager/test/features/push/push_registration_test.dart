@@ -280,6 +280,57 @@ void main() {
       expect(push.source.permissionRequests, 1);
     });
 
+    test('retirée pendant un PUT en cours : DELETE après sa réussite', () async {
+      final PushRig push = newRig();
+      push.core.putGate = Completer<void>();
+      await push.start();
+
+      push.source.permission = PushPermission.denied;
+      await resume();
+      expect(push.core.deletes, isEmpty);
+
+      push.core.putGate!.complete();
+      await settle();
+
+      expect(push.core.calls.map((http.Request r) => r.method), <String>['PUT', 'DELETE']);
+    });
+
+    test('rendue pendant un DELETE en cours : PUT après lui', () async {
+      final PushRig push = newRig();
+      await push.start();
+      push.core.deleteGate = Completer<void>();
+      push.source.permission = PushPermission.denied;
+      await resume();
+
+      push.source.permission = PushPermission.granted;
+      await resume();
+      expect(push.core.puts, hasLength(1));
+
+      push.core.deleteGate!.complete();
+      await settle();
+
+      expect(push.core.calls.map((http.Request r) => r.method), <String>['PUT', 'DELETE', 'PUT']);
+      expect(_keyOf(push.core.puts[1]), isNot(_keyOf(push.core.puts[0])));
+    });
+
+    test('plusieurs retours au premier plan pendant un envoi : un seul contrôle après', () async {
+      final PushRig push = newRig();
+      push.core.putGate = Completer<void>();
+      await push.start();
+      final int reads = push.source.permissionReads;
+
+      await resume();
+      await resume();
+      await resume();
+      expect(push.source.permissionReads, reads);
+
+      push.core.putGate!.complete();
+      await settle();
+
+      expect(push.source.permissionReads, reads + 1);
+      expect(push.core.calls, hasLength(1));
+    });
+
     test('retirée app fermée : DELETE au démarrage', () async {
       final PushRig push = newRig();
       push.ids.value = IdempotencyKey.generate();

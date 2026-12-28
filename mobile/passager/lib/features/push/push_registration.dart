@@ -106,6 +106,9 @@ class PushRegistration {
   /// Envois demandés et pas encore terminés.
   int _queued = 0;
 
+  /// Retour au premier plan arrivé pendant un envoi, et dont l'autorisation reste à relire.
+  bool _resumeDue = false;
+
   bool _closing = false;
   Future<void> _tail = Future<void>.value();
 
@@ -167,7 +170,12 @@ class PushRegistration {
 
   /// Retour au premier plan : l'autorisation a pu changer dans les réglages du téléphone.
   void onResume() {
-    if (_userId == null || _closing || _prompt != null || _queued > 0) return;
+    if (_userId == null || _closing || _prompt != null) return;
+    // L'envoi en cours a pu lire l'ancienne autorisation : le contrôle suit sa fin.
+    if (_queued > 0) {
+      _resumeDue = true;
+      return;
+    }
     if (!_serverWait) {
       _retries = 0;
       _cancelRetry();
@@ -277,6 +285,7 @@ class PushRegistration {
     _removed = false;
     _removalKey = null;
     _refreshed = null;
+    _resumeDue = false;
   }
 
   void _cancelRetry() {
@@ -288,7 +297,10 @@ class PushRegistration {
   Future<void> _sync() {
     final int generation = _generation;
     _queued++;
-    return _tail = _tail.then((_) => _register(generation)).whenComplete(() => _queued--);
+    return _tail = _tail.then((_) => _register(generation)).whenComplete(() {
+      _queued--;
+      if (_queued == 0 && _resumeDue) onResume();
+    });
   }
 
   bool _stale(int generation) => generation != _generation || _userId == null || _closing;
@@ -298,6 +310,8 @@ class PushRegistration {
     if (_stale(generation) || _prompt != null) return;
     try {
       final PushPlatform platform = _source.platform!;
+      // La lecture qui suit répond aux retours au premier plan déjà arrivés.
+      _resumeDue = false;
       final PushPermission permission = await _source.permissionStatus();
       if (_stale(generation)) return;
       if (permission != PushPermission.granted) {

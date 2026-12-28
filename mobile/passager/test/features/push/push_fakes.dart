@@ -23,6 +23,7 @@ class FakePushTokenSource implements PushTokenSource {
   String? current = firstToken;
   Object? tokenFailure;
   int permissionRequests = 0;
+  int permissionReads = 0;
   int deletions = 0;
 
   /// Appelé par [deleteToken], pour vérifier l'ordre des étapes.
@@ -38,7 +39,10 @@ class FakePushTokenSource implements PushTokenSource {
   PushPlatform platform = PushPlatform.android;
 
   @override
-  Future<PushPermission> permissionStatus() async => permission;
+  Future<PushPermission> permissionStatus() async {
+    permissionReads++;
+    return permission;
+  }
 
   @override
   Future<void> requestPermission() async {
@@ -102,6 +106,9 @@ class FakeCore {
   /// Retient les `PUT` tant qu'il n'est pas terminé.
   Completer<void>? putGate;
 
+  /// Retient les `DELETE` tant qu'il n'est pas terminé.
+  Completer<void>? deleteGate;
+
   /// Appelé à chaque requête, avant la réponse.
   void Function(http.Request request)? onCall;
 
@@ -112,6 +119,7 @@ class FakeCore {
     calls.add(request);
     onCall?.call(request);
     if (request.method == 'PUT') await putGate?.future;
+    if (request.method == 'DELETE') await deleteGate?.future;
     if (offline) throw http.ClientException('coupé');
     if (answers.isNotEmpty) {
       final Object next = answers.removeAt(0);
