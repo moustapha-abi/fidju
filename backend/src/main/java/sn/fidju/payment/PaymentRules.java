@@ -278,7 +278,7 @@ final class PaymentRules {
     /**
      * Course dont le paiement Wave est en attente, pour le refus de fermeture du service
      * ({@code closeShift}, {@code 409 WAVE_PAYMENT_PENDING}, ADR 0061, décision 6, questions 45 et 58) : l'appelant ne
-     * donne que des courses {@code TERMINEE} au mode prévu {@code WAVE}, sans paiement réussi. Reste à vérifier :
+     * donne ici que des courses {@code TERMINEE} au mode prévu {@code WAVE}, sans paiement réussi. Reste à vérifier :
      *
      * <ul>
      *   <li>l'échéance existe et n'est pas écoulée (heure du serveur antérieure à l'échéance) ; sans échéance, pas
@@ -303,6 +303,26 @@ final class PaymentRules {
             return true;
         }
         return lastMobileMethod == PaymentMethod.WAVE && lastMobileStatus == PaymentStatus.PENDING;
+    }
+
+    /**
+     * Course dont le mode prévu n'est pas {@code WAVE} et qui a un paiement Wave en attente, pour le même refus
+     * (contrat 3.34.0, question 123, option C) : l'appelant ne donne que des courses {@code TERMINEE} sans paiement
+     * réussi. Son dernier paiement mobile est un Wave en ligne {@code PENDING} dont la session n'est pas expirée (une
+     * session sans expiration connue reste en attente, question 125). Aucun délai d'attente ne compte : sans paiement
+     * mobile, la course ne bloque pas.
+     *
+     * @param method moyen du dernier paiement mobile de la course, {@code null} s'il n'y en a aucun
+     * @param channel canal de ce paiement, {@code null} s'il n'y en a aucun
+     * @param status statut de ce paiement, {@code null} s'il n'y en a aucun
+     * @param expiresAt expiration de sa session, {@code null} si inconnue
+     */
+    static boolean isOnlineWavePaymentPending(
+            PaymentMethod method, PaymentChannel channel, PaymentStatus status, Instant expiresAt, Instant now) {
+        return method == PaymentMethod.WAVE
+                && channel == PaymentChannel.ONLINE_CHECKOUT
+                && status == PaymentStatus.PENDING
+                && !isSessionExpired(expiresAt, now);
     }
 
     static Instant truncated(Instant value) {

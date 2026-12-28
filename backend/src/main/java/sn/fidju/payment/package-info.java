@@ -75,10 +75,13 @@
  * sous un autre chauffeur n'a aucune règle propre (question 79 du contrat, à décider).
  *
  * <p>L1-PAY-02, paiement Wave en ligne, première partie ({@code POST /api/v1/payments/mobile-money},
- * {@code initiateMobileMoneyPayment}, {@code MobileMoneyPaymentService}, migration V59) : session créée par
+ * {@code initiateMobileMoneyPayment}, {@code MobileMoneyPaymentService}, migration V63) : session créée par
  * {@code WaveCheckoutGateway} pour le montant dû, paiement {@code PENDING}, course mise à jour par
  * {@link sn.fidju.ride.RidePaymentUpdates#applyPendingPayment}. L'encaissement en espèces annule désormais ce paiement
  * en attente, comme la déclaration par le QR fixe. Fermé tant qu'aucun fournisseur n'est configuré.
+ * Une course prévue en espèces peut être payée ainsi (contrat 3.34.0, question 123, option C) : tant que ce paiement
+ * est {@code PENDING} et sa session non expirée, la fermeture du service est refusée ({@code PaymentPendingWaveRides},
+ * SPI {@link sn.fidju.driver.ShiftWavePayments}).
  *
  * <p>Pas encore : notification serveur de Wave (confirmation, échec, confirmation tardive), remboursements, envoi du reçu
  * par SMS.

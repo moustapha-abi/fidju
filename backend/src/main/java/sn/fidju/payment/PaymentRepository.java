@@ -54,7 +54,8 @@ class PaymentRepository {
     private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
 
-    private static final String LAST_MOBILE_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) ride_id, method, status"
+    private static final String LAST_MOBILE_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) ride_id, method, channel,"
+            + " status, expires_at"
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) AND method <> 'CASH'"
             + " ORDER BY ride_id, created_at DESC, id DESC";
 
@@ -138,7 +139,7 @@ class PaymentRepository {
 
     /**
      * Paiement Wave en ligne {@code PENDING} de la course, verrouillé jusqu'à la fin de la transaction ; au plus un
-     * (index {@code payments_online_pending_uq}, V59).
+     * (index {@code payments_online_pending_uq}, V63).
      */
     Optional<StoredPayment> findPendingOnlineOfRide(UUID rideId) {
         return jdbc
@@ -233,7 +234,8 @@ class PaymentRepository {
     /**
      * Dernier paiement mobile (moyen autre que {@code CASH}) de chacune des courses données, lu dans la transaction en
      * cours : le plus récent par heure de réception, puis par identifiant, comme {@link #findLastOfRides}. Une course
-     * sans paiement mobile n'a pas d'entrée. Seuls le moyen et le statut sont lus.
+     * sans paiement mobile n'a pas d'entrée. Seuls le moyen, le canal, le statut et l'expiration de la session sont
+     * lus.
      */
     Map<UUID, LastMobilePayment> findLastMobileOfRides(Collection<UUID> rideIds) {
         if (rideIds.isEmpty()) {
@@ -243,16 +245,31 @@ class PaymentRepository {
         jdbc.query(
                 LAST_MOBILE_PAYMENTS_OF_RIDES,
                 new MapSqlParameterSource("rideIds", List.copyOf(rideIds)),
-                (RowCallbackHandler) row -> last.put(
-                        row.getObject("ride_id", UUID.class),
-                        new LastMobilePayment(
-                                PaymentMethod.valueOf(row.getString("method")),
-                                PaymentStatus.valueOf(row.getString("status")))));
+                (RowCallbackHandler) row -> {
+                    PaymentMethod method = PaymentMethod.valueOf(row.getString("method"));
+                    last.put(
+                            row.getObject("ride_id", UUID.class),
+                            new LastMobilePayment(
+                                    method,
+                                    channel(row, method),
+                                    PaymentStatus.valueOf(row.getString("status")),
+                                    instant(row.getObject("expires_at", OffsetDateTime.class))));
+                });
         return Map.copyOf(last);
     }
 
-    /** Moyen et statut du dernier paiement mobile d'une course. */
-    record LastMobilePayment(PaymentMethod method, PaymentStatus status) {}
+    /**
+     * Dernier paiement mobile d'une course.
+     *
+     * @param expiresAt expiration de la session du fournisseur, {@code null} si inconnue ou sans session
+     */
+    record LastMobilePayment(PaymentMethod method, PaymentChannel channel, PaymentStatus status, Instant expiresAt) {}
+
+    /** Canal du paiement ; une ligne sans canal (antérieure à V53) prend celui de son moyen. */
+    private static PaymentChannel channel(ResultSet row, PaymentMethod method) throws SQLException {
+        String channel = row.getString("channel");
+        return channel == null ? PaymentChannel.fallbackOf(method) : PaymentChannel.valueOf(channel);
+    }
 
     /**
      * Paiement d'identifiant donné, lu dans la transaction en cours ; vide s'il n'existe pas. Le motif d'écart est lu
@@ -293,13 +310,12 @@ class PaymentRepository {
 
     private static StoredPayment payment(ResultSet row) throws SQLException {
         PaymentMethod method = PaymentMethod.valueOf(row.getString("method"));
-        String channel = row.getString("channel");
         return new StoredPayment(
                 row.getObject("id", UUID.class),
                 row.getObject("ride_id", UUID.class),
                 row.getObject("shift_id", UUID.class),
                 method,
-                channel == null ? PaymentChannel.fallbackOf(method) : PaymentChannel.valueOf(channel),
+                channel(row, method),
                 PaymentStatus.valueOf(row.getString("status")),
                 row.getLong("revision"),
                 row.getLong("amount_xof"),
