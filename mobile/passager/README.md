@@ -141,3 +141,15 @@ flutter run --dart-define-from-file=firebase.defines.json
 Une valeur absente pour la plateforme : aucune notification, aucun identifiant créé, l'app fonctionne normalement. Le dépôt ne contient ni `google-services.json` ni `GoogleService-Info.plist`.
 
 Sur iPhone, il manquera encore la capacité « Push Notifications » (droit `aps-environment`) et la clé APNs déposée dans Firebase : elles demandent le compte Apple Developer.
+
+## Paiement Wave en ligne après la course (L1-PAY-02, partie mobile 1)
+
+Sur le suivi, une course `TERMINEE` à payer par Wave montre l'écran de `features/payment/` (maquette : proposition 77 de `docs/design/README.md`).
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Demande | `initiateMobileMoneyPayment` avec une `Idempotency-Key`, gardée tant que le cœur n'a pas répondu définitivement. Jamais en file locale : sans réseau, rien ne part. |
+| Adresse de paiement | Ouverte hors de l'app (`https` seulement), gardée en mémoire, jamais affichée ni journalisée ; relue par `listRidePayments`. |
+| Résultat | Relu au retour dans l'app, au retour du réseau, à chaque nouvelle révision de la course et, pendant l'attente, au rythme technique du suivi. La course ne passe à « payée » que par le cœur. |
+| Espèces | `changeRidePaymentMethod` (`CASH`), avec confirmation si une demande attend. Aucun encaissement n'est déclaré. Sans réseau : consigne seule. |
+| Reste | Accueil « Une course reste à payer » (maquette, étape `accueil-a-payer`). La page web de retour depuis Wave n'est pas dans l'app. |

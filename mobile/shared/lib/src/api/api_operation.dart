@@ -262,6 +262,31 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/receipt',
   );
 
+  /// Lance le paiement Wave en ligne d'une course `TERMINEE` par son passager (L1-PAY-02). La
+  /// course est dans le corps (`rideId`). Porte `Idempotency-Key`, obligatoire. L'app passager
+  /// l'envoie en appel direct, jamais en file locale : la réponse porte une adresse à ouvrir
+  /// tout de suite.
+  static const ApiOperation initiateMobileMoneyPayment = ApiOperation(
+    operationId: 'initiateMobileMoneyPayment',
+    method: 'POST',
+    path: '/api/v1/payments/mobile-money',
+  );
+
+  /// Tentatives de paiement d'une course, par date de création croissante. Lecture seule.
+  static const ApiOperation listRidePayments = ApiOperation(
+    operationId: 'listRidePayments',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}/payments',
+  );
+
+  /// Change le mode de paiement prévu ; un paiement mobile `PENDING` est alors annulé. Porte
+  /// `Idempotency-Key`, obligatoire. Chemin à paramètre : `rideId`.
+  static const ApiOperation changeRidePaymentMethod = ApiOperation(
+    operationId: 'changeRidePaymentMethod',
+    method: 'PUT',
+    path: '/api/v1/rides/{rideId}/payment-method',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -297,6 +322,9 @@ class ApiOperation {
     registerPushDevice,
     unregisterPushDevice,
     getRideReceipt,
+    initiateMobileMoneyPayment,
+    listRidePayments,
+    changeRidePaymentMethod,
   ];
 
   @override

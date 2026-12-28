@@ -79,13 +79,16 @@ class _CommentFormatter extends TextInputFormatter {
 /// « Envoyer et terminer » et « Retour à l'accueil ». Ne fait aucun appel réseau : tout passe
 /// par [RateRideController]. « Retour à l'accueil » n'envoie rien et ne demande rien.
 class RateRideView extends ConsumerStatefulWidget {
-  const RateRideView({super.key, required this.onBackHome, this.receiptLink});
+  const RateRideView({super.key, required this.onBackHome, this.receiptLink, this.paidSummary});
 
   /// Termine le suivi et revient à l'accueil.
   final VoidCallback onBackHome;
 
   /// Accès au reçu de la course payée (L1-PAY-04) ; `null` sans course.
   final Widget? receiptLink;
+
+  /// Ligne sous « Course payée » ; `null` : « Votre paiement est enregistré. ».
+  final Widget? paidSummary;
 
   @override
   ConsumerState<RateRideView> createState() => _RateRideViewState();
@@ -211,6 +214,7 @@ class _RateRideViewState extends ConsumerState<RateRideView> {
                       : _FormView(
                           notice: alertNotice,
                           receiptLink: widget.receiptLink,
+                          paidSummary: widget.paidSummary,
                           state: state,
                           text: text,
                           textController: _text,
@@ -250,9 +254,11 @@ class _FormView extends StatelessWidget {
     required this.onBack,
     required this.notice,
     this.receiptLink,
+    this.paidSummary,
   });
 
   final Widget notice;
+  final Widget? paidSummary;
   final Widget? receiptLink;
   final RateState state;
   final TextTheme text;
@@ -345,11 +351,12 @@ class _FormView extends StatelessWidget {
                               style: text.headlineLarge,
                             ),
                           ),
-                          Text(
-                            l10n.trackingPaidText,
-                            key: const ValueKey<String>('rate-paid-text'),
-                            style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
-                          ),
+                          paidSummary ??
+                              Text(
+                                l10n.trackingPaidText,
+                                key: const ValueKey<String>('rate-paid-text'),
+                                style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
+                              ),
                         ],
                       ),
                     ),
