@@ -128,10 +128,13 @@ test.describe('Critère 3 — SMS au client de la course saisie par l\'opérateu
     }
     const { operateur } = scene;
     const { api, identite } = await scene.chauffeur();
-    const course = await saisirCourse(scene, numero);
-    /** Lignes du journal du cœur sur cette course ou sur le refus de la politique d'envoi. */
+    /** Lignes du journal du cœur portant ce motif. */
     const lignes = (motif: string): string[] =>
       journal ? readFileSync(journal, 'utf8').split('\n').filter((ligne) => ligne.includes(motif)) : [];
+    const motifRefus = `Envoi de SMS réel refusé (numéro hors liste) : numéro se terminant par ${numero.slice(-2)}`;
+    // Relevé avant la course : seuls les refus ajoutés par elle comptent.
+    const refusAvant = lignes(motifRefus).length;
+    const course = await saisirCourse(scene, numero);
     const attendreRefus = async (statut: string): Promise<void> => {
       if (!journal) {
         await pause(DELAI_SANS_SMS_MS);
@@ -159,10 +162,12 @@ test.describe('Critère 3 — SMS au client de la course saisie par l\'opérateu
       testInfo.annotations.push({ type: 'non joué', description: 'journal du cœur (FIDJU_E2E_JOURNAL_COEUR absent)' });
       return;
     }
-    const refus = lignes('Envoi de SMS réel refusé (numéro hors liste) : numéro se terminant par 99');
+    const refus = lignes(motifRefus).slice(refusAvant);
     expect(refus.length, 'un refus journalisé par étape, avec les deux derniers chiffres seulement').toBeGreaterThanOrEqual(2);
-    // Ni avec ni sans « + » ; le message d'échec ne recopie pas le journal.
-    expect(readFileSync(journal, 'utf8').includes(numero.slice(1)), 'numéro complet présent au journal du cœur').toBe(false);
+    // Forme nationale, avec « 221 » ou « +221 ». Les bornes écartent une suite de chiffres prise dans un identifiant.
+    // Le message d'échec ne recopie pas le journal.
+    const numeroEntier = new RegExp(`(?<![0-9A-Fa-f])(?:\\+?221)?${numero.slice(4)}(?![0-9A-Fa-f])`);
+    expect(numeroEntier.test(readFileSync(journal, 'utf8')), 'numéro complet présent au journal du cœur').toBe(false);
     await testInfo.attach('JRN-CŒUR (refus des SMS)', {
       body: [...lignes(`course ${course.id} statut`), ...refus].join('\n'),
       contentType: 'text/plain',
