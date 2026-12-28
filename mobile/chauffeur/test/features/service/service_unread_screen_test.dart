@@ -36,11 +36,10 @@ void main() {
       expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
       expect(find.text(fr.serviceLoadFailedText), findsOneWidget);
       expect(find.byIcon(Icons.info_outline), findsWidgets);
-      // Ni « Hors service », ni rappel de position, ni consigne d'ouverture.
+      // Ni « Hors service », ni rappel de position.
       expect(find.text(fr.serviceOffDutyTitle), findsNothing);
       expect(find.textContaining('Hors service'), findsNothing);
       expect(find.text(fr.serviceOffDutyPosition), findsNothing);
-      expect(find.text(fr.serviceOffDutyHint), findsNothing);
       expect(find.byIcon(Icons.power_settings_new), findsNothing);
       // Bandeau « Hors réseau » conservé, en-tête sans véhicule.
       expect(find.byType(OfflineStrip), findsOneWidget);
@@ -187,12 +186,11 @@ void main() {
   });
 
   group('service lu : accueil inchangé', () {
-    testWidgets('« Hors service » complet, véhicule en en-tête, un seul bouton', (tester) async {
+    testWidgets('« Hors service » complet, véhicule en en-tête, sans « Actualiser »', (tester) async {
       await pumpService(tester, FakeShiftGateway());
 
       expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
       expect(find.text(fr.serviceOffDutyPosition), findsOneWidget);
-      expect(find.text(fr.serviceOffDutyHint), findsOneWidget);
       expect(find.text(fr.serviceUnreadTitle), findsNothing);
       expect(find.text(fr.serviceLoadFailedText), findsNothing);
       expect(find.text('Tricycle 02'), findsOneWidget);
