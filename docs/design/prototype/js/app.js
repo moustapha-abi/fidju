@@ -456,7 +456,7 @@
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
       P.filter(function (p) { return p.num <= 7; }).map(function (p) {
         var c = couverture(p);
-        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
+        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref && !p.etapes[k].emprunt; }).length;
         return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
       }).join('') + '</tbody></table>';
     return '<div class="page-accueil">' +

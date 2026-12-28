@@ -27,11 +27,11 @@
     return '<div class="p-entete statique"><button type="button" class="pastille" data-go="' + go + '"' + (verrou ? ' disabled' : '') + '>' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button></div>';
   }
   var ETAPE = { acceptee: 'pt-suivi-acceptee', surplace: 'pt-suivi-surplace', encourse: 'pt-suivi-encourse' };
-  E.ptEtape = function (d) { return ETAPE[d.ptDepuis] || ETAPE.acceptee; };
+  E.ptEtape = function (d) { return d.ptRetour || ETAPE[d.ptDepuis] || ETAPE.acceptee; };
 
   /* État d'échec commun aux deux canaux : sans réseau (rien n'est envoyé), erreur, trop de demandes */
   function etat(c, d, canal) {
-    if (!c.online) return ligne(c, ic('horsreseau', 22), c.t(d.ptEtat === 'incertain' ? 'p.partage.incertainHl' : 'p.partage.hl'));
+    if (!c.online) return ligne(c, ic('horsreseau', 22), c.t(d.ptDoute ? 'p.partage.incertainHl' : 'p.partage.hl'));
     if (d.ptEtat === 'erreur') return ligne(c, ic('erreur', 22), c.t(canal === 'sms' ? 'p.partage.erreurSms' : 'p.partage.erreurLien'), 'msg-err');
     if (d.ptEtat === 'trop') return ligne(c, ic('attente', 22), c.t('p.partage.trop', { fixer: fixer(c) }));
     return '';
@@ -60,12 +60,13 @@
     var n = saisie.replace(/[\s.\-()]/g, '').replace(/^(\+221|00221|221(?=\d{9}$))/, '');
     var complet = /^\d{9}$/.test(n);
     var invalide = d.ptEtat === 'invalide';
-    var incertain = d.ptEtat === 'incertain';
+    var incertain = !!d.ptDoute;
     var inactif = !c.online || envoi || d.ptEtat === 'trop' || invalide || (!complet && !incertain);
     var message;
     if (envoi) message = attente(c, 'p.partage.envoi');
     else if (!c.online) message = etat(c, d, 'sms');
-    else if (incertain) message = ligne(c, ic('erreur', 22), c.t('p.partage.incertain'));
+    else if (incertain && d.ptEtat === 'trop') message = ligne(c, ic('attente', 22), c.t('p.partage.incertainTrop', { fixer: fixer(c) }));
+    else if (incertain) message = ligne(c, ic('erreur', 22), c.t(d.ptEtat === 'erreur' ? 'p.partage.incertainEchec' : 'p.partage.incertain'));
     else if (invalide) message = '';
     else if (d.ptEtat) message = etat(c, d, 'sms');
     else message = ligne(c, ic(complet ? 'valide' : 'info', 22), c.t(complet ? 'p.partage.pret' : 'p.partage.vide'));
@@ -104,8 +105,8 @@
       btn('btn-p', ic('partager', 24) + '<span>' + c.t('p.partage.autre') + '</span>', 'data-go="pt-feuille"', !c.online) + retourSuivi(c, d));
   };
   /* 409 RIDE_NOT_ACTIVE */
-  E.pt_inactive = function (c) {
-    return resultat(c, 'info', 'gris', 'p.partage.inactiveTitre', '<p class="texte">' + c.t('p.partage.inactiveTexte') + '</p>',
+  E.pt_inactive = function (c, d) {
+    return resultat(c, 'info', 'gris', 'p.partage.inactiveTitre', '<p class="texte">' + c.t(d.ptDoute ? 'p.partage.inactiveTexteDoute' : 'p.partage.inactiveTexte') + '</p>',
       '<button type="button" class="btn btn-p" data-toast="' + ui.esc(c.t('proto.autreParcours')) + '">' + c.t('p.partage.voirCourse') + '</button>');
   };
   /* Feuille de partage du téléphone : composant du système, simulé ; son contenu n'est pas dessiné par FIDJU */

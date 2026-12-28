@@ -6,16 +6,23 @@
   function online() { return window.FIDJU.etat.online; }
   function normalise(s) { return (s || '').replace(/[\s.\-()\u00a0\u202f]/g, '').replace(/^(\+221|00221|221(?=\d{9}$))/, ''); }
 
-  A.partagerDepuis = function (v, d) { d.ptDepuis = v; d.ptEtat = null; d.ptNum = ''; };
-  A.partagerSms = function (v, d) { d.ptEtat = d.ptEtat === 'incertain' ? 'incertain' : null; return 'pt-numero'; };
+  /* Doute gardé : après « Réponse non reçue », le premier SMS peut être parti. Seule une réponse qui établit le résultat
+     (SMS envoyé, ou lien créé sans SMS) le lève : ni un réessai en échec, ni la sortie de l'écran, qui garde alors le numéro. */
+  function oublie(d) { d.ptEtat = null; if (!d.ptDoute) d.ptNum = ''; }
+  /* L'étape et l'heure du suivi d'origine sont gardées : « Retour au suivi » ramène au parcours appelant (1, 6 ou 14) */
+  A.partagerDepuis = function (v, d) {
+    var S = window.FIDJU.etat, h = window.PARCOURS.filter(function (p) { return p.id === S.pid; })[0].etapes[S.step].heure;
+    d.ptDepuis = v; d.ptRetour = S.step; d.ptHeure = typeof h === 'function' ? h(d) : h; oublie(d);
+  };
+  A.partagerSms = function (v, d) { d.ptEtat = null; return 'pt-numero'; };
   A.partagerAutre = function (v, d) { if (!online()) return false; d.ptEtat = null; return 'pt-prepare'; };
-  A.partagerRetour = function (v, d) { d.ptEtat = null; d.ptNum = ''; return window.ECRANS.ptEtape(d); };
+  A.partagerRetour = function (v, d) { oublie(d); return window.ECRANS.ptEtape(d); };
   A.partagerEnvoyer = function (v, d) {
     var el = document.getElementById('pt-tel');
     if (el) d.ptNum = el.value.trim();
     if (!online()) return false;
     if (!/^\d{9}$/.test(normalise(d.ptNum))) { d.ptEtat = 'invalide'; return false; }
-    if (d.ptEtat !== 'incertain') d.ptEtat = null;
+    d.ptEtat = null;
     return 'pt-envoi';
   };
   A.webRelire = function (v, d) {
@@ -43,7 +50,7 @@
   });
 
   function e(app, ecran, titre, note, plus) {
-    var o = { app: app, ecran: ecran, titre: titre, heure: '10:25', note: note }, k;
+    var o = { app: app, ecran: ecran, titre: titre, heure: function (d) { return d.ptHeure || '10:25'; }, note: note }, k;
     for (k in plus) o[k] = plus[k];
     return o;
   }
@@ -69,13 +76,13 @@
     id: 'p14', num: 14, titre: 'Partage du trajet par lien', acteur: 'Passager, puis le proche', appareils: ['tel'],
     resume: 'Depuis le suivi, le passager envoie le lien par SMS à un proche ou le partage avec une application de son téléphone. Le proche suit la course sur une page web, sans compte.',
     erreurs: ['Numéro non valable', 'Sans réseau', 'Erreur, réponse non reçue, trop de demandes', 'Course plus en cours', 'Lien expiré ou inconnu'],
-    init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', ptDepuis: 'acceptee', ptEtat: null, ptNum: '', web: 'acceptee', webLarge: false }; },
+    init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', ptDepuis: 'acceptee', ptEtat: null, ptDoute: false, ptNum: '', web: 'acceptee', webLarge: false }; },
     chemin: ['pt-suivi-acceptee', 'pt-choix', 'pt-numero', 'pt-envoi', 'pt-envoye', 'pw-acceptee', 'pw-surplace', 'pw-encourse', 'pw-terminee', 'pw-indispo'],
     etapes: {
-      'pt-suivi-acceptee': e('pas', 'p_suivi_acceptee', 'Suivi : le chauffeur arrive', '« Partager mon trajet » est sur les trois écrans de suivi.', { statut: 'ACCEPTEE', set: { ptDepuis: 'acceptee' },
+      'pt-suivi-acceptee': e('pas', 'p_suivi_acceptee', 'Suivi : le chauffeur arrive', '« Partager mon trajet » est sur les trois écrans de suivi.', { statut: 'ACCEPTEE', set: { ptDepuis: 'acceptee', ptRetour: null },
         variantes: [{ label: 'Depuis « Sur place »', go: 'pt-suivi-surplace' }, { label: 'Depuis « En course »', go: 'pt-suivi-encourse' }] }),
-      'pt-suivi-surplace': e('pas', 'p_suivi_surplace', 'Suivi : chauffeur sur place', 'Même action.', { statut: 'SUR_PLACE', heure: '10:29', set: { ptDepuis: 'surplace' } }),
-      'pt-suivi-encourse': e('pas', 'p_suivi_encourse', 'Suivi : en course', 'Même action. L’annulation n’est plus proposée.', { statut: 'EN_COURSE', heure: '10:31', set: { ptDepuis: 'encourse' } }),
+      'pt-suivi-surplace': e('pas', 'p_suivi_surplace', 'Suivi : chauffeur sur place', 'Même action.', { statut: 'SUR_PLACE', heure: '10:29', set: { ptDepuis: 'surplace', ptRetour: null } }),
+      'pt-suivi-encourse': e('pas', 'p_suivi_encourse', 'Suivi : en course', 'Même action. L’annulation n’est plus proposée.', { statut: 'EN_COURSE', heure: '10:31', set: { ptDepuis: 'encourse', ptRetour: null } }),
       'pt-choix': e('pas', 'pt_choix', 'Partager : choix', 'Ce que verra le proche est écrit avant tout envoi. Deux moyens : SMS envoyé par FIDJU, ou partage par une application du téléphone.', { hl: HL,
         variantes: [{ label: 'Partage par une autre application', go: 'pt-prepare' }, { label: 'Sans réseau', net: false, go: 'pt-choix', erreur: true },
           { label: 'Erreur du serveur', go: 'pt-choix', set: { ptEtat: 'erreur' }, erreur: true }, { label: 'Trop de demandes (429)', go: 'pt-choix', set: { ptEtat: 'trop' }, erreur: true },
@@ -84,18 +91,18 @@
         set: function (d) { if (d.ptEtat == null && !d.ptNum) d.ptNum = NUM; },
         variantes: [{ label: 'Champ vide', go: 'pt-vide', erreur: true }, { label: 'Numéro non valable', go: 'pt-invalide', erreur: true },
           { label: 'Sans réseau', net: false, go: 'pt-numero', erreur: true }] }),
-      'pt-vide': e('pas', 'pt_numero', 'Champ vide', 'Bouton inactif avec sa raison.', { set: { ptEtat: null, ptNum: '' } }),
-      'pt-invalide': e('pas', 'pt_numero', 'Numéro non valable', 'Refus local ou du serveur (INVALID_PHONE_NUMBER).', { set: { ptEtat: 'invalide', ptNum: '77 000 00' } }),
+      'pt-vide': e('pas', 'pt_numero', 'Champ vide', 'Bouton inactif avec sa raison.', { set: { ptEtat: null, ptDoute: false, ptNum: '' } }),
+      'pt-invalide': e('pas', 'pt_numero', 'Numéro non valable', 'Refus local ou du serveur (INVALID_PHONE_NUMBER).', { set: { ptEtat: 'invalide', ptDoute: false, ptNum: '77 000 00' } }),
       'pt-envoi': e('pas', 'pt_envoi', 'Envoi en cours', 'La demande porte une clé d’idempotence : un renvoi n’envoie pas un second lien.', { set: function (d) { if (!d.ptNum) d.ptNum = NUM; },
         evt: { label: 'Le serveur envoie le SMS', go: 'pt-envoye', set: { ptEtat: null } },
         variantes: [{ label: 'Lien créé, SMS non parti', go: 'pt-sans-sms', erreur: true },
           { label: 'Erreur du serveur', go: 'pt-numero', set: { ptEtat: 'erreur' }, erreur: true },
-          { label: 'Réponse non reçue', go: 'pt-numero', set: { ptEtat: 'incertain' }, erreur: true },
+          { label: 'Réponse non reçue', go: 'pt-numero', set: { ptDoute: true }, erreur: true },
           { label: 'Trop de demandes (429)', go: 'pt-numero', set: { ptEtat: 'trop' }, erreur: true },
           { label: 'Course plus en cours (409)', go: 'pt-inactive', erreur: true }] }),
-      'pt-envoye': e('pas', 'pt_envoye', 'SMS envoyé', 'Le numéro est rappelé pour que le passager le vérifie. « Envoyé » ne veut pas dire « reçu » : l’écran le dit.', {
+      'pt-envoye': e('pas', 'pt_envoye', 'SMS envoyé', 'Le numéro est rappelé pour que le passager le vérifie. « Envoyé » ne veut pas dire « reçu » : l’écran le dit.', { set: { ptDoute: false },
         evt: { label: 'Le proche ouvre le lien', go: 'pw-acceptee' } }),
-      'pt-sans-sms': e('pas', 'pt_sans_sms', 'SMS non parti', 'smsSent = false au contrat : le lien existe, le passager peut le partager lui-même.', {}),
+      'pt-sans-sms': e('pas', 'pt_sans_sms', 'SMS non parti', 'smsSent = false au contrat : le lien existe, le passager peut le partager lui-même.', { set: { ptDoute: false } }),
       'pt-prepare': e('pas', 'pt_prepare', 'Préparation du lien', 'Le lien est créé par le cœur avant d’ouvrir la feuille de partage.', { evt: { label: 'Le lien est prêt', go: 'pt-feuille' } }),
       'pt-feuille': e('pas', 'pt_feuille', 'Feuille de partage du téléphone', 'Composant du système (simulé). L’app ne sait pas si le message est parti : elle ne l’affirme jamais et revient au choix.', {}),
       'pt-inactive': e('pas', 'pt_inactive', 'Course plus en cours', '409 RIDE_NOT_ACTIVE : course terminée, payée ou annulée.', {}),
@@ -113,5 +120,16 @@
       'pw-chargement': e('web', 'web_partage', 'Page du proche : chargement', '', { set: web('chargement') }),
       'pw-echec': e('web', 'web_partage', 'Page du proche : chargement impossible', '', { set: web('echec') })
     }
+  });
+
+  /* Le bouton « Partager mon trajet » des écrans de suivi des parcours 1 et 6 ouvre le partage dans le parcours en cours : les étapes
+     du partage et de la page du proche leur sont prêtées (marquées « emprunt », hors du décompte de la matrice de couverture). */
+  var partage = window.PARCOURS[window.PARCOURS.length - 1].etapes;
+  window.PARCOURS.filter(function (p) { return p.id === 'p1' || p.id === 'p6'; }).forEach(function (p) {
+    Object.keys(partage).forEach(function (k) {
+      var copie = { emprunt: true }, c;
+      for (c in partage[k]) copie[c] = partage[k][c];
+      p.etapes[k] = copie;
+    });
   });
 })();

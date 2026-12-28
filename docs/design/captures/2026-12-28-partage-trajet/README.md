@@ -16,6 +16,7 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 - À texte agrandi : actions du suivi empilées, étapes en lignes, indicatif au-dessus du numéro, écran entier qui défile (règles simulées par le script de captures).
 - Le statut `RECHERCHE` sur la page couvre une course revenue sans chauffeur après le partage. `PAYEE` s'affiche comme `TERMINEE` : rien sur le paiement.
 - Page du proche : ne pas afficher `pickup` ni `dropoff` ; `noindex`, aucune adresse transmise à un tiers (le jeton est dans l'adresse), aucune police, tuile ou mesure d'audience d'un tiers ; heures en `Africa/Dakar`.
+- Réponse non reçue : le doute reste après un réessai en échec (`app/16b`) et après un retour au suivi, jusqu'à un SMS envoyé ou un lien créé sans SMS ; même clé d'idempotence, numéro non modifiable.
 - Feuille de partage : l'app ne sait pas si le message est parti et ne l'affirme pas.
 - Les réponses 401, 403 et 404 de `createRideShareLink` ne sont pas dessinées à part : elles suivent le traitement commun de l'app.
 
@@ -51,6 +52,8 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 | `p.partage.hl` | Pas de réseau : rien n’est envoyé. Réessayez quand le réseau revient. |
 | `p.partage.incertainHl` | Pas de réseau : nous ne savons pas si le SMS est parti. |
 | `p.partage.incertain` | La réponse n’est pas arrivée : nous ne savons pas si le SMS est parti. |
+| `p.partage.incertainEchec` | Le nouvel essai a échoué. Nous ne savons toujours pas si le premier SMS est parti. |
+| `p.partage.incertainTrop` | Nous ne savons pas si le SMS est parti. Trop de demandes : réessayez plus tard. Délai : {fixer} |
 | `p.partage.erreurSms` | L’envoi a échoué. Réessayez dans un moment. |
 | `p.partage.erreurLien` | Le lien n’a pas pu être créé. Réessayez dans un moment. |
 | `p.partage.trop` | Trop de demandes de partage. Réessayez plus tard. Délai : {fixer} |
@@ -61,6 +64,7 @@ La feuille de partage (`app/09`) est un composant du téléphone, simulé : son 
 | `p.partage.nonPartiTexte` | Le lien est prêt. Vous pouvez l’envoyer avec une autre application. |
 | `p.partage.inactiveTitre` | Partage impossible |
 | `p.partage.inactiveTexte` | Cette course n’est plus en cours. Aucun lien n’a été créé. |
+| `p.partage.inactiveTexteDoute` | Cette course n’est plus en cours. Nous ne savons pas si le premier SMS est parti. |
 | `p.partage.voirCourse` | Voir ma course |
 | `p.partage.message` | Suivez mon trajet FIDJU : {url} |
 | `sms.partage` | Un proche partage son trajet FIDJU avec vous. Suivez-le ici : {url} |

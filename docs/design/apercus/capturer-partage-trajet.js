@@ -37,6 +37,7 @@ const APP = [
   { f: '14-sans-reseau', e: 'pt-numero', horsLigne: true },
   { f: '15-erreur-serveur', e: 'pt-envoi', clics: [VAR(1)] },
   { f: '16-reponse-non-recue', e: 'pt-envoi', clics: [VAR(2)] },
+  { f: '16b-reessai-en-echec', e: 'pt-envoi', clics: [VAR(2), '[data-pt-ok]', VAR(1)] },
   { f: '17-trop-de-demandes', e: 'pt-envoi', clics: [VAR(3)] },
   { f: '18-sms-envoye', e: 'pt-envoye' },
   { f: '19-sms-non-parti', e: 'pt-sans-sms' },
@@ -213,6 +214,14 @@ const GRAND = [
   await page.waitForSelector('text=Ce lien n’est pas disponible');
   await page.click('[data-go="fin"]');
   await page.waitForSelector('.fin-carte');
+
+  // Depuis les suivis des parcours 1 et 6 : le bouton ouvre le partage et « Retour au suivi » revient à l'étape d'origine
+  for (const [pid, e] of [['p1', 'vers'], ['p1', 'suivi-surplace'], ['p1', 'suivi-encourse'], ['p6', 'suivi-encourse']]) {
+    await page.goto(PROTOTYPE + '#' + pid + '/' + e);
+    await page.reload();
+    for (const a of ['[data-act="partagerDepuis"]', '[data-act="partagerSms"]', '[data-act="partagerRetour"]']) await page.click('.appareil ' + a);
+    if (!page.url().endsWith('#' + pid + '/' + e)) { echecs++; console.log('ECHEC retour au suivi ' + pid + '/' + e + ' : ' + page.url()); }
+  }
 
   console.log(total + ' captures, ' + controles + ' états contrôlés, ' + etapes.length + ' étapes ouvertes avec et sans réseau.');
   console.log('Contraste le plus faible : ' + pire.v.toFixed(2) + ' (' + pire.c + ') dans ' + pire.f);

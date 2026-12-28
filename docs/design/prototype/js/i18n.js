@@ -32,6 +32,8 @@ window.I18N = {
     'p.partage.hl': 'Pas de réseau : rien n’est envoyé. Réessayez quand le réseau revient.',
     'p.partage.incertainHl': 'Pas de réseau : nous ne savons pas si le SMS est parti.',
     'p.partage.incertain': 'La réponse n’est pas arrivée : nous ne savons pas si le SMS est parti.',
+    'p.partage.incertainEchec': 'Le nouvel essai a échoué. Nous ne savons toujours pas si le premier SMS est parti.',
+    'p.partage.incertainTrop': 'Nous ne savons pas si le SMS est parti. Trop de demandes : réessayez plus tard. Délai : {fixer}',
     'p.partage.erreurSms': 'L’envoi a échoué. Réessayez dans un moment.',
     'p.partage.erreurLien': 'Le lien n’a pas pu être créé. Réessayez dans un moment.',
     'p.partage.trop': 'Trop de demandes de partage. Réessayez plus tard. Délai : {fixer}',
@@ -42,6 +44,7 @@ window.I18N = {
     'p.partage.nonPartiTexte': 'Le lien est prêt. Vous pouvez l’envoyer avec une autre application.',
     'p.partage.inactiveTitre': 'Partage impossible',
     'p.partage.inactiveTexte': 'Cette course n’est plus en cours. Aucun lien n’a été créé.',
+    'p.partage.inactiveTexteDoute': 'Cette course n’est plus en cours. Nous ne savons pas si le premier SMS est parti.',
     'p.partage.voirCourse': 'Voir ma course',
     'p.partage.message': 'Suivez mon trajet FIDJU : {url}',
     /* SMS envoyé par le cœur : sans accents (ADR 0062) ; contenu à valider */
