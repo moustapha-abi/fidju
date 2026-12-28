@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.33.0
+  version: 3.36.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -5346,10 +5346,34 @@ paths:
       operationId: createRideShareLink
       summary: Créer un lien de partage du trajet
       description: |
-        Crée un lien public vers le suivi de la course. Si `recipientPhone` est fourni, le lien est
-        envoyé par SMS par le cœur ; sinon l'app le partage elle-même. Le lien expire selon un délai
-        de configuration serveur et au plus tard à la fin de la course (question ouverte).
-        Course `TERMINEE`, `PAYEE` ou `ANNULEE` : `409 RIDE_NOT_ACTIVE`.
+        Crée un lien public vers le suivi de la course (L1-RID-04, issue #822). Si `recipientPhone`
+        est fourni, le lien est envoyé par SMS par le cœur ; sinon l'app le partage elle-même
+        (feuille de partage du téléphone). Course `TERMINEE`, `PAYEE` ou `ANNULEE` :
+        `409 RIDE_NOT_ACTIVE`, aucun lien n'est créé.
+
+        **Validité** (décisions du product owner titulaire du 28 décembre 2026, #822 et #824). Le
+        lien est valable **2 heures depuis sa création** (`expiresAt`, fixé à la création et jamais
+        modifié). Il s'arrête plus tôt si la course finit avant : **au plus tard 15 minutes après le
+        passage de la course à `TERMINEE` ou à `ANNULEE`**. Pendant ces 15 minutes, `getSharedRide`
+        ne rend que le statut, sans chauffeur, véhicule ni position. Les deux durées sont des
+        paramètres de configuration du cœur, réglés sur ces valeurs. Une course qui dure plus de
+        2 heures voit son lien s'arrêter pendant la course ; le passager peut en créer un nouveau,
+        dans les limites de débit (`429 RATE_LIMITED`). Plusieurs liens peuvent donc exister pour une
+        même course ; chacun a son jeton et sa propre échéance. Plafond de liens et de SMS par course
+        ou par compte : non fixé (`docs/api/README.md`, question 130).
+
+        **Arrêt.** Aucune opération ne permet au passager d'arrêter un partage au lot 1 (décision du
+        28 décembre 2026). Un lien cesse aussi de fonctionner quand le passager demande la
+        suppression de son compte (`requestMyAccountDeletion`).
+
+        **Sans réseau.** L'app ne garde ni la demande ni le numéro saisi et ne renvoie rien au retour
+        du réseau : le passager réessaie (décision du 28 décembre 2026 ; exception à la règle « file
+        locale et renvoi »). Une réponse perdue se réessaie avec la même `Idempotency-Key` et le même
+        corps : le cœur rend la réponse mémorisée (même lien, même `smsSent`) sans créer de second
+        lien ni renvoyer de SMS (section « Idempotence »).
+
+        Restent ouverts (`docs/api/README.md`, questions 130 à 135) : plafond, coût et texte du SMS,
+        conservation du numéro saisi, adresse de la page, sens exact de `smsSent`.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -5393,8 +5417,30 @@ paths:
       operationId: getSharedRide
       summary: Suivre une course partagée (public)
       description: |
-        Vue minimale pour la page ouverte depuis le lien : statut, prénom du chauffeur, véhicule,
-        dernière position. Aucun numéro de téléphone. Lien expiré ou inconnu : `404 SHARE_LINK_NOT_FOUND`.
+        Vue minimale pour la page ouverte par le proche (L1-RID-04, issue #822, maquettes de la
+        PR #824) : statut, prénom du chauffeur, véhicule (numéro et plaque), dernière position du
+        tricycle et heure du relevé. Jamais de numéro de téléphone, de nom du passager, de départ,
+        de destination, de prix ou de montant, de temps d'arrivée, de note ni de photo (décisions
+        du product owner titulaire du 28 décembre 2026).
+
+        **Pendant la course** (statut autre que `TERMINEE`, `PAYEE` ou `ANNULEE`) : `driverFirstName`,
+        `vehicle`, `lastPosition` et `lastPositionAt` sont renseignés quand un chauffeur est
+        attribué, et à `null` sinon (course encore ou de nouveau sans chauffeur, position pas encore
+        reçue). Pendant `EN_COURSE`, la position du tricycle est aussi celle du passager.
+
+        **Après la fin de la course** : pendant les 15 minutes qui suivent le passage à `TERMINEE`
+        ou à `ANNULEE`, et dans la limite de `expiresAt`, la réponse ne porte que le statut
+        (`TERMINEE`, `PAYEE` si le paiement est arrivé entre-temps, ou `ANNULEE`) et `updatedAt` ;
+        `driverFirstName`, `vehicle`, `lastPosition` et `lastPositionAt` sont à `null`. La page
+        affiche alors « Course terminée » (aussi pour `PAYEE`) ou « Course annulée ».
+
+        **Pas de temps réel.** La page interroge cette route à son ouverture et à chaque appui sur
+        « Actualiser », sans relecture automatique ni WebSocket (décision du 28 décembre 2026).
+
+        **Lien arrêté.** Lien inconnu, lien dont `expiresAt` est passé, lien arrêté 15 minutes après
+        la fin de la course, ou lien d'un passager qui a demandé la suppression de son compte : la
+        même réponse `404 SHARE_LINK_NOT_FOUND`, au corps identique, qui ne dit rien de la course
+        ni de la raison.
       security: []
       x-roles: []
       responses:
@@ -10391,7 +10437,8 @@ components:
         - `customerLanguage` : `null`.
         - Positions des événements de course (`RideEvent.position`, `listRideEvents`) et motif
           repris dans l'événement d'annulation (`RideEvent.reason`) : `null`.
-        - Lien de partage (`SharedRideView`) : `pickup` et `dropoff` à `null`.
+        - Lien de partage (`SharedRideView`) : la vue ne porte plus de départ ni d'arrivée depuis
+          la version 3.36.0 ; rien n'y est à effacer.
         - L'indication pour le chauffeur (`OperatorRideCreate.note`), qui n'est rendue par aucun
           champ de `Ride`, est effacée de la même façon.
 
@@ -10725,53 +10772,84 @@ components:
                 $ref: '#/components/schemas/RideEvent'
     RideShareLinkCreate:
       type: object
+      description: |
+        Corps facultatif. Sans `recipientPhone`, le lien est seulement créé et l'app le partage avec
+        la feuille de partage du téléphone.
       properties:
         recipientPhone:
-          $ref: '#/components/schemas/PhoneNumber'
+          allOf:
+            - $ref: '#/components/schemas/PhoneNumber'
+          description: |
+            Numéro du proche qui reçoit le lien par SMS. Jamais rendu par `getSharedRide`.
+            Conservation après l'envoi : non fixée (`docs/api/README.md`, question 133).
     RideShareLink:
       type: object
       required: [token, url, expiresAt, smsSent]
       properties:
         token:
           type: string
+          minLength: 16
+          maxLength: 128
+          description: Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
         url:
           type: string
           format: uri
-          description: Lien public à partager ; l'adresse de base est une configuration serveur.
+          description: |
+            Lien public à partager ; l'adresse de base est une configuration serveur (adresse de la
+            page : `docs/api/README.md`, question 134).
         expiresAt:
           type: string
           format: date-time
+          description: |
+            Échéance du lien, en UTC : heure de création plus 2 heures (décision du product owner
+            titulaire du 28 décembre 2026 ; durée réglée dans la configuration du cœur). Fixée à la
+            création, jamais modifiée. Le lien s'arrête plus tôt si la course passe à `TERMINEE` ou
+            à `ANNULEE` : 15 minutes après ce passage, si ce moment précède `expiresAt`. Le cœur
+            n'avertit pas l'app de cet arrêt anticipé.
         smsSent:
           type: boolean
+          description: |
+            `false` quand aucun `recipientPhone` n'est fourni. Avec un numéro, `true` quand le SMS
+            est parti, `false` quand il n'est pas parti et que le lien est créé quand même (l'app
+            propose alors de le partager avec une autre application). Moment exact où l'envoi est
+            jugé « parti » : `docs/api/README.md`, question 135.
     SharedRideView:
       type: object
+      description: |
+        Vue publique d'une course partagée (`getSharedRide`). Ne porte ni départ ni destination
+        (champs `pickup` et `dropoff` retirés en 3.36.0, décision du product owner titulaire du
+        28 décembre 2026), ni numéro, nom du passager, prix, temps d'arrivée, note ou photo. Les
+        clients ignorent tout champ inconnu ; le cœur n'en ajoute aucun à cette vue sans nouvelle
+        version du contrat.
       required: [status, updatedAt]
       properties:
         status:
           $ref: '#/components/schemas/RideStatus'
         driverFirstName:
           type: [string, 'null']
+          description: |
+            Prénom du chauffeur attribué. `null` sans chauffeur attribué, et après la fin de la
+            course (`TERMINEE`, `PAYEE`, `ANNULEE`).
         vehicle:
           oneOf:
             - $ref: '#/components/schemas/VehicleSummary'
             - type: 'null'
-        pickup:
-          oneOf:
-            - $ref: '#/components/schemas/Place'
-            - type: 'null'
-          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
-        dropoff:
-          oneOf:
-            - $ref: '#/components/schemas/Place'
-            - type: 'null'
-          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
+          description: |
+            Tricycle attribué (plaque et numéro de flotte). `null` sans chauffeur attribué, et après
+            la fin de la course.
         lastPosition:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
+          description: |
+            Dernière position connue du tricycle attribué, relue à chaque appel (pas de temps réel).
+            `null` sans chauffeur attribué, sans position reçue, et après la fin de la course.
         lastPositionAt:
           type: [string, 'null']
           format: date-time
+          description: |
+            Heure (UTC) du relevé de `lastPosition`, affichée en `Africa/Dakar` (« Position relevée
+            à 10:31 »). `null` quand `lastPosition` l'est.
         updatedAt:
           type: string
           format: date-time

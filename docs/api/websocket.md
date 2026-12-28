@@ -566,7 +566,7 @@ Type `DRIVER_POSITION` :
 }
 ```
 
-`pickupEtaSeconds` n'est renseigné que de `ACCEPTEE` à `SUR_PLACE`. Le passager ne reçoit ni la vitesse ni la précision ni l'identifiant du service. La page publique du lien de partage n'utilise pas le WebSocket : elle interroge `GET /api/v1/shared-rides/{shareToken}`.
+`pickupEtaSeconds` n'est renseigné que de `ACCEPTEE` à `SUR_PLACE`. Le passager ne reçoit ni la vitesse ni la précision ni l'identifiant du service. La page publique du lien de partage n'utilise pas le WebSocket : elle interroge `GET /api/v1/shared-rides/{shareToken}` (`getSharedRide`) à son ouverture et à chaque appui sur « Actualiser », sans relecture automatique (décision du product owner titulaire du 28 décembre 2026, L1-RID-04 ; contrat 3.36.0).
 
 ### 3.6 `/user/queue/dispatch/offers` — propositions de course au chauffeur
 
