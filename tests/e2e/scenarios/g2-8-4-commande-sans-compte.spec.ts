@@ -37,7 +37,7 @@ interface EstimationRendue extends Estimation {
 }
 
 test.describe('Critère 2 — commande sans compte', () => {
-  test('G2-2.8 · sans compte : repères et prix, rien d\'enregistré ; après la connexion, nouvelle estimation et une seule course [L1-RID-01, ADR 0061 décision 3, ADR 0063 décisions 7 à 10, createPriceEstimate, listLandmarks, createPassengerRide]', async ({
+  test('G2-2.8 · sans compte : repères et prix, rien de repris ni de rejoué ; après la connexion, nouvelle estimation et une seule course [L1-RID-01, ADR 0061 décision 3, ADR 0063 décisions 7 à 10, createPriceEstimate, listLandmarks, createPassengerRide]', async ({
     scene,
   }, testInfo) => {
     const { operateur, decor } = scene;
@@ -60,7 +60,7 @@ test.describe('Critère 2 — commande sans compte', () => {
       });
 
       let anonyme!: EstimationRendue;
-      await test.step('Le prix sans compte est le tarif en vigueur ; la clé d\'idempotence est ignorée, rien n\'est mémorisé', async () => {
+      await test.step('Le prix sans compte est le tarif en vigueur ; la clé d\'idempotence est ignorée, aucune réponse n\'est rejouée', async () => {
         const cle = nouvelleCle();
         const premiere = await visiteur.post<EstimationRendue>(ESTIMATIONS, points, cle);
         expect(premiere.statut, JSON.stringify(premiere.corps)).toBe(201);

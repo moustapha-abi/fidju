@@ -85,6 +85,9 @@ test.describe('Critère 7 — motif d\'écart et passager', () => {
       expect(journal.statut, JSON.stringify(journal.corps)).toBe(200);
       const liste = await passager.get('/api/v1/rides', { status: 'PAYEE', limit: 100 });
       expect(liste.statut, JSON.stringify(liste.corps)).toBe(200);
+      // Témoin : sans la course dans la page lue, l'absence du motif ne prouverait rien.
+      const page = liste.corps as { items: Array<{ id: string }> };
+      expect(page.items.some((r) => r.id === course.id), 'la course figure dans la page de listRides').toBe(true);
       for (const [nom, corps] of [
         ['getRide', lue.corps],
         ['listRideEvents', journal.corps],
