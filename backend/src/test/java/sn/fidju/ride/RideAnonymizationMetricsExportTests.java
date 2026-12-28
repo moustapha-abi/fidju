@@ -2,8 +2,13 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
+import io.opentelemetry.proto.metrics.v1.Metric;
+import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
+import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -11,6 +16,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.GZIPInputStream;
@@ -40,7 +46,7 @@ import sn.fidju.TestDatabaseConfiguration;
 @Import(TestDatabaseConfiguration.class)
 class RideAnonymizationMetricsExportTests {
 
-    private static final List<String> RECEIVED = new CopyOnWriteArrayList<>();
+    private static final List<byte[]> RECEIVED = new CopyOnWriteArrayList<>();
     private static final HttpServer COLLECTOR = startCollector();
 
     @Autowired
@@ -67,7 +73,8 @@ class RideAnonymizationMetricsExportTests {
     }
 
     @Test
-    void anonymizationMetersReachTheCollectorAndNothingElseThanFidju() throws InterruptedException {
+    void anonymizationMetersReachTheCollectorAndNothingElseThanFidju()
+            throws InterruptedException, InvalidProtocolBufferException {
         // Une passe réussie donne une valeur à last.success. Le compteur des échecs n'existe qu'après un échec : il est
         // créé ici sous son nom (son alimentation est prouvée par RideAnonymizationMetricsTests).
         anonymization.anonymizeOnSchedule();
@@ -82,18 +89,29 @@ class RideAnonymizationMetricsExportTests {
                 "fidju.ride.anonymization.failures.consecutive",
                 "fidju.ride.anonymization.last.success");
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (RECEIVED.stream().noneMatch(body -> expected.stream().allMatch(body::contains))) {
+        while (RECEIVED.stream()
+                .map(body -> new String(body, StandardCharsets.ISO_8859_1))
+                .noneMatch(body -> expected.stream().allMatch(body::contains))) {
             assertThat(System.nanoTime()).as("envoi OTLP reçu avec les quatre mesures").isLessThan(deadline);
             Thread.sleep(200);
         }
 
-        assertThat(RECEIVED)
-                .allSatisfy(body -> assertThat(body).doesNotContain("jvm.memory", "http.server.requests"));
+        List<String> sent = new ArrayList<>();
+        for (byte[] body : RECEIVED) {
+            for (ResourceMetrics resource : ExportMetricsServiceRequest.parseFrom(body).getResourceMetricsList()) {
+                for (ScopeMetrics scope : resource.getScopeMetricsList()) {
+                    for (Metric metric : scope.getMetricsList()) {
+                        sent.add(metric.getName());
+                    }
+                }
+            }
+        }
+        assertThat(sent).isNotEmpty().allSatisfy(name -> assertThat(name).startsWith("fidju."));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/actuator/prometheus", "/actuator/metrics"})
-    void noMetricsRouteOnTheApplicationPort(String path) {
+    void securityDeniesMetricsRoutesOnTheApplicationPort(String path) {
         ResponseEntity<String> response = http.getForEntity(path, String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -108,7 +126,7 @@ class RideAnonymizationMetricsExportTests {
                 try (InputStream body = gzip
                         ? new GZIPInputStream(exchange.getRequestBody())
                         : exchange.getRequestBody()) {
-                    RECEIVED.add(new String(body.readAllBytes(), StandardCharsets.ISO_8859_1));
+                    RECEIVED.add(body.readAllBytes());
                 }
                 exchange.sendResponseHeaders(200, -1);
                 exchange.close();
