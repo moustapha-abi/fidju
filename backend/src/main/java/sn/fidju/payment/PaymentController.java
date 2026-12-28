@@ -21,7 +21,7 @@ import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment}, {@code declareWaveQrPayment},
- * {@code listUnpaidRides}, {@code getPayment} et {@code listRidePayments}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
+ * {@code listUnpaidRides}, {@code getPayment}, {@code listRidePayments} et {@code getRideReceipt}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
  * par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}), après les contrôles
  * d'entrée des jetons {@code DRIVER} (tablette identifiée et non révoquée). Les erreurs de lecture de la requête sont
  * rendues par {@link PaymentProblemHandler} ; les refus métier de l'encaissement sont rendus, et mémorisés avec la clé
@@ -48,20 +48,37 @@ class PaymentController {
     static final String CONSULTATION_ROLES =
             "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN')";
 
+    /** {@code x-roles} de {@code getRideReceipt}. */
+    static final String RECEIPT_ROLES = "hasAnyRole('PASSENGER', 'OPERATOR', 'SUPPORT')";
+
     private final PaymentService payments;
     private final PaymentIdempotency idempotency;
     private final UnpaidRideService unpaidRides;
     private final PaymentConsultationService consultation;
+    private final PaymentReceiptService receipts;
 
     PaymentController(
             PaymentService payments,
             PaymentIdempotency idempotency,
             UnpaidRideService unpaidRides,
-            PaymentConsultationService consultation) {
+            PaymentConsultationService consultation,
+            PaymentReceiptService receipts) {
         this.payments = payments;
         this.idempotency = idempotency;
         this.unpaidRides = unpaidRides;
         this.consultation = consultation;
+        this.receipts = receipts;
+    }
+
+    /**
+     * {@code getRideReceipt} : 200 et le reçu (schéma {@code Receipt}) d'une course {@code PAYEE}. Course inconnue ou
+     * hors du périmètre de l'appelant : {@code 404 RESOURCE_NOT_FOUND}, qui ne révèle pas son existence ; course du
+     * périmètre qui n'est pas {@code PAYEE} : {@code 409 RIDE_NOT_PAID}.
+     */
+    @GetMapping("/api/v1/rides/{rideId}/receipt")
+    @PreAuthorize(RECEIPT_ROLES)
+    public PaymentReceiptView getRideReceipt(@PathVariable("rideId") UUID rideId) {
+        return receipts.get(PaymentCaller.currentReader(), rideId);
     }
 
     /**
