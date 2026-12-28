@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|signalement-perdu|course-annulee|mise-en-service|panne-connexion|course-carte|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|signalement-perdu|course-annulee|mise-en-service|panne-connexion|course-carte|connecte|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : vingt et une captures dont huit à 130 % de taille de texte). « panne-connexion » (service de connexion en panne alors que le réseau marche : encaissement en espèces et déclaration Wave gardés, actions en attente d'envoi ; accueil « Hors service » après une coupure au démarrage, service non lu, options A et B, avec « Actualiser » : issue #699, proposition 63, vingt captures dont sept à 130 % ou 200 % de taille de texte). « signalement-perdu » (signalement resté sans suite parce qu'une course est passée devant l'écran de saisie, issue #635, proposition 66 : états à 100 % et à 130 % de taille de texte, options B comprises). « course-carte » (« Vers le passager » : carte indisponible et course sans point de prise en charge, issue #801 : sept captures dont trois à 130 % de taille de texte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : vingt et une captures dont huit à 130 % de taille de texte). « panne-connexion » (service de connexion en panne alors que le réseau marche : encaissement en espèces et déclaration Wave gardés, actions en attente d'envoi ; accueil « Hors service » après une coupure au démarrage, service non lu, options A et B, avec « Actualiser » : issue #699, proposition 63, vingt captures dont sept à 130 % ou 200 % de taille de texte). « signalement-perdu » (signalement resté sans suite parce qu'une course est passée devant l'écran de saisie, issue #635, proposition 66 : états à 100 % et à 130 % de taille de texte, options B comprises). « connecte » (chauffeur connecté sur l’accueil « Hors service » et confirmation « Ce n’est pas moi », options A, B et C, issue #837, proposition 72 : dix-sept captures dont sept à 130 % de taille de texte). « course-carte » (« Vers le passager » : carte indisponible et course sans point de prise en charge, issue #801 : sept captures dont trois à 130 % de taille de texte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -43,6 +43,7 @@ const PART = ['button[data-go="part-wave"]'];
 const PANNE = '.pn-bloc .var:has-text("service de connexion")';
 const PANNE_FILE = '.pn-bloc .var:has-text("service de connexion")';
 const PARTQR = PART.concat(CH('part', 200), ['[data-act="partValider"]']);
+const CONFIRMER = ['button[data-go="pas-moi"]'];
 const CAPTURES = [
   { lot: 'connexion', f: '01-connexion-nominal', hash: 'p4/connexion' },
   { lot: 'connexion', f: '02-connexion-echec', hash: 'p4/connexion', variante: 0 },
@@ -344,6 +345,25 @@ const CAPTURES = [
   { lot: 'course-carte', f: '05-course-sans-point', hash: 'p1/c-vers-sans-point' },
   { lot: 'course-carte', f: '06-course-sans-point-texte-130', hash: 'p1/c-vers-sans-point', texte: 1.3 },
   { lot: 'course-carte', f: '07-course-sans-point-hors-reseau', hash: 'p1/c-vers-sans-point', horsLigne: true },
+  // Chauffeur connecté sur l'accueil « Hors service » et confirmation « Ce n'est pas moi » (issue #837, proposition 72) : options A, B, C,
+  // sans réseau, nom pas encore lu, textes à 130 %.
+  { lot: 'connecte', f: '01-option-a-accueil', hash: 'p4/planning', variante: 3 },
+  { lot: 'connecte', f: '02-option-b-accueil', hash: 'p4/planning', variante: 4 },
+  { lot: 'connecte', f: '03-option-c-accueil', hash: 'p4/planning', variante: 5 },
+  { lot: 'connecte', f: '04-option-a-confirmation', hash: 'p4/planning', variante: 3, clics: CONFIRMER },
+  { lot: 'connecte', f: '05-option-b-confirmation', hash: 'p4/planning', variante: 4, clics: CONFIRMER },
+  { lot: 'connecte', f: '06-option-c-confirmation', hash: 'p4/planning', variante: 5, clics: CONFIRMER },
+  { lot: 'connecte', f: '07-option-b-accueil-sans-reseau', hash: 'p4/planning', horsLigne: true },
+  { lot: 'connecte', f: '08-option-b-service-non-lu-sans-reseau', hash: 'p4/hs-coupure', horsLigne: true },
+  { lot: 'connecte', f: '09-option-b-confirmation-sans-reseau-action-en-attente', hash: 'p4/pas-moi', variante: 4, clics: ['.pn-bloc .var:has-text("Une action")'] },
+  { lot: 'connecte', f: '10-nom-pas-encore-lu', hash: 'p4/planning', horsLigne: true, variante: 7 },
+  { lot: 'connecte', f: '11-option-a-accueil-texte-130', hash: 'p4/planning', variante: 3, texte: 1.3 },
+  { lot: 'connecte', f: '12-option-b-accueil-texte-130', hash: 'p4/planning', texte: 1.3 },
+  { lot: 'connecte', f: '13-option-c-accueil-texte-130', hash: 'p4/planning', variante: 5, texte: 1.3 },
+  { lot: 'connecte', f: '14-option-b-prenom-long-accueil-texte-130', hash: 'p4/planning', variante: 6, texte: 1.3 },
+  { lot: 'connecte', f: '15-option-b-confirmation-texte-130', hash: 'p4/planning', clics: CONFIRMER, texte: 1.3 },
+  { lot: 'connecte', f: '16-option-b-accueil-sans-reseau-texte-130', hash: 'p4/planning', horsLigne: true, texte: 1.3 },
+  { lot: 'connecte', f: '17-option-b-confirmation-sans-reseau-action-texte-130', hash: 'p4/pas-moi', clics: ['.pn-bloc .var:has-text("Une action")'], texte: 1.3 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -412,7 +432,8 @@ function controleDansLaPage({ L, H, texte, indice }) {
     if (zone.height < mini - 0.5 || zone.width < 48 - 0.5) pb.push('zone tactile trop petite : ' + decrit(el) + ' ' + Math.round(zone.width) + ' × ' + Math.round(zone.height));
   });
   // Espace d'au moins 8 dp entre deux boutons, et aucun chevauchement
-  const boutons = Array.from(app.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
+  // Fenêtre de confirmation ouverte : les boutons de l'écran voilé ne sont pas comparés à ceux de la fenêtre
+  const boutons = Array.from((app.querySelector('.chf-dlg') || app).querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
   // Taille de texte agrandie : un bouton coupé par sa zone qui défile n'est compté que pour sa partie visible
   const visible = (el) => {
     const r = el.getBoundingClientRect();
@@ -498,7 +519,7 @@ function controleDansLaPage({ L, H, texte, indice }) {
           // Annulation : au-delà de 130 %, la raison passe dans la zone qui défile, sous le compteur, comme dans l'app (seuls les boutons restent fixés)
           const raison = app.querySelector('.chf-ann .chf-fixe .chf-raison');
           if (raison && k > 1.3) app.querySelector('.chf-ann .chf-defile').appendChild(raison);
-          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *, .chf-rec .chf-actions *, .chf-def .chf-actions *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
+          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *, .chf-rec .chf-actions *, .chf-def .chf-actions *, .chf-dlg *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
           const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
           els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
           // Mise en service : le champ de l'identifiant, même vide (son indication de saisie), suit la taille de texte
