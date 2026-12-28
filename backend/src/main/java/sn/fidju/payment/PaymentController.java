@@ -148,7 +148,9 @@ class PaymentController {
                         "initiateMobileMoneyPayment",
                         PaymentRules.fingerprint(order),
                         HttpStatus.CREATED.value(),
-                        http.getRequestURI()),
+                        http.getRequestURI(),
+                        mobileMoney::withoutCheckoutUrl,
+                        mobileMoney::withCurrentCheckoutUrl),
                 () -> mobileMoney.initiate(passenger, order));
     }
 

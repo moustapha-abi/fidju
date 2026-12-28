@@ -1,5 +1,7 @@
 package sn.fidju.payment;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -32,6 +34,8 @@ class MobileMoneyPaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(MobileMoneyPaymentService.class);
 
+    private static final String CHECKOUT_URL = "checkoutUrl";
+
     private final RidePaymentUpdates rides;
     private final RideQueries rideQueries;
     private final PaymentRepository payments;
@@ -57,7 +61,7 @@ class MobileMoneyPaymentService {
     /**
      * Dans cet ordre : course verrouillée ; course inconnue ou d'un autre passager, {@code 404 RESOURCE_NOT_FOUND} ;
      * déjà {@code PAYEE}, {@code 409 PAYMENT_ALREADY_COMPLETED} ; autre statut que {@code TERMINEE},
-     * {@code 409 PAYMENT_NOT_ALLOWED_IN_STATUS} ; Orange Money (lot 2) ou Wave non configuré,
+     * {@code 409 PAYMENT_NOT_ALLOWED_IN_STATUS}, comme pour un montant dû nul ou négatif ; Orange Money (lot 2) ou Wave non configuré,
      * {@code 422 PAYMENT_PROVIDER_NOT_AVAILABLE} ; paiement en ligne en attente dont la session n'est pas expirée,
      * {@code 409 PAYMENT_IN_PROGRESS} (une session expirée passe {@code EXPIRED}) ; session créée chez Wave pour le
      * montant dû de la course ; paiement {@code PENDING} écrit et course mise à jour.
@@ -77,6 +81,10 @@ class MobileMoneyPaymentService {
             throw new PaymentException(
                     PaymentErrorCode.PAYMENT_NOT_ALLOWED_IN_STATUS,
                     "La course n'est pas terminée : elle ne peut pas encore être payée.");
+        }
+        if (ride.amountDueXof() <= 0) {
+            throw new PaymentException(
+                    PaymentErrorCode.PAYMENT_NOT_ALLOWED_IN_STATUS, "Cette course n'a rien à payer.");
         }
         if (order.provider() != PaymentMethod.WAVE || !wave.isAvailable()) {
             throw new PaymentException(
@@ -105,6 +113,29 @@ class MobileMoneyPaymentService {
         log.info(
                 "Paiement Wave {} de la course {} demandé : {} XOF.", payment.id(), ride.rideId(), payment.amountXof());
         return PaymentView.of(payment, passenger);
+    }
+
+    /** Réponse à mémoriser : le lien de paiement n'est pas conservé avec la clé d'idempotence. */
+    public JsonNode withoutCheckoutUrl(JsonNode response) {
+        if (response instanceof ObjectNode payment && payment.has(CHECKOUT_URL)) {
+            payment.putNull(CHECKOUT_URL);
+        }
+        return response;
+    }
+
+    /**
+     * Réponse rejouée : le lien est celui du paiement tel qu'il est enregistré au moment du rejeu, {@code null} s'il
+     * n'est plus {@code PENDING} (espèces, déclaration par le QR fixe, expiration).
+     */
+    public JsonNode withCurrentCheckoutUrl(JsonNode response) {
+        if (response instanceof ObjectNode payment && payment.has(CHECKOUT_URL)) {
+            payment.put(
+                    CHECKOUT_URL,
+                    payments.findById(UUID.fromString(payment.path("id").asText()))
+                            .map(StoredPayment::checkoutUrl)
+                            .orElse(null));
+        }
+        return response;
     }
 
     private WaveCheckoutGateway.Session createSession(UUID paymentId, PayableRide ride) {

@@ -200,7 +200,10 @@ class MobileMoneyPaymentApiIntegrationTests {
         initiate(ride, key).andExpect(status().isCreated());
         initiate(ride, key)
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Idempotent-Replayed", "true"));
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.checkoutUrl").value("https://pay.wave.invalid/c/1"));
+        assertThat(jdbc.queryForObject("SELECT response_body FROM fidju.payment_idempotent_requests", String.class))
+                .doesNotContain("pay.wave.invalid");
 
         assertThat(CALLS.get()).isEqualTo(1);
         assertThat(payments(ride)).isEqualTo(1);
@@ -320,6 +323,39 @@ class MobileMoneyPaymentApiIntegrationTests {
         initiate(ride, UUID.randomUUID())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PAYMENT_ALREADY_COMPLETED"));
+    }
+
+    @Test
+    void aReplayAfterCashCollectionCarriesNoPaymentLink() throws Exception {
+        UUID ride = insertRide("TERMINEE", 0);
+        UUID key = UUID.randomUUID();
+        initiate(ride, key).andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/payments/cash")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(TABLET).subject(driver.toString()).bearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rideId\":\"" + ride + "\",\"amountXof\":500}"))
+                .andExpect(status().isCreated());
+
+        initiate(ride, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.checkoutUrl").value(nullValue()));
+
+        assertThat(CALLS.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aRideWithNothingDueNeverReachesWave() throws Exception {
+        UUID ride = insertRide("TERMINEE", 500);
+
+        initiate(ride, UUID.randomUUID())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_NOT_ALLOWED_IN_STATUS"));
+
+        assertThat(CALLS.get()).isZero();
+        assertThat(payments(ride)).isZero();
     }
 
     private ResultActions initiate(UUID ride, UUID key) throws Exception {
