@@ -44,7 +44,7 @@ void main() {
     await open(tester);
 
     expect(receipts.asked, <String>[rideId]);
-    expect(lineTexts(tester, 'date'), <String>[fr.receiptDate, '28/12/2026 · 10:42']);
+    expect(lineTexts(tester, 'date'), <String>[fr.receiptDate, '28/12/2026\u00a0·\u00a010:42']);
     expect(lineTexts(tester, 'pickup'), <String>[fr.receiptPickup, 'Marché Saint-Maur']);
     expect(lineTexts(tester, 'dropoff'), <String>[fr.receiptDropoff, 'Gare routière']);
     expect(lineTexts(tester, 'price'), <String>[fr.receiptAnnouncedPrice, fr.priceAmount('500')]);
