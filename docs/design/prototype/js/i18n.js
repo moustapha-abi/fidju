@@ -176,6 +176,7 @@ window.I18N = {
     'p.rb.section': 'Remboursement',
     'p.rb.ligne': 'Remboursé le {le}',
     'p.rb.total': 'Total remboursé',
+    'p.rb.mixte': 'Wave et espèces',
     'p.rb.hl': 'Pas de réseau. Reçu lu le {le}\u00a0: un remboursement plus récent peut manquer.',
     'p.rb.chargement': 'Chargement du reçu…',
     'p.rb.erreurTitre': 'Reçu non affiché',

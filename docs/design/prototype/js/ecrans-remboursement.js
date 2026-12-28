@@ -29,6 +29,8 @@
   function choixOuvert(p) { return p.mode === 'wave'; }
   function manuel(d) { return !choixOuvert(cible(d)) || d.rbComment === 'manuel'; }
   function montant(d) { return d.rbPartiel ? parseInt(d.rbMontant || '0', 10) : cible(d).montant; }
+  /* Le parcours choisit la réponse simulée du serveur selon le mode de la saisie en cours */
+  window.RB_MANUEL = manuel;
 
   /* ---------- Coque et page « Courses » derrière le volet ---------- */
   var N = function (l) { return l.map(function (k) { return [k, k === 'support' ? 'bo.rb.navSupport' : (k === 'attribution' ? 'bo.fs.nav.attribution' : 'bo.fs.nav.' + k)]; }); };
@@ -228,8 +230,12 @@
       '<img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" height="30"></div>';
   }
   E.p_recu_rembourse = ecran(function (c, d) {
-    var especes = d.rbCas === 'especes';
-    var rembs = d.rbPartiel ? [['23/10/2026 · 11:05', 100], ['24/10/2026 · 09:30', 200]] : [['23/10/2026 · 11:05', 500]];
+    var cas = d.rbCas || 'wave';
+    var especes = cas === 'especes';
+    /* Après la saisie, le reçu reprend le paiement et le montant joués ; ouvert seul (variante B), il montre deux partiels */
+    var joue = d.rbHist === 'ok' || d.rbHist === 'echec-ok';
+    var le = d.rbApresEchec || d.rbHist === 'echec-ok' ? '23/10/2026 · 11:13' : '23/10/2026 · 11:05';
+    var rembs = d.rbPartiel && !joue ? [['23/10/2026 · 11:05', 100], ['24/10/2026 · 09:30', 200]] : [[le, montant(d) || cible(d).montant]];
     var corps;
     if (d.rbRecu === 'chargement') corps = '<div class="rb-centre" role="status">' + ui.spinner(48) + '<p>' + t('p.rb.chargement') + '</p></div>';
     else if (d.rbRecu === 'erreur') corps = '<div class="rb-centre"><div class="icone-ronde jaune">' + ic('erreur', 30) + '</div><h2>' + t('p.rb.erreurTitre') + '</h2><p>' + t('p.rb.erreurTexte') + '</p><button type="button" class="btn btn-p" data-go="rb-recu">' + t('p.rb.reessayer') + '</button></div>';
@@ -240,9 +246,9 @@
         [t('p.arrivee'), 'Marché Saint-Maur'],
         [t('p.recu.prix'), f(500)],
         [t('p.recu.paye'), '<b class="recu-paye">' + f(500) + '</b>'],
-        [t('p.recu.mode'), especes ? t('p.pay.especes') : 'Wave']
+        [t('p.recu.mode'), especes ? t('p.pay.especes') : (cas === 'mixte' ? t('p.rb.mixte') : 'Wave')]
       ];
-      if (!especes) lignes.push([t('p.recu.ref'), 'TEST-WAVE-000123']);
+      if (cas === 'wave') lignes.push([t('p.recu.ref'), 'TEST-WAVE-000123']);
       var dl = function (l) { return '<dl>' + l.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('') + '</dl>'; };
       var bloc = rembs.map(function (r) { return [t('p.rb.ligne', { le: r[0] }), f(r[1])]; });
       if (rembs.length > 1) bloc.push([t('p.rb.total'), f(rembs.reduce(function (s, r) { return s + r[1]; }, 0))]);

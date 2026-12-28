@@ -164,6 +164,23 @@ function controles() {
     await page.click('button[data-evt]'); await attend('p12/rb-attente');
     const badges = await page.locator('.appareil .rb-carte .fsb-badge').allInnerTexts();
     if (!badges.includes('En attente') || !badges.includes('Échec')) erreurs.push('historique après nouvelle tentative : ' + badges.join(', '));
+    /* Noté à la main, espèces et QR : effectué dès la saisie, avec le paiement, le motif et le détail saisis, reçu compris */
+    for (const [depart, mode, mention] of [['rb-form', 'manuel', 'Wave'], ['rb-form-especes', null, 'Espèces'], ['rb-form-qr', null, 'QR du marchand']]) {
+      await page.evaluate(() => { location.hash = '#accueil'; }); await page.waitForSelector('.appareil', { state: 'detached' });
+      await page.evaluate((h) => { location.hash = h; }, '#p12/' + depart); await attend('p12/' + depart);
+      if (mode) await app(`[data-act="rbComment"][data-v="${mode}"]`);
+      await page.fill('#rb-motif', 'Motif du contrôle ' + depart);
+      await page.fill('#rb-detail', 'Détail du contrôle ' + depart);
+      await app('[data-act="rbVerifier"]'); await app('[data-act="rbEnvoyer"]'); await attend('p12/rb-envoi');
+      await page.click('button[data-evt]'); await attend('p12/rb-ok');
+      const texte = await page.locator('.appareil').innerText();
+      for (const x of ['Motif du contrôle ' + depart, 'Détail du contrôle ' + depart, mention]) if (!texte.includes(x)) erreurs.push(depart + ' : absent du résultat : ' + x);
+      if (texte.includes('TEST-WAVE-R-')) erreurs.push(depart + ' : référence Wave sur un remboursement noté à la main');
+      await page.click('button[data-evt]'); await attend('p12/rb-recu');
+      const recu = await page.locator('.appareil').innerText();
+      if (depart === 'rb-form-especes' && !recu.includes('Espèces')) erreurs.push('reçu : le paiement en espèces est perdu');
+      if (depart === 'rb-form-qr' && recu.includes('TEST-WAVE-000123')) erreurs.push('reçu : référence sur un paiement déclaré par QR');
+    }
     let n = 0;
     for (const [p, e] of await page.evaluate(() => window.PARCOURS.flatMap((q) => Object.keys(q.etapes).map((k) => [q.id, k])))) {
       await page.evaluate(() => { location.hash = '#accueil'; }); await page.waitForSelector('.appareil', { state: 'detached' });

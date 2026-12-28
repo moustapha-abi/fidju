@@ -77,6 +77,33 @@
   function suite(e, plus) { e.set = function (d) { var k; for (k in plus) d[k] = plus[k]; d.rbLecture = null; d.rbSansMessage = false; }; return e; }
   var v = function (label, go, aide, erreur) { return { label: label, go: go, aide: aide, erreur: !!erreur }; };
 
+  /* Réponse simulée selon le mode saisi (createRefund) : par l'API de Wave, le remboursement est en attente ;
+     noté à la main (espèces et QR compris), il est effectué dès sa saisie */
+  function aLaMain() { var f = window.FIDJU; return !!f && !!window.RB_MANUEL(f.etat.d); }
+  function accepte() { return aLaMain() ? 'rb-ok' : 'rb-attente'; }
+  function selonMode(e, cle, fn) { Object.defineProperty(e, cle, { get: fn, enumerable: true }); return e; }
+  function envoi() {
+    var e = garde(bo('Envoi en cours', 'rb_envoi', {}, 'Volet verrouillé. Le back-office envoie toujours une clé d\'idempotence, gardée tant que la réponse n\'est pas connue. La réponse simulée suit le mode saisi.'));
+    selonMode(e, 'evt', function () {
+      return { label: aLaMain() ? 'Le serveur répond : remboursement effectué (noté à la main)' : 'Le serveur répond : remboursement en attente de Wave', go: accepte() };
+    });
+    /* Les réponses propres à Wave ne sont proposées que pour un remboursement par son API */
+    return selonMode(e, 'variantes', function () {
+      var wave = !aLaMain();
+      return [
+        wave && v('Refus de Wave ensuite', 'rb-echec', null, true), wave && v('Pas de réponse de Wave ensuite', 'rb-echec-muet', null, true), v('Déjà en attente (409 REFUND_PENDING)', 'rb-r-pending', null, true),
+        v('Déjà remboursé (422)', 'rb-r-deja', null, true), v('Paiement non réussi (409)', 'rb-r-paiement', null, true), wave && v('Wave ne rembourse pas (422)', 'rb-r-fournisseur', null, true),
+        wave && v('Fournisseur en erreur (502)', 'rb-r-502', null, true), v('Réponse non reçue', 'rb-r-incertain', null, true), v('Erreur du serveur (500)', 'rb-r-serveur', null, true), v('Accès refusé (403)', 'rb-r-403', null, true)
+      ].filter(Boolean);
+    });
+  }
+  function incertain() {
+    var e = garde(bo('Réponse non reçue', 'rb_r_incertain', {}, 'Même clé d\'idempotence au renvoi : le serveur rend le remboursement déjà créé.'));
+    return selonMode(e, 'variantes', function () { return [v('Renvoyer : la demande avait abouti', accepte())]; });
+  }
+  /* Résultats : ils gardent le paiement, le motif et le détail saisis */
+  function resultat(titre, ecran, set, note, plus) { return suite(bo(titre, ecran, {}, note, plus), set); }
+
   window.PARCOURS.push({
     id: 'p12', num: 12, titre: 'Remboursement d\'une course', acteur: 'Support et administrateur', appareils: ['bo', 'tel'],
     resume: 'Depuis le détail d\'une course payée, le support rembourse un paiement avec un motif : par Wave si l\'API le permet, sinon en notant un remboursement fait à la main. La course reste «\u00a0Payée\u00a0», l\'historique garde chaque tentative et le reçu du passager montre la date et le montant.',
@@ -93,16 +120,12 @@
         v('Variante B : montant partiel', 'rb-form-partiel', 'Question ouverte : à montrer seulement si le product owner ouvre le partiel.')] })),
       'rb-confirme': garde(bo('Confirmation', 'rb_confirme', {}, 'Récapitulatif et effets avant tout envoi. Le bouton dit ce qui se passe : «\u00a0Demander\u00a0» (Wave) ou «\u00a0Enregistrer\u00a0» (à la main).', { variantes: [
         v('Confirmation d\'un remboursement en espèces', 'rb-confirme-especes'), v('Variante B : SMS au passager', 'rb-confirme-sms', 'Question ouverte : information du passager.')] })),
-      'rb-envoi': garde(bo('Envoi en cours', 'rb_envoi', {}, 'Volet verrouillé. Le back-office envoie toujours une clé d\'idempotence, gardée tant que la réponse n\'est pas connue.', {
-        evt: { label: 'Le serveur répond : remboursement en attente de Wave', go: 'rb-attente' }, variantes: [
-          v('Refus de Wave ensuite', 'rb-echec', null, true), v('Pas de réponse de Wave ensuite', 'rb-echec-muet', null, true), v('Déjà en attente (409 REFUND_PENDING)', 'rb-r-pending', null, true),
-          v('Déjà remboursé (422)', 'rb-r-deja', null, true), v('Paiement non réussi (409)', 'rb-r-paiement', null, true), v('Wave ne rembourse pas (422)', 'rb-r-fournisseur', null, true),
-          v('Fournisseur en erreur (502)', 'rb-r-502', null, true), v('Réponse non reçue', 'rb-r-incertain', null, true), v('Erreur du serveur (500)', 'rb-r-serveur', null, true), v('Accès refusé (403)', 'rb-r-403', null, true),
-          v('Remboursement noté à la main : enregistré', 'rb-ok-manuel', 'Il est effectué dès sa saisie (contrat).')] })),
+      'rb-envoi': envoi(),
       'rb-attente': suite(bo('En attente de Wave', 'rb_detail', {}, 'Le montant est réservé : plus de bouton «\u00a0Rembourser\u00a0» sur ce paiement. «\u00a0Actualiser\u00a0» relit la course.', { evt: { label: 'Wave confirme le remboursement', go: 'rb-ok' } }), { rbHist: 'attente', rbDefile: null }),
-      'rb-ok': suite(bo('Effectué, avec la référence', 'rb_detail', {}, 'Référence du remboursement, date, auteur, motif. La course reste «\u00a0Payée\u00a0».', { evt: { label: 'Le passager ouvre son reçu', go: 'rb-recu' } }), { rbHist: 'ok', rbDefile: null }),
-      'rb-recu': tel('Reçu du passager avec le remboursement', {}, 'Date et montant seulement : ni motif, ni mode, ni auteur (contrat, ReceiptRefund). Le montant principal reste le montant payé.', { hl: 'Reçu gardé sur le téléphone : un remboursement plus récent peut manquer.', variantes: [
-        v('Course payée en espèces', 'rb-recu-especes'), v('Variante B : deux remboursements partiels', 'rb-recu-partiel'), v('Chargement', 'rb-recu-chargement'), v('Erreur de lecture', 'rb-recu-erreur', null, true)] }),
+      'rb-ok': resultat('Remboursement effectué', 'rb_detail', { rbHist: 'ok', rbDefile: null }, 'Date, auteur, motif. Par Wave : référence du remboursement. À la main : le détail saisi, sans référence. La course reste «\u00a0Payée\u00a0».', { evt: { label: 'Le passager ouvre son reçu', go: 'rb-recu' }, variantes: [
+        v('Exemple : espèces notées à la main', 'rb-ok-manuel')] }),
+      'rb-recu': suite(tel('Reçu du passager avec le remboursement', {}, 'Date et montant seulement : ni motif, ni mode, ni auteur (contrat, ReceiptRefund). Le montant principal reste le montant payé.', { hl: 'Reçu gardé sur le téléphone : un remboursement plus récent peut manquer.', variantes: [
+        v('Course payée en espèces', 'rb-recu-especes'), v('Variante B : deux remboursements partiels', 'rb-recu-partiel'), v('Chargement', 'rb-recu-chargement'), v('Erreur de lecture', 'rb-recu-erreur', null, true)] }), { rbRecu: null }),
 
       'rb-course-especes': bo('Détail : paiement en espèces', 'rb_detail', { rbCas: 'especes', rbComment: 'manuel' }, 'Même volet, sans référence Wave.'),
       'rb-course-mixte': bo('Détail : deux parts', 'rb_detail', { rbCas: 'mixte', rbComment: 'manuel', rbDefile: 'rb-pay' }, 'Deux paiements, deux boutons. L\'ordre de remboursement des parts reste une question ouverte (ADR 0081, question 9) : aucun ordre n\'est imposé.'),
@@ -119,15 +142,15 @@
       'rb-confirme-especes': bo('Confirmation : espèces', 'rb_confirme', { rbCas: 'especes', rbComment: 'manuel', rbCible: 'e' }, 'La remise de caisse n\'est pas modifiée (contrat) ; la story laisse la question ouverte.'),
       'rb-confirme-sms': bo('Variante B : SMS au passager', 'rb_confirme', { rbSms: true }, 'Question ouverte : aucun SMS n\'est décidé.'),
       'rb-ok-manuel': bo('Enregistré à la main', 'rb_detail', { rbCas: 'especes', rbComment: 'manuel', rbHist: 'ok' }, 'Pas de référence : le détail saisi la porte.'),
-      'rb-echec': bo('Échec : refus de Wave', 'rb_detail', { rbHist: 'echec', rbDefile: 'bas' }, 'Cause rendue par le serveur (failureReason, exemple fictif). La réservation est levée.', { variantes: [v('La nouvelle tentative aboutit', 'rb-echec-ok')] }),
-      'rb-echec-muet': bo('Échec : pas de réponse de Wave', 'rb_detail', { rbHist: 'echec', rbSansReponse: true, rbDefile: 'bas' }, 'Proposition : faire vérifier dans Wave avant de réessayer. Risque de double remboursement signalé à l\'architecte (proposition 73).'),
-      'rb-echec-ok': bo('Après la nouvelle tentative', 'rb_detail', { rbHist: 'echec-ok', rbDefile: 'rb-hist' }, 'L\'échec reste dans l\'historique, au-dessous de la tentative effectuée. Un seul remboursement effectué.'),
+      'rb-echec': resultat('Échec : refus de Wave', 'rb_detail', { rbHist: 'echec', rbSansReponse: false, rbDefile: 'bas' }, 'Cause rendue par le serveur (failureReason, exemple fictif). La réservation est levée.', { variantes: [v('La nouvelle tentative aboutit', 'rb-echec-ok')] }),
+      'rb-echec-muet': resultat('Échec : pas de réponse de Wave', 'rb_detail', { rbHist: 'echec', rbSansReponse: true, rbDefile: 'bas' }, 'Proposition : faire vérifier dans Wave avant de réessayer. Risque de double remboursement signalé à l\'architecte (proposition 73).'),
+      'rb-echec-ok': resultat('Après la nouvelle tentative', 'rb_detail', { rbHist: 'echec-ok', rbDefile: 'rb-hist' }, 'L\'échec reste dans l\'historique, au-dessous de la tentative effectuée. Un seul remboursement effectué.'),
       'rb-r-pending': garde(bo('Refus : déjà en attente', 'rb_r_pending', {}, '409 REFUND_PENDING.')),
       'rb-r-deja': garde(bo('Refus : déjà remboursé', 'rb_r_deja', {}, '422 REFUND_AMOUNT_EXCEEDED.')),
       'rb-r-paiement': garde(bo('Refus : paiement non réussi', 'rb_r_paiement', {}, '409 REFUND_NOT_ALLOWED.')),
       'rb-r-fournisseur': garde(bo('Refus : Wave ne rembourse pas', 'rb_r_fournisseur', {}, '422 REFUND_PROVIDER_NOT_SUPPORTED. Tant que la documentation Wave n\'est pas confirmée (L0-H3), c\'est la réponse attendue (ADR 0013).')),
       'rb-r-502': garde(bo('Fournisseur en erreur', 'rb_r_502', {}, '502 PAYMENT_PROVIDER_ERROR.')),
-      'rb-r-incertain': garde(bo('Réponse non reçue', 'rb_r_incertain', {}, 'Même clé d\'idempotence au renvoi : le serveur rend le remboursement déjà créé.', { variantes: [v('Renvoyer : la demande avait abouti', 'rb-attente')] })),
+      'rb-r-incertain': incertain(),
       'rb-r-serveur': garde(bo('Erreur du serveur', 'rb_r_serveur', {}, '500 : traité comme une réponse non reçue.')),
       'rb-r-403': garde(bo('Accès refusé', 'rb_r_403', {}, '403 : rôle retiré depuis l\'ouverture de la page. Une session expirée garde le message commun et «\u00a0Se reconnecter\u00a0».')),
       'rb-recu-especes': tel('Reçu : espèces', { rbCas: 'especes' }, 'Sans référence de transaction.'),
