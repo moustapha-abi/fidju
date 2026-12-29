@@ -42,7 +42,7 @@ void main() {
   for (final (String file, ReceiptSmsResult answer) in <(String, ReceiptSmsResult)>[
     ('02-envoi-demande', const ReceiptSmsSent('+221 77 *** ** 67')),
     ('03-sans-reseau-demande-gardee', const ReceiptSmsKept('k-1', ReceiptSmsWait.offline)),
-    ('04-limite-demande-gardee', const ReceiptSmsKept('k-1', ReceiptSmsWait.limited)),
+    ('04-limite-atteinte', const ReceiptSmsRefused(ReceiptSmsFailure.limited)),
     ('05-refus-numero-inconnu', const ReceiptSmsRefused(ReceiptSmsFailure.noRecipient)),
     ('06-panne-nouvel-essai', const ReceiptSmsRefused(ReceiptSmsFailure.unavailable)),
   ]) {
@@ -56,7 +56,7 @@ void main() {
 
   testWidgets('capture : limite, texte à 130 %', (WidgetTester tester) async {
     final FakeReceiptSmsSender sms = FakeReceiptSmsSender()
-      ..answer = const ReceiptSmsKept('k-1', ReceiptSmsWait.limited);
+      ..answer = const ReceiptSmsRefused(ReceiptSmsFailure.limited);
     await open(tester, sms, textScale: 1.3);
     await tapKey(tester, smsKey);
     await pumpFrames(tester);

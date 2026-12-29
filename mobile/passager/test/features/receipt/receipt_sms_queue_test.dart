@@ -11,6 +11,8 @@ import 'package:passager/core/outbox_wiring.dart';
 import 'package:passager/data/local/local_databases.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_queue.dart';
+import 'package:passager/features/receipt/receipt_controller.dart';
+import 'package:passager/features/receipt/receipt_sms_controller.dart';
 import 'package:passager/features/receipt/receipt_sms_queue.dart';
 import 'package:passager/features/receipt/receipt_sms_sender.dart';
 import 'package:path/path.dart' as p;
@@ -41,6 +43,7 @@ class _Phone {
   /// Refus imposé à la demande du reçu.
   (int, String)? problem;
 
+  DateTime now = DateTime.utc(2026, 12, 29, 8);
   LocalDatabases? databases;
   ProviderContainer? container;
 
@@ -83,7 +86,7 @@ class _Phone {
         tokenStoreProvider.overrideWithValue(tokens),
         tokenRefresherProvider.overrideWithValue(ScriptedRefresher()),
         sessionClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 29, 8)),
-        outboxClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 29, 8)),
+        outboxClockProvider.overrideWithValue(() => now),
         networkStatusProvider.overrideWithValue(network),
         ...passengerOutboxOverrides(opened),
       ],
@@ -171,17 +174,76 @@ void main() {
     expect(outcomes.single.result, isA<ReceiptSmsSent>());
   });
 
-  test('429 : la demande reste en file avec sa clé (ADR 0014)', () async {
+  test('429 : refus définitif, rien en file, aucun nouvel appel', () async {
     phone.problem = (429, 'RATE_LIMITED');
 
-    final ReceiptSmsKept result = await phone.sender.send(_rideId) as ReceiptSmsKept;
+    final ReceiptSmsResult result = await phone.sender.send(_rideId);
 
-    expect(result.wait, ReceiptSmsWait.limited);
-    expect((await phone.sender.watch(_rideId).first)!.idempotencyKey, result.idempotencyKey);
+    expect((result as ReceiptSmsRefused).failure, ReceiptSmsFailure.limited);
+    expect(await phone.outbox.pendingCount(), 0);
+    phone.now = phone.now.add(const Duration(seconds: 31));
+    await phone.outbox.process();
+    await phone.outbox.process(force: true);
+    await _settle();
+    expect(phone.smsCalls, hasLength(1));
+
+    // Le nouvel essai du passager est une autre action, avec une autre clé.
+    phone.problem = null;
+    expect(await phone.sender.send(_rideId), isA<ReceiptSmsSent>());
+    expect(phone.smsKeys, hasLength(2));
+  });
+
+  test('429 au retour du réseau : la demande gardée est abandonnée et dite', () async {
+    phone.offline = true;
+    final ReceiptSmsKept kept = await phone.sender.send(_rideId) as ReceiptSmsKept;
+    final List<ReceiptSmsOutcome> outcomes = <ReceiptSmsOutcome>[];
+    phone.sender.outcomes.listen(outcomes.add);
+    phone
+      ..offline = false
+      ..problem = (429, 'RATE_LIMITED');
+    await phone.outbox.process(force: true);
+    await _settle();
+
+    expect(await phone.outbox.pendingCount(), 0);
+    expect(outcomes.single.idempotencyKey, kept.idempotencyKey);
+    expect((outcomes.single.result as ReceiptSmsRefused).failure, ReceiptSmsFailure.limited);
+  });
+
+  test('ligne gardée sur le téléphone : chemin seul, ni corps, ni numéro, ni montant', () async {
+    phone.offline = true;
+    await phone.sender.send(_rideId);
+
+    final OutboxEntry entry = (await phone.container!.read(outboxStoreProvider).all()).single;
+
+    expect(entry.method, 'POST');
+    expect(entry.path, '/api/v1/rides/$_rideId/receipt/sms');
+    expect(entry.body, isNull);
+    final String row =
+        (await phone.databases!.outbox.customSelect('SELECT * FROM outbox_actions').getSingle())
+            .data
+            .toString();
+    for (final String secret in <String>['+221', 'recipient', 'amount', 'Xof']) {
+      expect(row, isNot(contains(secret)), reason: secret);
+    }
+  });
+
+  test('compte désactivé (403) : la file ne dit pas « demande gardée »', () async {
+    final ProviderContainer c = phone.container!;
+    c.listen<void>(receiptSessionGuardProvider, (_, _) {});
+    c.listen<ReceiptSmsState>(receiptSmsProvider, (_, _) {});
+    c.read(receiptSmsProvider.notifier).open(_rideId);
+    phone.problem = (403, 'ACCOUNT_DISABLED');
+
+    await c.read(receiptSmsProvider.notifier).send();
+    await _settle();
+
+    final ReceiptSmsState state = c.read(receiptSmsProvider);
+    expect(state.phase, ReceiptSmsPhase.refused);
+    expect(state.failure, ReceiptSmsFailure.forbidden);
   });
 
   test('une demande retenue ne retarde pas l\'alerte de sécurité', () async {
-    phone.problem = (429, 'RATE_LIMITED');
+    phone.problem = (503, 'SERVICE_UNAVAILABLE');
     await phone.sender.send(_rideId);
 
     final AlertResult alert = await phone.container!.read(alertQueueProvider)!.send(_rideId);

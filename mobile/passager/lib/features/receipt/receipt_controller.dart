@@ -113,7 +113,13 @@ final Provider<void> receiptSessionGuardProvider = Provider<void>((Ref ref) {
   ) {
     if (previous != null && previous != next) {
       ref.read(receiptProvider.notifier).clear();
-      ref.read(receiptSmsProvider.notifier).clear();
+      final SessionState? session = ref.read(sessionControllerProvider).value;
+      ref
+          .read(receiptSmsProvider.notifier)
+          .endSession(
+            accountDisabled:
+                session is SessionExpired && session.reason == SessionEndReason.accountDisabled,
+          );
     }
   });
 });

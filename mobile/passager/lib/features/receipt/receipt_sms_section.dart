@@ -54,9 +54,7 @@ class ReceiptSmsSection extends ConsumerWidget {
               )
             : StatusBanner(
                 key: const ValueKey<String>('receipt-sms-kept'),
-                message: state.wait == ReceiptSmsWait.limited
-                    ? l10n.receiptSmsKeptLimited
-                    : l10n.receiptSmsKeptPending,
+                message: l10n.receiptSmsKeptPending,
                 variant: StatusBannerVariant.warning,
               ),
       ReceiptSmsPhase.refused => StatusBanner(

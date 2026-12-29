@@ -37,8 +37,9 @@ class ReceiptSmsState {
 }
 
 /// Demande du reçu par SMS (L1-PAY-04). Une seule demande à la fois : un second toucher pendant
-/// l'envoi ou pendant l'attente en file ne crée rien. Tout est oublié ici à la fin de la
-/// session ([clear]) ; la file locale garde ses propres règles.
+/// l'envoi ou pendant l'attente en file ne crée rien. Une demande acceptée reste « envoyée »
+/// pour sa course tant que la session dure. Tout est oublié à la fin de la session
+/// ([endSession]) ; la file locale garde ses propres règles.
 class ReceiptSmsController extends Notifier<ReceiptSmsState> {
   StreamSubscription<ReceiptSmsKept?>? _kept;
   StreamSubscription<ReceiptSmsOutcome>? _outcomes;
@@ -49,8 +50,17 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
   /// Résultats définitifs reçus, par clé : l'un peut précéder le retour de l'envoi.
   final Map<String, ReceiptSmsResult> _settled = <String, ReceiptSmsResult>{};
 
+  /// Courses dont l'envoi est accepté, avec le numéro masqué rendu.
+  final Map<String, String?> _sentRides = <String, String?>{};
+
+  /// Course de chaque clé suivie : son résultat peut arriver écran ouvert sur une autre.
+  final Map<String, String> _rideOfKey = <String, String>{};
+
   /// Avance à chaque course ouverte et à chaque oubli : une réponse antérieure est ignorée.
   int _generation = 0;
+
+  /// Avance à chaque fin de session : rien d'antérieur n'est retenu.
+  int _session = 0;
 
   @override
   ReceiptSmsState build() {
@@ -65,7 +75,28 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
     _outcomes = null;
   }
 
-  void clear() {
+  /// La session du compte prend fin ([accountDisabled] : compte désactivé). Une demande en
+  /// cours ou gardée d'un compte désactivé est dite refusée, sans promettre d'envoi.
+  void endSession({required bool accountDisabled}) {
+    final ReceiptSmsState last = state;
+    final bool refused =
+        accountDisabled &&
+        (last.phase == ReceiptSmsPhase.sending || last.phase == ReceiptSmsPhase.kept);
+    _session++;
+    _sentRides.clear();
+    _rideOfKey.clear();
+    _reset();
+    if (refused) {
+      state = ReceiptSmsState(
+        rideId: last.rideId,
+        ownerId: last.ownerId,
+        phase: ReceiptSmsPhase.refused,
+        failure: ReceiptSmsFailure.forbidden,
+      );
+    }
+  }
+
+  void _reset() {
     _generation++;
     _cancel();
     _key = null;
@@ -73,16 +104,23 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
     state = const ReceiptSmsState();
   }
 
-  /// Écran du reçu ouvert sur la course [rideId] : retrouve une demande encore gardée. Une
-  /// confirmation ou un refus déjà lu revient au repos ; un envoi en cours est conservé.
+  /// Écran du reçu ouvert sur la course [rideId] : retrouve une demande encore gardée ou déjà
+  /// acceptée. Un refus déjà lu revient au repos ; un envoi en cours est conservé.
   void open(String rideId) {
     final String? user = receiptUserId(ref.read(sessionControllerProvider));
     if (user == null) return;
     if (state.rideId == rideId && state.ownerId == user && state.phase == ReceiptSmsPhase.sending) {
       return;
     }
-    clear();
-    state = ReceiptSmsState(rideId: rideId, ownerId: user);
+    _reset();
+    state = _sentRides.containsKey(rideId)
+        ? ReceiptSmsState(
+            rideId: rideId,
+            ownerId: user,
+            phase: ReceiptSmsPhase.sent,
+            maskedPhone: _sentRides[rideId],
+          )
+        : ReceiptSmsState(rideId: rideId, ownerId: user);
     final ReceiptSmsSender sender = ref.read(receiptSmsSenderProvider);
     // Les résultats sont écoutés avant la file, pour qu'aucun ne se perde.
     _outcomes = sender.outcomes.listen(_onOutcome, onError: (Object _) {});
@@ -93,12 +131,21 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
     final String? rideId = state.rideId;
     final String? user = receiptUserId(ref.read(sessionControllerProvider));
     if (rideId == null || user == null || user != state.ownerId) return;
-    if (state.phase == ReceiptSmsPhase.sending || state.phase == ReceiptSmsPhase.kept) return;
+    if (state.phase == ReceiptSmsPhase.sending ||
+        state.phase == ReceiptSmsPhase.kept ||
+        state.phase == ReceiptSmsPhase.sent) {
+      return;
+    }
     final int generation = _generation;
+    final int session = _session;
     _key = null;
     state = ReceiptSmsState(rideId: rideId, ownerId: user, phase: ReceiptSmsPhase.sending);
     final ReceiptSmsResult result = await ref.read(receiptSmsSenderProvider).send(rideId);
-    if (!ref.mounted || generation != _generation) return;
+    if (!ref.mounted || session != _session) return;
+    // Acceptée : retenue même si une autre course a été ouverte entre-temps.
+    if (result is ReceiptSmsSent) _sentRides[rideId] = result.maskedPhone;
+    if (result is ReceiptSmsKept) _rideOfKey[result.idempotencyKey] = rideId;
+    if (generation != _generation) return;
     if (result is ReceiptSmsKept) {
       _key = result.idempotencyKey;
       _apply(_settled[result.idempotencyKey] ?? result);
@@ -112,11 +159,16 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
     if (kept == null || state.phase == ReceiptSmsPhase.sending) return;
     if (_settled.containsKey(kept.idempotencyKey)) return;
     _key = kept.idempotencyKey;
+    final String? rideId = state.rideId;
+    if (rideId != null) _rideOfKey[kept.idempotencyKey] = rideId;
     _apply(kept);
   }
 
   void _onOutcome(ReceiptSmsOutcome outcome) {
     _settled[outcome.idempotencyKey] = outcome.result;
+    final String? sentRide = _rideOfKey[outcome.idempotencyKey];
+    final ReceiptSmsResult result = outcome.result;
+    if (sentRide != null && result is ReceiptSmsSent) _sentRides[sentRide] = result.maskedPhone;
     if (outcome.idempotencyKey != _key || state.phase == ReceiptSmsPhase.sending) return;
     _apply(outcome.result);
   }
@@ -124,6 +176,7 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
   void _apply(ReceiptSmsResult result) {
     final String? rideId = state.rideId;
     final String? owner = state.ownerId;
+    if (rideId != null && result is ReceiptSmsSent) _sentRides[rideId] = result.maskedPhone;
     state = switch (result) {
       ReceiptSmsSent(:final String? maskedPhone) => ReceiptSmsState(
         rideId: rideId,

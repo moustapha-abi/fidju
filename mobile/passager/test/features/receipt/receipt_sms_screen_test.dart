@@ -4,6 +4,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/receipt/receipt_controller.dart';
 import 'package:passager/features/receipt/receipt_gateway.dart';
 import 'package:passager/features/receipt/receipt_models.dart';
 import 'package:passager/features/receipt/receipt_sms_controller.dart';
@@ -122,7 +123,7 @@ void main() {
     expect(find.byKey(smsKeptKey), findsNothing);
   });
 
-  testWidgets('demande gardée retrouvée à l\'ouverture, puis limite dite par la file', (
+  testWidgets('demande gardée retrouvée à l\'ouverture, puis limite : bouton de nouveau là', (
     WidgetTester tester,
   ) async {
     sms.stored = const ReceiptSmsKept('k-1', ReceiptSmsWait.pending);
@@ -131,10 +132,17 @@ void main() {
     expect(find.text(fr.receiptSmsKeptPending), findsOneWidget);
     expect(find.byKey(smsKey), findsNothing);
 
-    sms.kept.add(const ReceiptSmsKept('k-1', ReceiptSmsWait.limited));
+    sms.results.add((
+      idempotencyKey: 'k-1',
+      result: const ReceiptSmsRefused(ReceiptSmsFailure.limited),
+    ));
     await pumpFrames(tester);
-    expect(find.text(fr.receiptSmsKeptLimited), findsOneWidget);
+    expect(find.text(fr.receiptSmsLimited), findsOneWidget);
+    expect(find.byKey(smsKeptKey), findsNothing);
     expect(sms.sent, isEmpty);
+
+    await ask(tester);
+    expect(sms.sent, hasLength(1));
   });
 
   testWidgets('résultat arrivé avant le retour de l\'envoi : il n\'est pas perdu', (
@@ -153,7 +161,7 @@ void main() {
     expect(find.text(fr.receiptSmsSentNoNumber), findsOneWidget);
   });
 
-  testWidgets('confirmation lue puis reçu rouvert : le bouton revient', (
+  testWidgets('demande acceptée : reçu rouvert, toujours « envoyée », sans bouton', (
     WidgetTester tester,
   ) async {
     await open(tester);
@@ -161,19 +169,51 @@ void main() {
     await closeReceipt(tester);
     await openReceipt(tester);
 
-    expect(find.byKey(smsKey), findsOneWidget);
+    expect(find.text(fr.receiptSmsSent('+221 77 *** ** 67')), findsOneWidget);
+    expect(find.byKey(smsKey), findsNothing);
     expect(sms.sent, hasLength(1));
+  });
+
+  testWidgets('fin de session : la confirmation est oubliée', (WidgetTester tester) async {
+    final ProviderContainer container = await open(tester);
+    await ask(tester);
+    await closeReceipt(tester);
+    container.read(receiptSmsProvider.notifier).endSession(accountDisabled: false);
+    await openReceipt(tester);
+
+    expect(find.byKey(smsKey), findsOneWidget);
+  });
+
+  testWidgets('compte désactivé pendant la demande : refus dit, rien de « gardé »', (
+    WidgetTester tester,
+  ) async {
+    sms
+      ..gate = Completer<void>()
+      ..answer = const ReceiptSmsKept('k-1', ReceiptSmsWait.pending);
+    final ProviderContainer container = await open(tester);
+    container.listen<void>(receiptSessionGuardProvider, (_, _) {});
+    await ask(tester);
+
+    await container
+        .read(sessionControllerProvider.notifier)
+        .endBecause(SessionEndReason.accountDisabled);
+    await pumpFrames(tester);
+    sms.gate!.complete();
+    await pumpFrames(tester);
+
+    expect(find.text(fr.receiptSmsForbidden), findsOneWidget);
+    expect(find.text(fr.receiptSmsKeptPending), findsNothing);
   });
 
   testWidgets('texte à 200 % : rien ne déborde, le message reste lisible', (
     WidgetTester tester,
   ) async {
-    sms.answer = const ReceiptSmsKept('k-1', ReceiptSmsWait.limited);
+    sms.answer = const ReceiptSmsRefused(ReceiptSmsFailure.limited);
     await open(tester, textScale: 2);
     await ask(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.text(fr.receiptSmsKeptLimited), findsOneWidget);
+    expect(find.text(fr.receiptSmsLimited), findsOneWidget);
     expect(fitsInFrame(tester, find.byKey(receiptBackKey)), isTrue);
   });
 }

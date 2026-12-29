@@ -10,6 +10,7 @@ import 'receipt_controller.dart';
 import 'receipt_models.dart';
 import 'receipt_sms_controller.dart';
 import 'receipt_sms_section.dart';
+import 'receipt_sms_sender.dart';
 
 /// Lien « Voir mon reçu » de l'écran « Course payée ». Le reçu s'ouvre par-dessus : la note en
 /// cours de saisie reste en place dessous, et rien ne passe par une adresse.
@@ -79,6 +80,13 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         ? ReceiptFailure.session
         : (current ? state.failure : null);
     final bool loading = user != null && (!current || state.loading);
+    // Compte désactivé pendant une demande du reçu par SMS : le refus est dit comme tel.
+    final bool smsForbidden = ref.watch(
+      receiptSmsProvider.select(
+        (ReceiptSmsState s) =>
+            s.rideId == widget.rideId && s.failure == ReceiptSmsFailure.forbidden,
+      ),
+    );
     final bool retry = failure == ReceiptFailure.offline || failure == ReceiptFailure.unavailable;
 
     return Scaffold(
@@ -139,7 +147,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                     else if (failure != null)
                       StatusBanner(
                         key: const ValueKey<String>('receipt-error'),
-                        message: _failureText(l10n, failure),
+                        message: user == null && smsForbidden
+                            ? l10n.receiptSmsForbidden
+                            : _failureText(l10n, failure),
                         variant: StatusBannerVariant.error,
                       ),
                   ],

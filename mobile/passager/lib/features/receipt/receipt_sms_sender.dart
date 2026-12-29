@@ -8,9 +8,6 @@ enum ReceiptSmsWait {
   /// Sans réseau, ou sans réponse du cœur.
   offline,
 
-  /// `429 RATE_LIMITED` : limite d'envois atteinte ou envoi pas encore ouvert.
-  limited,
-
   /// En attente d'un nouvel essai.
   pending,
 }
@@ -20,7 +17,8 @@ enum ReceiptSmsFailure {
   /// Cœur injoignable, demande non gardée.
   offline,
 
-  /// `429`, demande non gardée.
+  /// `429 RATE_LIMITED` : limite d'envois atteinte ou envoi pas encore ouvert. Demande non
+  /// gardée.
   limited,
 
   /// `409 RIDE_NOT_PAID`.

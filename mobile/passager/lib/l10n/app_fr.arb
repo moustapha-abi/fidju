@@ -1861,13 +1861,9 @@
   "@receiptSmsKeptPending": {
     "description": "Demande en file locale, en attente d'un nouvel essai."
   },
-  "receiptSmsKeptLimited": "Envoi par SMS impossible pour le moment : limite d’envois atteinte ou service pas encore ouvert. Votre demande est gardée et sera renvoyée plus tard.",
-  "@receiptSmsKeptLimited": {
-    "description": "Réponse 429, demande gardée en file (ADR 0014)."
-  },
   "receiptSmsLimited": "Envoi par SMS impossible pour le moment : limite d’envois atteinte ou service pas encore ouvert. Réessayez plus tard.",
   "@receiptSmsLimited": {
-    "description": "Réponse 429 sans file locale."
+    "description": "Réponse 429 : demande abandonnée, à refaire par le passager."
   },
   "receiptSmsOffline": "Pas de réseau : la demande n’est pas confirmée. Vérifiez votre connexion, puis réessayez.",
   "@receiptSmsOffline": {

@@ -4,7 +4,8 @@ import 'receipt_sms_sender.dart';
 
 /// Demande du reçu par la file locale (ADR 0014, point 4) : elle y est enregistrée avec sa clé
 /// d'idempotence AVANT tout envoi, puis renvoyée avec cette même clé jusqu'à une réponse
-/// définitive. La file ne garde que le chemin (identifiant de la course) : ni numéro, ni reçu.
+/// définitive, un `429` compris (`OutboxConfig.finalOnRateLimit`). La file ne garde que le
+/// chemin (identifiant de la course) : ni numéro, ni reçu.
 class OutboxReceiptSmsSender implements ReceiptSmsSender {
   const OutboxReceiptSmsSender(this.outbox);
 
@@ -45,7 +46,6 @@ class OutboxReceiptSmsSender implements ReceiptSmsSender {
 
   static ReceiptSmsWait _wait(OutboxPendingAction action) => switch (action.lastErrorCode) {
     'NETWORK' => ReceiptSmsWait.offline,
-    'RATE_LIMITED' || '429' => ReceiptSmsWait.limited,
     _ => ReceiptSmsWait.pending,
   };
 

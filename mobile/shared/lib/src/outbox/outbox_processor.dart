@@ -17,7 +17,8 @@ import 'outbox_types.dart';
 ///   et sous son jeton (`ApiClient` joint le jeton de la session courante) ;
 /// - 2xx ou 4xx définitive (422 compris) : l'action est supprimée aussitôt et
 ///   le résultat publié sur [outcomes] ;
-/// - 5xx, 429, 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS`, coupure : l'action est
+/// - 429 d'une opération de `OutboxConfig.finalOnRateLimit` : définitif, comme une 4xx ;
+/// - 5xx, autre 429, 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS`, coupure : l'action est
 ///   gardée et renvoyée avec la même clé, après une attente croissante ; elle
 ///   retient celles qui la suivent ;
 /// - 401 : pause jusqu'à [resume] (nouveau jeton) ;
@@ -183,6 +184,19 @@ class OutboxProcessor {
     (ApiOperation op) => op.method == entry.method && op.path == entry.path,
   );
 
+  bool _isFinalOnRateLimit(OutboxEntry entry) => config.finalOnRateLimit.any(
+    (ApiOperation op) => op.method == entry.method && _matchesPath(op.path, entry.path),
+  );
+
+  /// Vrai si [path] est le chemin [template], chaque `{paramètre}` valant un segment non vide.
+  static bool _matchesPath(String template, String path) {
+    final String pattern = template
+        .split('/')
+        .map((String s) => s.startsWith('{') && s.endsWith('}') ? '[^/]+' : RegExp.escape(s))
+        .join('/');
+    return RegExp('^$pattern\$').hasMatch(path);
+  }
+
   /// Traite une action du cycle : attente, compte, âge maximal, envoi.
   Future<_Step> _step(
     OutboxEntry entry,
@@ -245,6 +259,10 @@ class OutboxProcessor {
           await _keep(entry, problem.code ?? '${problem.status}', _backoff(entry.attempts + 1));
           return null;
         case ApiErrorKind.retryAfter:
+          if (problem.status == 429 && _isFinalOnRateLimit(entry)) {
+            await _finish(entry, Rejected(problem));
+            return OutboxOutcome(entry.idempotencyKey, Rejected(problem));
+          }
           await _keep(
             entry,
             problem.code ?? '${problem.status}',
