@@ -356,7 +356,13 @@ class _PinnedFooterState extends State<_PinnedFooter> {
                 children: <Widget>[scroll, if (_more) const _ScrollHint()],
               ),
             ),
-            if (!allScrolls) footer,
+            // Borné à la hauteur de l'écran : le pied peut grandir (message d'état) avant que sa
+            // nouvelle hauteur soit mesurée.
+            if (!allScrolls)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                child: SingleChildScrollView(child: footer),
+              ),
           ],
         );
       },
