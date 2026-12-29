@@ -30,6 +30,7 @@ class PriceApi {
     String? idempotencyKey,
   }) async {
     assert(!authenticated || idempotencyKey != null, 'Estimation avec jeton : clé requise.');
+    assert(authenticated || request.promoCode == null, 'Code promotionnel : jeton requis.');
     try {
       Future<ApiResponse> send() => _client.post(
         ApiOperation.createPriceEstimate.path,
@@ -53,6 +54,15 @@ class PriceApi {
       if (e.status == 401 && authenticated) throw const PriceFailure(PriceFailureKind.unauthorized);
       if (e.status == 403 && e.code == 'ACCOUNT_DISABLED' && authenticated) {
         throw const PriceFailure(PriceFailureKind.accountDisabled);
+      }
+      if (e.status == 422) {
+        final PriceFailureKind? refusal = switch (e.code) {
+          'PROMO_CODE_INVALID' => PriceFailureKind.promoInvalid,
+          'PROMO_CODE_EXHAUSTED' => PriceFailureKind.promoExhausted,
+          'PROMO_CODE_PASSENGER_LIMIT_REACHED' => PriceFailureKind.promoPassengerLimit,
+          _ => null,
+        };
+        if (refusal != null) throw PriceFailure(refusal);
       }
       if (e.status == 429) {
         throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);
