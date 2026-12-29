@@ -6456,8 +6456,12 @@ paths:
         **Réponse du fournisseur** (`mode: PROVIDER`). Le remboursement `PENDING` et sa
         réservation sont validés en base **avant** l'appel au fournisseur ; l'appel se fait hors de
         la transaction verrouillée sur le paiement. Un remboursement `PENDING` resté sans réponse
-        (par exemple après un redémarrage du cœur pendant l'appel) garde sa réservation. La
-        réponse `201` rend le remboursement dans l'état connu à la fin de l'appel :
+        (par exemple après un redémarrage du cœur pendant l'appel) garde sa réservation. À la
+        reprise, un remboursement `PENDING` dont l'appel au fournisseur n'a pas abouti passe
+        `UNCONFIRMED`, par la règle « tout doute donne `UNCONFIRMED` » (ci-dessous) : il garde sa
+        réservation et relève ensuite de la « Demande restée sans réponse » (question 139). Un
+        `PENDING` dont l'appel a abouti avec un résultat annoncé plus tard par notification reste
+        `PENDING`. La réponse `201` rend le remboursement dans l'état connu à la fin de l'appel :
         - confirmation du fournisseur : `SUCCEEDED`, avec sa référence (`providerReference`) quand
           il en donne une ;
         - refus explicite du fournisseur (par exemple solde du compte marchand insuffisant) :
@@ -11458,7 +11462,10 @@ components:
       type: string
       description: |
         `PENDING` : en attente du fournisseur, montant réservé (`Payment.pendingRefundAmountXof`) ;
-        `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur, réservation libérée ;
+        à la reprise du cœur, un `PENDING` dont l'appel au fournisseur n'a pas abouti passe
+        `UNCONFIRMED` (tout doute donne `UNCONFIRMED`) ;
+        `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur, ou demande dont il est
+        certain qu'elle n'est pas partie, réservation libérée ;
         `UNCONFIRMED` (depuis 3.36.0) : demande partie chez le fournisseur sans réponse qui en
         établisse le résultat, « à vérifier » ; le fournisseur a pu rembourser, le montant reste
         réservé et toute nouvelle demande sur le paiement est refusée (`409 REFUND_PENDING`)
