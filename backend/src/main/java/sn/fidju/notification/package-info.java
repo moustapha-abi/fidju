@@ -47,6 +47,9 @@
  * (l'événement ne porte pas le numéro). Même registre {@code SmsFallbackLedger}, même politique d'envoi, mêmes garanties
  * (un SMS par course et par étape, jamais retenté, aucun effet sur la transition).
  *
+ * <p>SMS du lien de partage du trajet (L1-RID-04) : {@code RideShareLinkSmsSender} implémente la SPI
+ * {@link sn.fidju.ride.RideShareLinkSms} ; texte {@code fidju.notification.sms.share-link-text}, sans valeur par défaut.
+ *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
  * ({@code notification → ride}, {@link sn.fidju.ride.RideStatusChanged}). Les rôles de l'appelant des routes de jetons

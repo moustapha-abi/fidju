@@ -1,0 +1,290 @@
+package sn.fidju.ride;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.account.security.TestJwtDecoderConfiguration;
+import sn.fidju.account.security.TestTokens;
+import sn.fidju.notification.RecordingSmsGateway;
+
+/**
+ * {@code createRideShareLink} (L1-RID-04) de bout en bout : sécurité réelle, idempotence, base PostgreSQL et passerelle
+ * SMS de test derrière la politique d'envoi. Données, numéros, adresse, texte et plafonds fictifs : aucune valeur
+ * décidée.
+ */
+@SpringBootTest(properties = {
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+    "fidju.ride.share-link.url-template=https://suivi.example.test/{token}",
+    "fidju.ride.share-link.max-links-per-ride=2",
+    "fidju.ride.share-link.max-links-per-passenger=3",
+    "fidju.ride.share-link.limit-window=1h",
+    "fidju.notification.sms.share-link-text=Texte de test : {url}",
+    "fidju.notification.sms.provider=reel-de-test",
+    "fidju.notification.sms.allowed-numbers=+221700000042",
+    "fidju.notification.sms.daily-cap=1000"
+})
+@AutoConfigureMockMvc
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, RecordingSmsGateway.Config.class})
+@ExtendWith(OutputCaptureExtension.class)
+class RideShareLinkApiIntegrationTests {
+
+    private static final String RECIPIENT = "+221700000042";
+    /** Numéro absent de la liste fermée. */
+    private static final String UNLISTED = "+221700000043";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private RecordingSmsGateway sms;
+
+    private UUID passenger;
+
+    @BeforeEach
+    @AfterEach
+    void emptyTables() {
+        // Les liens suivent leur course (ON DELETE CASCADE).
+        jdbc.update("DELETE FROM fidju.ride_events");
+        jdbc.update("DELETE FROM fidju.rides");
+        jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
+        sms.reset();
+        passenger = UUID.randomUUID();
+    }
+
+    @Test
+    void theLinkIsValidTwoHoursAndSentBySmsWithoutKeepingTheNumber(CapturedOutput output) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        Instant before = Instant.now();
+
+        String body = create(passenger, ride, UUID.randomUUID(), withPhone(RECIPIENT))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.smsSent").value(true))
+                .andReturn().getResponse().getContentAsString();
+
+        String token = JsonPath.read(body, "$.token");
+        String url = JsonPath.read(body, "$.url");
+        Instant expiresAt = Instant.parse(JsonPath.read(body, "$.expiresAt"));
+        assertThat(token).matches("[A-Za-z0-9_-]{43}");
+        assertThat(url).isEqualTo("https://suivi.example.test/" + token);
+        assertThat(expiresAt).isBetween(
+                before.plus(Duration.ofHours(2)).minusSeconds(1), Instant.now().plus(Duration.ofHours(2)));
+        assertThat(sms.shareLinks())
+                .containsExactly(new RecordingSmsGateway.Sent(RECIPIENT, "Texte de test : " + url));
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM fidju.ride_share_links");
+        assertThat(row.keySet())
+                .containsExactlyInAnyOrder("id", "ride_id", "token_hash", "created_at", "expires_at");
+        assertThat((byte[]) row.get("token_hash"))
+                .isEqualTo(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        assertThat(jdbc.queryForObject("SELECT response_body FROM fidju.ride_idempotent_requests", String.class))
+                .contains(token)
+                .doesNotContain("700000042");
+        assertThat(output.getAll()).doesNotContain("700000042").doesNotContain(token);
+    }
+
+    @Test
+    void withoutANumberNoSmsIsSent() throws Exception {
+        create(passenger, insertRide(passenger, "RECHERCHE"), UUID.randomUUID(), null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.smsSent").value(false));
+        assertThat(sms.shareLinks()).isEmpty();
+    }
+
+    @Test
+    void anSmsThatDoesNotLeaveStillCreatesTheLink(CapturedOutput output) throws Exception {
+        create(passenger, insertRide(passenger, "RECHERCHE"), UUID.randomUUID(), withPhone(UNLISTED))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.smsSent").value(false));
+
+        assertLinks(1);
+        assertThat(output.getAll()).doesNotContain("700000043");
+    }
+
+    @Test
+    void aReplayCreatesNoSecondLinkAndSendsNoSecondSms() throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        UUID key = UUID.randomUUID();
+        String first = create(passenger, ride, key, withPhone(RECIPIENT))
+                .andReturn().getResponse().getContentAsString();
+
+        String second = create(passenger, ride, key, withPhone(RECIPIENT))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat((String) JsonPath.read(second, "$.token")).isEqualTo(JsonPath.read(first, "$.token"));
+        assertLinks(1);
+        assertThat(sms.shareLinks()).hasSize(1);
+        create(passenger, ride, key, null)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TERMINEE", "PAYEE", "ANNULEE"})
+    void aFinishedRideIsNotShared(String finished) throws Exception {
+        create(passenger, insertRide(passenger, finished), UUID.randomUUID(), withPhone(RECIPIENT))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RIDE_NOT_ACTIVE"));
+
+        assertLinks(0);
+        assertThat(sms.shareLinks()).isEmpty();
+    }
+
+    @Test
+    void anUnknownRideAndAnotherPassengersRideGetTheSameAnswer() throws Exception {
+        UUID others = insertRide(UUID.randomUUID(), "RECHERCHE");
+        for (UUID ride : new UUID[] {others, UUID.randomUUID()}) {
+            create(passenger, ride, UUID.randomUUID(), null)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                    .andExpect(jsonPath("$.detail").value("Course inconnue."));
+        }
+        assertLinks(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET"})
+    void onlyPassengersShare(String role) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        mvc.perform(post(path(ride))
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden());
+        assertLinks(0);
+    }
+
+    @Test
+    void aTokenAndAKeyAreRequiredAndTheNumberIsValidated() throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        mvc.perform(post(path(ride)).header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path(ride))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(passenger)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_MISSING"));
+        create(passenger, ride, UUID.randomUUID(), withPhone("700000042"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("recipientPhone"));
+        assertLinks(0);
+    }
+
+    @Test
+    void theLimitsRefuseWithoutMemorisingTheRefusal() throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        create(passenger, ride, UUID.randomUUID(), null).andExpect(status().isCreated());
+        create(passenger, ride, UUID.randomUUID(), null).andExpect(status().isCreated());
+        UUID key = UUID.randomUUID();
+
+        create(passenger, ride, key, withPhone(RECIPIENT))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        assertLinks(2);
+        assertThat(sms.shareLinks()).isEmpty();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.ride_idempotent_requests WHERE idempotency_key = ?",
+                        Integer.class,
+                        key))
+                .isZero();
+    }
+
+    /** Plafond par passager : les liens de ses courses précédentes comptent. */
+    @Test
+    void thePassengerLimitSpansHisRides() throws Exception {
+        UUID first = insertRide(passenger, "RECHERCHE");
+        create(passenger, first, UUID.randomUUID(), null).andExpect(status().isCreated());
+        create(passenger, first, UUID.randomUUID(), null).andExpect(status().isCreated());
+        jdbc.update("UPDATE fidju.rides SET status = 'PAYEE' WHERE id = ?", first);
+        UUID second = insertRide(passenger, "RECHERCHE");
+        create(passenger, second, UUID.randomUUID(), null).andExpect(status().isCreated());
+
+        create(passenger, second, UUID.randomUUID(), null).andExpect(status().isTooManyRequests());
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    /** Course d'app écrite directement ; une course annulée porte son annulation (rides_cancellation_ck). */
+    private UUID insertRide(UUID owner, String status) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        boolean cancelled = status.equals("ANNULEE");
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, passenger_id, pickup_point,"
+                        + " dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, created_at) VALUES (?, 'APP', ?, 1, 1, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', now())",
+                id,
+                cancelled ? "RECHERCHE" : status,
+                owner,
+                fare);
+        if (cancelled) {
+            jdbc.update(
+                    "UPDATE fidju.rides SET status = 'ANNULEE', cancelled_at = created_at,"
+                            + " cancelled_by_user_id = ?, cancelled_by_role = 'OPERATOR',"
+                            + " cancellation_reason = 'Motif fictif', cancelled_from_status = 'RECHERCHE' WHERE id = ?",
+                    UUID.randomUUID(),
+                    id);
+        }
+        return id;
+    }
+
+    private void assertLinks(int expected) {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_share_links", Integer.class))
+                .isEqualTo(expected);
+    }
+
+    private static String path(UUID ride) {
+        return "/api/v1/rides/" + ride + "/share-links";
+    }
+
+    private static String withPhone(String phone) {
+        return "{\"recipientPhone\":\"" + phone + "\"}";
+    }
+
+    private static String bearer(UUID subject) {
+        return TestTokens.tokenFor("PASSENGER").subject(subject.toString()).bearer();
+    }
+
+    private ResultActions create(UUID caller, UUID ride, UUID key, String body) throws Exception {
+        var request = post(path(ride))
+                .header(HttpHeaders.AUTHORIZATION, bearer(caller))
+                .header("Idempotency-Key", key.toString());
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        return mvc.perform(request);
+    }
+}

@@ -132,6 +132,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V68__account_deletion_back_office.sql` (L1-ACC-03, partie 2, issue #93) | `account_deletion_requests`, `account_deletion_events` | référence, date de réception et auteur des demandes reçues par courriel ; référence au journal |
 | `V69__ride_promo_code.sql` (L1-PRC-02, partie 3, issue #818) | `rides` (colonne `promo_code`) | code appliqué à la création, figé sur la course ; jamais sur une course hélée, montant dû d'au moins 1 XOF avec un code (`rides_promo_code_ck`) |
 | `V70__driver_settings.sql` (issue #838) | `driver_settings`, `driver_settings_changes` | paramètres du module chauffeurs, une seule ligne, aucune valeur par défaut, préavis d'au moins 1 jour et tolérance d'au moins 0 minute ; journal des modifications **en ajout seul** pour `fidju_app` (`afterMigrate.sql`), durée de conservation non fixée |
+| `V72__ride_share_links.sql` (L1-RID-04, issue #822 ; V71 est prise par une autre pull request) | `ride_share_links` | liens de partage du trajet : condensat SHA-256 du jeton, course (`ON DELETE CASCADE`), création et échéance ; ni jeton, ni numéro du proche ; `fidju_app` sans `UPDATE` ni `TRUNCATE` (`afterMigrate.sql`) |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -1024,6 +1025,26 @@ Aucune réponse REST destinée à un jeton qui porte le rôle `DRIVER` (même av
 - **Règle unique de décision** : `PassengerAccountMask.appliesTo(rôles)` ; `RideReader` et `PaymentReader` (routes de lecture partagées avec le back-office) l'appellent, et la première réponse comme le rejeu suivent la même décision. Tout jeton qui porte `DRIVER` reçoit la vue du chauffeur, même s'il porte aussi un rôle du back-office (`OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`) : option A, choix écrit du product owner titulaire du 27 novembre 2026 (PR #439). `acceptDispatchOffer`, route réservée à `DRIVER`, rend toujours la vue du chauffeur. Il en va de même de `rateRide` et `triggerSafetyAlert`, routes réservées à `PASSENGER` et `DRIVER` (aucun accès au titre du back-office) : le rôle effectif de l'auteur décide (`SafetyRules.raisingRole`), à la réponse comme au rejeu (`SafetyRules.replayedFor`, qui lit `rater.role` ou `raisedBy.role` du corps mémorisé), même si le jeton du chauffeur porte aussi un rôle du back-office.
 - **`Payment.recordedBy.userId`** : clé absente pour un auteur passager vu du chauffeur (`PaymentView`) ; aucun paiement n'est enregistré par un passager aujourd'hui.
 - **Pas encore** (aucune émission réalisée aujourd'hui) : messages `/topic/rides/{rideId}/status` (filtre par session, `websocket.md` section 3.4).
+
+### Partage du trajet par lien (L1-RID-04, partie 1, issue #822)
+
+`POST /api/v1/rides/{rideId}/share-links` (`createRideShareLink`), rôle `PASSENGER`, `Idempotency-Key` obligatoire, corps facultatif `{"recipientPhone": "+221…"}`, `201` `RideShareLink`.
+
+- Course inconnue ou d'un autre compte : `404 RESOURCE_NOT_FOUND` ; course `TERMINEE`, `PAYEE` ou `ANNULEE` : `409 RIDE_NOT_ACTIVE`.
+- Échéance : création plus la validité, jamais modifiée. Jeton de 256 bits ; la base n'en garde que le condensat. La réponse mémorisée avec la clé d'idempotence le contient en clair pendant la conservation commune du module (30 jours, ADR 0047 ; le contrat écrit 72 heures).
+- SMS envoyé pendant la requête, par la politique d'envoi et la passerelle SMS ; `smsSent: false` s'il ne part pas, le lien est créé quand même. Le numéro n'est enregistré nulle part ; l'empreinte d'idempotence n'en retient que la forme masquée (la même clé avec un autre numéro aux mêmes deux derniers chiffres rejoue la réponse au lieu de `422`).
+- Plafonds sur une fenêtre glissante, par course et par passager : `429 RATE_LIMITED` avec `Retry-After`, jamais mémorisé. Partage fermé (une propriété manquante) : `429 RATE_LIMITED` sans `Retry-After`.
+
+| Variable | Propriété | Valeur par défaut |
+| --- | --- | --- |
+| `FIDJU_RIDE_SHARE_LINK_VALIDITY` | `fidju.ride.share-link.validity` | `2h` (décision du 28 décembre 2026) |
+| `FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE` | `fidju.ride.share-link.url-template` | aucune ; `https://…` avec `{token}` une fois (question 134) |
+| `FIDJU_RIDE_SHARE_LINK_MAX_PER_RIDE` | `fidju.ride.share-link.max-links-per-ride` | aucune (question 130) |
+| `FIDJU_RIDE_SHARE_LINK_MAX_PER_PASSENGER` | `fidju.ride.share-link.max-links-per-passenger` | aucune (question 130) |
+| `FIDJU_RIDE_SHARE_LINK_LIMIT_WINDOW` | `fidju.ride.share-link.limit-window` | aucune (question 130) |
+| `FIDJU_NOTIFICATION_SMS_SHARE_LINK_TEXT` | `fidju.notification.sms.share-link-text` | aucune ; `{url}` une fois, sans accent, 160 caractères avec l'adresse (question 132) ; absente : aucun SMS |
+
+Pas encore : `getSharedRide`, l'arrêt 15 minutes après `TERMINEE` ou `ANNULEE` (calculé à la lecture) et l'arrêt à la demande de suppression du compte.
 
 ## Module Sécurité (`sn.fidju.safety`)
 

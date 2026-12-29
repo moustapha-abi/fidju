@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -24,12 +25,30 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * ({@code sn.fidju.account.security}).
  */
 @RestControllerAdvice(
-        assignableTypes = {RideController.class, OperatorDispatchController.class, LandmarkController.class})
+        assignableTypes = {
+            RideController.class,
+            OperatorDispatchController.class,
+            LandmarkController.class,
+            RideShareLinkController.class
+        })
 class RideProblemHandler {
 
     @ExceptionHandler(RideException.class)
     public ResponseEntity<Map<String, Object>> rideError(RideException e, HttpServletRequest request) {
         return problem(e.code(), e.getMessage(), e.field(), request);
+    }
+
+    /** {@code 429 RATE_LIMITED}, avec {@code Retry-After} quand le délai est connu. */
+    @ExceptionHandler(RideRateLimitedException.class)
+    public ResponseEntity<Map<String, Object>> rateLimited(RideRateLimitedException e, HttpServletRequest request) {
+        ResponseEntity<Map<String, Object>> response = problem(e.code(), e.getMessage(), null, request);
+        if (e.retryAfterSeconds() == null) {
+            return response;
+        }
+        return ResponseEntity.status(response.getStatusCode())
+                .headers(response.getHeaders())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()))
+                .body(response.getBody());
     }
 
     /** {@code Idempotency-Key} absent (ou vide) sur une opération où il est obligatoire. */

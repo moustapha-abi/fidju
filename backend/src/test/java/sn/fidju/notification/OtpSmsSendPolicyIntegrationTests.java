@@ -216,6 +216,11 @@ class OtpSmsSendPolicyIntegrationTests {
             // Pas de SMS d'escalade dans ces tests.
         }
 
+        @Override
+        public void sendRideShareLink(PhoneNumber recipient, String text) {
+            // Pas de SMS de partage dans ces tests.
+        }
+
         List<SentCode> sent() {
             return List.copyOf(sent);
         }

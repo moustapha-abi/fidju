@@ -484,3 +484,8 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Liens de partage du trajet (L1-RID-04, V72). Un lien est écrit une fois : son échéance, sa course et le condensat de
+-- son jeton ne se réécrivent pas. fidju_app garde SELECT, INSERT et DELETE (effacement à venir), perd UPDATE et TRUNCATE.
+-- Une migration qui supprimerait ou renommerait ride_share_links adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_share_links FROM fidju_app;

@@ -106,6 +106,11 @@ class SmsOtpSenderTests {
             public void sendSafetyEscalation(PhoneNumber recipient, String text) {
                 throw new AssertionError("SMS d'escalade inattendu dans les tests du code de connexion.");
             }
+
+            @Override
+            public void sendRideShareLink(PhoneNumber recipient, String text) {
+                throw new AssertionError("SMS de partage inattendu dans les tests du code de connexion.");
+            }
         };
     }
 }
