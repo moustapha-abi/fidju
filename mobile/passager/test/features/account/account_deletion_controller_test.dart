@@ -86,6 +86,26 @@ void main() {
     expect(rig.wiped, isEmpty);
   });
 
+  test('le motif « compte désactivé » est oublié à la connexion suivante', () async {
+    rig.gateway.answers.add(const DeletionAlreadyRequested());
+    rig.gateway.during = () => rig.endSession(SessionEndReason.accountDisabled);
+    await controller().confirm();
+
+    expect(state().phase, DeletionPhase.closed);
+    expect(state().accountDisabled, isTrue);
+    await rig.session.controller.signIn(
+      SessionGrant(
+        accessToken: fakeJwt(otherUserId),
+        refreshToken: 'renouvellement-autre',
+        expiresIn: 300,
+        refreshExpiresIn: 2592000,
+      ),
+    );
+    controller().onSession(rig.session.session);
+
+    expect(state().accountDisabled, isFalse);
+  });
+
   test('un autre compte ne reprend ni le doute ni la clé', () async {
     rig.gateway.answers.addAll(<DeletionResult>[
       const DeletionUnconfirmed(),

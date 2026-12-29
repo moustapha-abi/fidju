@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../account/account_deletion_controller.dart';
+import '../account/account_deletion_state.dart';
 import '../alert/alert_status_strip.dart';
 import 'durations.dart';
 import 'login_controller.dart';
@@ -93,12 +95,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         !offlineBanner &&
         session is SessionExpired &&
         session.reason != SessionEndReason.accountDisabled;
+    // La suppression du compte ferme la session pour effacer : elle transmet alors le motif.
+    final bool closedAsDisabled = ref.watch(
+      accountDeletionProvider.select((DeletionState s) => s.accountDisabled),
+    );
     final bool accountDisabledBanner =
         !codeStep &&
         !offlineBanner &&
         login.error != LoginError.accountDisabled &&
-        session is SessionExpired &&
-        session.reason == SessionEndReason.accountDisabled;
+        (closedAsDisabled ||
+            (session is SessionExpired && session.reason == SessionEndReason.accountDisabled));
 
     return PopScope(
       canPop: !codeStep,

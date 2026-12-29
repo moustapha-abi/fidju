@@ -157,11 +157,15 @@ class AccountDeletionController extends Notifier<DeletionState> {
   Future<void> _close({required bool wipe}) async {
     final String? userId = _userId;
     _key = null;
+    // Lu avant l'effacement : la déconnexion remplace l'état de la session, motif compris.
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    final bool disabled =
+        session is SessionExpired && session.reason == SessionEndReason.accountDisabled;
     // Posé avant tout `await` : [ownsSessionEnd] doit déjà être vrai.
-    state = const DeletionState(phase: DeletionPhase.wiping);
+    state = DeletionState(phase: DeletionPhase.wiping, accountDisabled: disabled);
     if (wipe && userId != null) await _wipe(userId);
     if (!ref.mounted) return;
-    state = const DeletionState(phase: DeletionPhase.closed);
+    state = DeletionState(phase: DeletionPhase.closed, accountDisabled: disabled);
   }
 
   Future<void> _wipe(String userId) async {

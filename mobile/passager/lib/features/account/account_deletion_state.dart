@@ -30,6 +30,7 @@ class DeletionState {
     this.failed = false,
     this.doubt = false,
     this.delayDays,
+    this.accountDisabled = false,
   });
 
   final DeletionPhase phase;
@@ -43,6 +44,11 @@ class DeletionState {
 
   /// Délai d'effacement rendu avec l'acceptation ; `null` : non réglé.
   final int? delayDays;
+
+  /// La session a pris fin parce que le compte est désactivé (`403 ACCOUNT_DISABLED`).
+  /// L'effacement ferme ensuite la session, ce qui oublie ce motif : il est gardé ici pour que
+  /// l'écran du numéro le dise, jusqu'à la prochaine connexion.
+  final bool accountDisabled;
 
   @override
   String toString() => 'DeletionState(phase: ${phase.name}, failed: $failed, doubt: $doubt)';
