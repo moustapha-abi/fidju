@@ -133,6 +133,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V69__ride_promo_code.sql` (L1-PRC-02, partie 3, issue #818) | `rides` (colonne `promo_code`) | code appliqué à la création, figé sur la course ; jamais sur une course hélée, montant dû d'au moins 1 XOF avec un code (`rides_promo_code_ck`) |
 | `V70__driver_settings.sql` (issue #838) | `driver_settings`, `driver_settings_changes` | paramètres du module chauffeurs, une seule ligne, aucune valeur par défaut, préavis d'au moins 1 jour et tolérance d'au moins 0 minute ; journal des modifications **en ajout seul** pour `fidju_app` (`afterMigrate.sql`), durée de conservation non fixée |
 | `V72__ride_share_links.sql` (L1-RID-04, issue #822 ; V71 est prise par une autre pull request) | `ride_share_links` | liens de partage du trajet : condensat SHA-256 du jeton, course (`ON DELETE CASCADE`), création et échéance ; ni jeton, ni numéro du proche ; `fidju_app` sans `UPDATE` ni `TRUNCATE` (`afterMigrate.sql`) |
+| `V77__ride_share_link_token_retention_comments.sql` (L1-RID-04, issue #894 ; V74 à V76 sont prises par d'autres pull requests) | aucune (commentaires) | dit où le jeton d'un lien de partage est gardé en clair, et jusqu'à quand |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -152,6 +153,7 @@ Les tables `<module>_idempotent_requests` gardent, par appelant et par clé, la 
 
 - **Règle** : une ligne créée avant `maintenant - durée` (horloge du cœur, UTC) est supprimée ; une ligne créée exactement à la limite est gardée. Une durée nulle ou négative empêche le cœur de démarrer, avec un message qui nomme la propriété (format Spring des durées : `30d`, `P30D`, `24h`, `PT24H`).
 - **Effet** : après la suppression, un renvoi avec la même clé est traité comme une nouvelle requête.
+- **Lien de partage** (`createRideShareLink`, issue #894) : la réponse mémorisée porte le jeton et l'`url` en clair jusqu'à `expiresAt`. Ensuite, une passe par minute (`sn.fidju.ride.RideShareLinkResponseErasure`) les remplace par la valeur fixe `jeton-efface-lien-expire` ; un rejeu reçu après l'échéance rend déjà cette valeur. La ligne reste 30 jours : un renvoi avec la même clé ne crée ni second lien ni second SMS.
 - **Mécanisme** : la requête, le calcul de la limite et le journal sont communs (`sn.fidju.shared.IdempotentResponsePurge`, simple classe sans état propre au module) ; chaque module déclare sa table, sa durée et sa tâche, sans que `shared` connaisse une table d'un module. La future table commune de #115 recevra sa propre déclaration.
 - **Journal** : nombre de lignes, table, limite et durée ; jamais une clé, un appelant ni le contenu d'une réponse.
 - **Droits** : suppression sous `fidju_app`, qui a `DELETE` sur ces tables (`roles-coeur.sh` ; `afterMigrate.sql` ne le retire pas).
