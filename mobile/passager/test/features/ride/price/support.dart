@@ -87,6 +87,7 @@ ApiResponse estimateResponse({
   int discount = 0,
   int? due,
   String id = estimateId,
+  String? promoCode,
 }) => ApiResponse(
   status: 201,
   headers: const <String, String>{},
@@ -95,7 +96,7 @@ ApiResponse estimateResponse({
     'priceXof': price,
     'currency': 'XOF',
     'fareId': '0f1e2d3c-4b5a-4968-8776-655443322110',
-    'promoCode': null,
+    'promoCode': promoCode,
     'discountXof': discount,
     'amountDueXof': due ?? price - discount,
     'pickup': pickupPoint.toJson(),
