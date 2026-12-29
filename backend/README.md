@@ -129,7 +129,8 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V65__account_deletion_requests.sql` (L1-ACC-03, partie 1, issue #93) | `account_deletion_requests`, `account_deletion_events` | demandes de suppression de compte passager (canal, statut, échéance, dernier échec), une seule en cours par compte ; journal d'audit **en ajout seul** pour `fidju_app` (`UPDATE`, `DELETE` et `TRUNCATE` retirés par `afterMigrate.sql` ; la purge, une fois la durée fixée, rendra `DELETE` par une migration) ; ni numéro ni nom |
 | `V66__payment_wave_webhook.sql` (L1-PAY-02, issue #268) | `payment_wave_webhook_events`, `payments` (colonnes `failure_reason`, `reconciliation_required_at`) | un événement Wave par identifiant (clé primaire), suite donnée contrôlée ; aucune donnée de compte Wave ; motif d'échec seulement sur un paiement `FAILED` |
 | `V67__promo_code_redemptions.sql` (L1-PRC-02, partie 2, issue #818) | `promo_code_redemptions`, `price_estimates` (colonne `promo_code_id`) | code porté par l'estimation (montant dû d'au moins 1 XOF avec un code) ; journal des usages, un par course (`promo_code_redemptions_ride_uk`), `APPLIED` ou `RELEASED` ; passager désigné par son compte (app) ou par le numéro du client (opérateur) |
-| `V69__ride_promo_code.sql` (L1-PRC-02, partie 3, issue #818) | `rides` (colonne `promo_code`) | code appliqué à la création, figé sur la course ; jamais sur une course hélée, montant dû d'au moins 1 XOF avec un code (`rides_promo_code_ck`) ; `V68` réservée ailleurs |
+| `V68__account_deletion_back_office.sql` (L1-ACC-03, partie 2, issue #93) | `account_deletion_requests`, `account_deletion_events` | référence, date de réception et auteur des demandes reçues par courriel ; référence au journal |
+| `V69__ride_promo_code.sql` (L1-PRC-02, partie 3, issue #818) | `rides` (colonne `promo_code`) | code appliqué à la création, figé sur la course ; jamais sur une course hélée, montant dû d'au moins 1 XOF avec un code (`rides_promo_code_ck`) |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -821,13 +822,16 @@ Dans une transaction : verrou consultatif de l'annuaire (le même que `createUse
 
 Routes (rôle `PASSENGER`) : `getAccountDeletionTerms` (`GET /api/v1/me/deletion-terms`) et `requestMyAccountDeletion` (`POST /api/v1/me/deletion-request`, `Idempotency-Key` obligatoire, `202`). La demande est refusée pour une course active (`409 ACCOUNT_DELETION_RIDE_IN_PROGRESS`) ou une course impayée encore dans « Courses non payées » (`409 ACCOUNT_DELETION_RIDE_UNPAID`). Acceptée, elle désactive aussitôt le compte dans le cœur et publie `PassengerAccountDeactivated` ; la désactivation dans Keycloak et la révocation des sessions suivent, avec reprise automatique. Tables `account_deletion_requests` et `account_deletion_events` (journal en ajout seul), migration `V65__account_deletion_requests.sql`.
 
+Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué. Reste à livrer : `lookUpPassengerAccount` et l'effacement à l'échéance.
+
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
 | `processing-delay-days` | `FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS` | vide | délai de traitement en jours ; aucune valeur décidée : `processingDelayDays` et `erasureDueAt` valent `null` |
 | `accounting-records-retention-months` | `FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS` | vide | conservation des pièces comptables en mois ; aucune valeur décidée : `null` |
+| `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
 | `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak en échec |
 
-Pas encore fait (parties suivantes) : effacement à l'échéance, routes du support, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
+Pas encore fait (parties suivantes) : effacement à l'échéance, `lookUpPassengerAccount`, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
 
 ## Module Chauffeurs : prise et fin de service (`sn.fidju.driver`)
 

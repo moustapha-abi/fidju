@@ -19,19 +19,27 @@ final class UserCursor {
 
     private static final String KIND = "u1";
     private static final int UUID_LENGTH = 36;
-    private static final int VALUE_START = KIND.length() + 1 + UUID_LENGTH + 1;
 
     private UserCursor() {}
 
     record Key(Instant createdAt, UUID id) {}
 
     static String of(Instant createdAt, UUID id) {
-        String raw = KIND + ":" + id + ":" + createdAt;
+        return of(KIND, createdAt, id);
+    }
+
+    /** Même forme pour une autre liste du module ; {@code kind} distingue les listes. */
+    static String of(String kind, Instant createdAt, UUID id) {
+        String raw = kind + ":" + id + ":" + createdAt;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Clé du curseur, ou {@code null} pour la première page (curseur absent ou vide). */
     static Key read(String cursor) {
+        return read(KIND, cursor);
+    }
+
+    static Key read(String kind, String cursor) {
         if (cursor == null || cursor.isEmpty()) {
             return null;
         }
@@ -44,16 +52,17 @@ final class UserCursor {
         } catch (IllegalArgumentException e) {
             throw invalid();
         }
-        if (raw.length() <= VALUE_START || !raw.startsWith(KIND + ":") || raw.charAt(VALUE_START - 1) != ':') {
+        int valueStart = kind.length() + 1 + UUID_LENGTH + 1;
+        if (raw.length() <= valueStart || !raw.startsWith(kind + ":") || raw.charAt(valueStart - 1) != ':') {
             throw invalid();
         }
-        String idText = raw.substring(KIND.length() + 1, VALUE_START - 1);
+        String idText = raw.substring(kind.length() + 1, valueStart - 1);
         try {
             UUID id = UUID.fromString(idText);
             if (!id.toString().equals(idText)) {
                 throw invalid();
             }
-            return new Key(Instant.parse(raw.substring(VALUE_START)), id);
+            return new Key(Instant.parse(raw.substring(valueStart)), id);
         } catch (IllegalArgumentException | DateTimeParseException e) {
             throw invalid();
         }
