@@ -254,8 +254,10 @@ class AccountDeletionRepository {
      */
     void deleteLoginTraces(PhoneNumber phoneNumber) {
         MapSqlParameterSource parameters = new MapSqlParameterSource("phoneNumber", phoneNumber.value());
-        jdbc.update("DELETE FROM fidju.otp_requests WHERE phone_number = :phoneNumber", parameters);
+        // Même ordre de verrous que OtpService (état du numéro d'abord, puis ses demandes), pour éviter un
+        // interblocage avec une demande ou une vérification de code concurrente.
         jdbc.update("DELETE FROM fidju.otp_phone_states WHERE phone_number = :phoneNumber", parameters);
+        jdbc.update("DELETE FROM fidju.otp_requests WHERE phone_number = :phoneNumber", parameters);
         jdbc.update("DELETE FROM fidju.account_idempotent_requests WHERE caller_id = :callerId"
                         + " AND operation = :operation",
                 new MapSqlParameterSource()
