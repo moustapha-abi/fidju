@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/receipt/receipt_sms_sender.dart';
 
@@ -17,6 +20,14 @@ const String _folder = '../../../../../docs/design/captures/2026-12-29-passager-
 Future<void> _shoot(WidgetTester tester, String name) async {
   expect(tester.takeException(), isNull);
   if (!_capture) return;
+  await tester.runAsync(() async {
+    final BuildContext context = tester.element(find.byType(Navigator).first);
+    // Le logo est une image du paquet partagé : décodé avant la capture.
+    await precacheImage(
+      const AssetImage('assets/logo/logo-fidju-sans-slogan.png', package: 'fidju_shared'),
+      context,
+    );
+  });
   await tester.pump(const Duration(milliseconds: 300));
   await expectLater(find.byKey(captureFrameKey), matchesGoldenFile('$_folder/$name.png'));
 }
@@ -53,6 +64,16 @@ void main() {
       await _shoot(tester, file);
     });
   }
+
+  testWidgets('capture : envoi en cours', (WidgetTester tester) async {
+    final FakeReceiptSmsSender sms = FakeReceiptSmsSender()..gate = Completer<void>();
+    await open(tester, sms);
+    await tapKey(tester, smsKey);
+    await pumpFrames(tester);
+    await _shoot(tester, '08-envoi-en-cours');
+    sms.gate!.complete();
+    await pumpFrames(tester);
+  });
 
   testWidgets('capture : limite, texte à 130 %', (WidgetTester tester) async {
     final FakeReceiptSmsSender sms = FakeReceiptSmsSender()

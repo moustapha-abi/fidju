@@ -98,6 +98,14 @@ void main() {
       await ask(tester);
 
       expect(find.text(message), findsOneWidget);
+      expect(
+        tester
+            .widget<StatusBanner>(find.byKey(const ValueKey<String>('receipt-sms-refused')))
+            .variant,
+        failure == ReceiptSmsFailure.limited
+            ? StatusBannerVariant.warning
+            : StatusBannerVariant.error,
+      );
       expect(find.byKey(smsKey), retry ? findsOneWidget : findsNothing);
       expect(find.byKey(cardKey), findsOneWidget);
     });

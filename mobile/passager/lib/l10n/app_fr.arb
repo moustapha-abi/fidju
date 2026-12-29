@@ -1861,7 +1861,7 @@
   "@receiptSmsKeptPending": {
     "description": "Demande en file locale, en attente d'un nouvel essai."
   },
-  "receiptSmsLimited": "Envoi par SMS impossible pour le moment : limite d’envois atteinte ou service pas encore ouvert. Réessayez plus tard.",
+  "receiptSmsLimited": "Envoi par SMS impossible pour le moment. Réessayez plus tard.",
   "@receiptSmsLimited": {
     "description": "Réponse 429 : demande abandonnée, à refaire par le passager."
   },

@@ -60,7 +60,10 @@ class ReceiptSmsSection extends ConsumerWidget {
       ReceiptSmsPhase.refused => StatusBanner(
         key: const ValueKey<String>('receipt-sms-refused'),
         message: _failureText(l10n, state.failure!),
-        variant: StatusBannerVariant.error,
+        // Une limite n'est pas une panne : avertissement.
+        variant: state.failure == ReceiptSmsFailure.limited
+            ? StatusBannerVariant.warning
+            : StatusBannerVariant.error,
       ),
     };
     final bool button = switch (state.phase) {
