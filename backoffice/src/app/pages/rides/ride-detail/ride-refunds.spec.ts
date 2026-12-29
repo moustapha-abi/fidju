@@ -138,6 +138,21 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
     await click('refund-check');
   }
 
+  /** Récapitulatif de la demande refusée : paiement, montant et motif. */
+  function expectRefusalRecap(): void {
+    const recap = byId('refund-refusal-recap')!;
+    expect([...recap.querySelectorAll('dt')].map(text)).toEqual([
+      fr.rides.detail.refunds.paidWith,
+      fr.rides.detail.refunds.amount,
+    ]);
+    const values = [...recap.querySelectorAll('dd')].map(text);
+    expect(values[0]).toBe('Wave');
+    expect(values[1]).toContain('500');
+    const reason = recap.nextElementSibling!;
+    expect(text(reason.querySelector('.refund-label'))).toBe(fr.rides.detail.refunds.reason);
+    expect(text(reason.querySelector('.refund-text'))).toBe('Course facturée par erreur');
+  }
+
   describe('rôles et conditions de l’action', () => {
     for (const role of ['SUPPORT', 'ADMIN'] as const) {
       it(`offre « Rembourser » et l’historique au rôle ${role}`, async () => {
@@ -275,7 +290,9 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
         ],
       );
 
-      expect(text(byId('ride-refunds'))).toContain('Tracé à la main');
+      expect(text(byId('ride-refund-payment'))).toBe('Wave');
+      expect(text(byId('ride-refund-mode'))).toBe('Tracé à la main');
+      expect(text(byId('ride-refunds'))).toContain('Paiement remboursé');
       expect(text(byId('ride-refund-details'))).toBe('Espèces remises au bureau');
       expect(text(byId('ride-refund-by'))).toBe('Support Démo');
       expect(root.innerHTML).not.toContain('u-secret');
@@ -372,6 +389,7 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
       first.error(new ProgressEvent('error'));
       await settle();
       expect(text(byId('refund-refusal'))).toContain('n’est pas arrivée');
+      expectRefusalRecap();
 
       await click('refund-resend');
       const second = request(CREATE_URL);
@@ -427,6 +445,7 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
         await settle();
 
         expect(text(byId('refund-refusal'))).toContain(message);
+        expectRefusalRecap();
         expect(root.textContent).not.toContain('DETAIL-SERVEUR');
         expectNoBackHome(root);
       });
@@ -441,6 +460,7 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
       });
       await settle();
 
+      expectRefusalRecap();
       await click('refund-by-hand');
       expect(root.querySelector<HTMLTextAreaElement>('#refund-reason')!.value).toContain(
         'Course facturée par erreur',
@@ -455,6 +475,7 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
       await settle();
 
       expect(text(byId('refund-refusal'))).toContain(fr.rides.detail.refunds.refusal.forbidden);
+      expectRefusalRecap();
       expectBackHome(root);
     });
 

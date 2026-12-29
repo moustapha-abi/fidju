@@ -230,6 +230,22 @@
         @if (failure.adviceKey) {
           <p class="refund-advice">{{ failure.adviceKey | translate }}</p>
         }
+        @if (body(); as request) {
+          <dl class="recap" data-testid="refund-refusal-recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+              <dd>{{ paymentKey(current) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.amount' | translate }}</dt>
+              <dd>{{ 'rides.amount' | translate: { amount: (request.amountXof | fjInteger) } }}</dd>
+            </div>
+          </dl>
+          <div>
+            <p class="refund-label">{{ 'rides.detail.refunds.reason' | translate }}</p>
+            <p class="refund-text" [textContent]="request.reason"></p>
+          </div>
+        }
         <div class="form-actions refund-refusal-actions">
           @switch (failure.action) {
             @case ('reread') {

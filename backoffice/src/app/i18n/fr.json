@@ -1474,8 +1474,8 @@
           "CALL_INTERRUPTED": "L’envoi à Wave a été interrompu côté FIDJU.",
           "unknown": "Cause non précisée."
         },
-        "unconfirmedHelp": "L’argent est peut-être parti. Le montant reste réservé\u00a0: aucune autre demande n’est possible tant que Wave n’a pas répondu.",
-        "payment": "Paiement",
+        "unconfirmedHelp": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. Le montant reste réservé\u00a0: aucune autre demande n’est possible tant que Wave n’a pas répondu.",
+        "payment": "Paiement remboursé",
         "requestedAt": "Demandé le",
         "succeededAt": "Effectué le",
         "failedAt": "Échec le",

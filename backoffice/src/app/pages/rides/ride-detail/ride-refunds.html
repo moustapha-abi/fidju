@@ -79,7 +79,11 @@
           <dl class="payment-amounts refund-rows">
             <div class="recap-item">
               <dt>{{ 'rides.detail.refunds.payment' | translate }}</dt>
-              <dd>{{ methodKey(card) | translate }} · {{ modeKey(refund.mode) | translate }}</dd>
+              <dd data-testid="ride-refund-payment">{{ methodKey(card) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.modeLabel' | translate }}</dt>
+              <dd data-testid="ride-refund-mode">{{ modeKey(refund.mode) | translate }}</dd>
             </div>
             <div class="recap-item">
               <dt>{{ 'rides.detail.refunds.requestedAt' | translate }}</dt>
