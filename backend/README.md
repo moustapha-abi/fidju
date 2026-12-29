@@ -127,6 +127,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V63__payment_wave_checkout.sql` (L1-PAY-02, issue #268 ; V60 et V62 sont prises par d'autres pull requests) | `payments` (colonnes `provider_reference`, `checkout_url`, `expires_at`) | référence, lien et expiration de la session d'un paiement en ligne seulement (`payments_provider_session_ck`) ; lien présent seulement sur un paiement `PENDING` ; référence unique ; au plus un paiement en ligne `PENDING` par course ; un paiement en ligne `PENDING` a toujours une expiration (`payments_online_pending_expiry_ck`) |
 | `V64__promo_codes.sql` (L1-PRC-02, partie 1, issue #818) | `promo_codes`, `promo_code_changes` | codes promotionnels et journal de leurs modifications : code unique en majuscules, de 6 à 30 caractères (`promo_codes_code_ck`), montant d'au moins 1 XOF ou pourcentage de 1 à 99 (`promo_codes_discount_ck`) ; la comparaison du montant au tarif est faite par le cœur ; droits réduits par `afterMigrate.sql` (voir « Codes promotionnels ») |
 | `V65__account_deletion_requests.sql` (L1-ACC-03, partie 1, issue #93) | `account_deletion_requests`, `account_deletion_events` | demandes de suppression de compte passager (canal, statut, échéance, dernier échec), une seule en cours par compte ; journal d'audit **en ajout seul** pour `fidju_app` (`UPDATE`, `DELETE` et `TRUNCATE` retirés par `afterMigrate.sql` ; la purge, une fois la durée fixée, rendra `DELETE` par une migration) ; ni numéro ni nom |
+| `V66__payment_wave_webhook.sql` (L1-PAY-02, issue #268) | `payment_wave_webhook_events`, `payments` (colonnes `failure_reason`, `reconciliation_required_at`) | un événement Wave par identifiant (clé primaire), suite donnée contrôlée ; aucune donnée de compte Wave ; motif d'échec seulement sur un paiement `FAILED` |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -1064,15 +1065,15 @@ L1-PAY-01, partie 1 (issue #199) : encaissement en espèces d'une course termin�
 - **Déclaration « payé par Wave » par le QR fixe du marchand** (`declareWaveQrPayment`, L1-RID-03, issue #561 ; ADR 0081 et 0082 ; contrat 3.21.0 ; V53) : rôle `DRIVER` seul (filtre de sécurité, puis `@PreAuthorize`), `Idempotency-Key` obligatoire, corps `amountXof` (entier JSON) et `occurredAt` (obligatoire, date-time avec fuseau). Course lue et verrouillée par le module Courses ; inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette appelante : `404 RESOURCE_NOT_FOUND` ; puis, dans cet ordre : `409 PAYMENT_ALREADY_COMPLETED` (course `PAYEE`, quel que soit le mode), `409 PAYMENT_NOT_ALLOWED_IN_STATUS` (autre statut que `TERMINEE`), `422 PAYMENT_PROVIDER_NOT_AVAILABLE` (réglage « paiement Wave par QR fixe actif » inactif, voir « Réglage du paiement Wave par QR fixe »), `422 PAYMENT_AMOUNT_MISMATCH` (montant différent de `amountDueXof`, en dessous comme au-dessus). Aucun refus ne dépend de l'origine de la course. Écritures, dans une seule transaction : paiements Wave `PENDING` de la course annulés (`CANCELLED`, révision avancée, `PaymentRepository#cancelPendingWaveOfRide`) ; paiement `SUCCEEDED` (`method` `WAVE`, `channel` `MERCHANT_QR_DECLARATION`, `providerReference` nul, `occurred_at` = `declaredAt`, `created_at` et `completed_at` = heure du serveur, auteur, service, véhicule et immatriculation et numéro de flotte du véhicule à la déclaration, clé d'idempotence) ; course `PAYEE` par `RidePaymentUpdates.applySucceededPayment`, qui publie `PAYMENT_STATUS_CHANGED` (paiements annulés), `PAYMENT_RECEIVED` puis `RIDE_STATUS_CHANGED`, à la même révision de course. `Ride.paymentMethod` n'est pas modifié. Aucun appel à `CashHandovers` : seules les espèces entrent dans la remise de caisse ; le montant est compté dans `mobileMoneyCollectedXof`. Aucune donnée du compte Wave du passager ni référence de transaction. Une déclaration reçue après la fermeture du service, après la validation de la remise, ou rejouée sous un autre chauffeur n'a aucune règle (question 79 du contrat, à décider).
 - **Canal du paiement** (V53) : `payments.channel` (`CASH_COLLECTION`, `ONLINE_CHECKOUT`, `MERCHANT_QR_DECLARATION`), rempli par le cœur et rattrapé à la lecture pour une ligne qui n'en a pas (règle de repli du contrat).
 - **Reçu d'une course payée** (`getRideReceipt`, L1-PAY-04, partie 1 ; V61 ; `evenements-modules.md`, section 3.8) : rôles `PASSENGER` (ses courses), `OPERATOR` et `SUPPORT` (toutes). Course inconnue ou hors périmètre : `404 RESOURCE_NOT_FOUND` ; course du périmètre pas encore `PAYEE` : `409 RIDE_NOT_PAID`. Le reçu est enregistré une fois par course, à la réception de `RideStatusChanged` vers `PAYEE` (`PaymentReceiptCreation`) ou, si l'événement n'est pas encore traité, à la première lecture autorisée (`INSERT ... ON CONFLICT (ride_id) DO NOTHING`). `issuedAt` est l'enregistrement du reçu ; `receiptNumber` est l'identifiant de la course (format non fixé). Règlement et montants figés ; heures et libellés lus sur la course, donc `null` après anonymisation. Pas encore : envoi par SMS (partie 2, avec `ReceiptQueries` et `RideReceiptSmsRequested`).
-- **Pas encore** : notification serveur de Wave (webhook), remboursements, envoi du reçu par SMS. L'encaissement en espèces, comme la déclaration par le QR fixe, annule le paiement Wave en ligne `PENDING`.
+- **Pas encore** : remboursements, envoi du reçu par SMS. L'encaissement en espèces, comme la déclaration par le QR fixe, annule le paiement Wave en ligne `PENDING`.
 
 ### Paiement Wave en ligne (L1-PAY-02, première partie)
 
 `POST /api/v1/payments/mobile-money` (`initiateMobileMoneyPayment`, passager de la course) crée une session de paiement
 Wave pour le montant dû d'une course `TERMINEE`, enregistre un paiement `PENDING` et rend son `checkoutUrl`. Le
 fournisseur vient de `FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER` : vide (fermé, `422 PAYMENT_PROVIDER_NOT_AVAILABLE`),
-`fake` (profil dev par défaut, aucune requête ne sort) ou `wave` (environnement de test de Wave seulement). La
-notification serveur de Wave n'est pas encore reçue : ne pas ouvrir ce paiement hors développement.
+`fake` (profil dev par défaut, aucune requête ne sort) ou `wave` (environnement de test de Wave seulement). Sa
+confirmation vient de la notification serveur (ci-dessous) : sans secret de webhook, aucun paiement n'est confirmé.
 
 La course peut être prévue en espèces : son mode prévu ne change pas. Tant que son dernier paiement mobile est un Wave
 en ligne `PENDING` à la session non expirée, la fermeture du service est refusée (`closeShift` et `closeShiftByManager`,
@@ -1089,6 +1090,29 @@ fournisseur n'en donne aucune et suit la même règle.
 Avec `wave`, obligatoires : `FIDJU_PAYMENT_WAVE_API_BASE_URL`, `FIDJU_PAYMENT_WAVE_API_KEY` (clé de test, jamais dans
 le dépôt), `FIDJU_PAYMENT_WAVE_SUCCESS_URL`, `FIDJU_PAYMENT_WAVE_ERROR_URL`. Facultatifs :
 `FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT` (3s), `FIDJU_PAYMENT_WAVE_READ_TIMEOUT` (8s).
+
+### Notification serveur de Wave (L1-PAY-02, migration V66)
+
+`POST /api/v1/payments/webhooks/wave` (`receiveWaveWebhook`) : sans jeton. L'en-tête `Wave-Signature`
+(`t=<secondes>,v1=<hex>`) doit porter le HMAC-SHA256 de l'horodatage suivi du corps brut, avec le secret
+`FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET` (vide : tout est refusé), et l'horodatage dater de 5 minutes au plus
+(`fidju.payment.wave.webhook.tolerance`). Sinon `401 WEBHOOK_SIGNATURE_INVALID`, rien n'est traité. Corps illisible ou
+de plus de 64 Kio : `400 WEBHOOK_PAYLOAD_INVALID`.
+
+Le format de la charge utile est **supposé** (compte marchand non ouvert, L0-H3), lu par la seule classe
+`WaveWebhookEvent` : `id`, `type` (`checkout.session.completed` avec `data.payment_status` à `succeeded`,
+`checkout.session.payment_failed`), `data.id`, `data.amount`, `data.currency`, `data.transaction_id`,
+`data.last_payment_error.code`. Tout autre type est accusé sans traitement, remboursements compris.
+
+- Un identifiant d'événement déjà reçu : `200` avec `duplicate: true`, rien n'est refait
+  (`payment_wave_webhook_events`, suite donnée dans `outcome`).
+- Succès au montant du paiement et en XOF : paiement `SUCCEEDED`, course `PAYEE`, messages `PAYMENT_STATUS_CHANGED`,
+  `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED`. Montant ou devise différents : rien n'est appliqué (`AMOUNT_MISMATCH`), mais le paiement est mis en rapprochement (un débit est possible).
+- Succès d'un paiement `CANCELLED`, `EXPIRED` ou `FAILED` : paiement `SUCCEEDED`, mis en rapprochement
+  (`payments.reconciliation_required_at`, aucune route ne le montre encore).
+- Échec : paiement `FAILED` avec son code dans `failureReason`, la course reste `TERMINEE`.
+
+À rapprocher à la main : paiements marqués et événements `UNKNOWN_SESSION`.
 
 ### Réglage du paiement Wave par QR fixe (L1-RID-03, issue #634 ; ADR 0089 ; contrat 3.26.0)
 
@@ -1354,6 +1378,8 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 
 | Test | Vérifie |
 | --- | --- |
+| `payment.WaveSignatureVerifierTests`, `payment.WaveWebhookEventTests` | signature `Wave-Signature` (secret, corps, tolérance, en-tête absent ou mal formé, sans secret) et lecture de la charge utile supposée ; sans base |
+| `payment.WaveWebhookApiIntegrationTests` | `receiveWaveWebhook` sur la vraie base : succès et doublon, signature fausse, absente ou trop ancienne, montant ou devise différents, deux livraisons simultanées, succès après un encaissement ou une session expirée, échec puis succès, session ou type inconnus |
 | `FidjuApplicationTests` | le contexte Spring démarre sur la base de test : migrations appliquées, schéma validé par Hibernate |
 | `shared.IdGeneratorTests` | UUID version 7, variante RFC, heure de création incluse, strictement croissants (même dans une milliseconde), uniques entre fils d'exécution |
 | `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat, caractères de contrôle refusés), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; révocation (heure du cœur, association gardée, date de la première révocation gardée, `404`), association d'une tablette révoquée refusée avant les autres règles, dissociation admise ; sans base ; relevé initial écrit à la création (valeur, auteur `FLEET_MANAGER` ou `ADMIN`, heure de création, 0 km), rien d'écrit sans auteur identifié, sur une immatriculation prise ou un champ invalide |

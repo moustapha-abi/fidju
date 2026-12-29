@@ -83,8 +83,12 @@
  * est {@code PENDING} et sa session non expirée, la fermeture du service est refusée ({@code PaymentPendingWaveRides},
  * SPI {@link sn.fidju.driver.ShiftWavePayments}).
  *
- * <p>Pas encore : notification serveur de Wave (confirmation, échec, confirmation tardive), remboursements, envoi du reçu
- * par SMS.
+ * <p>L1-PAY-02, notification serveur de Wave ({@code POST /api/v1/payments/webhooks/wave}, {@code receiveWaveWebhook},
+ * migration V66) : route sans jeton, signature du corps brut ({@code WaveSignatureVerifier}), traitement idempotent par
+ * identifiant d'événement ({@code WaveWebhookService}) ; succès, échec et confirmation tardive, mise en rapprochement
+ * interne ({@code payments.reconciliation_required_at}).
+ *
+ * <p>Pas encore : résultat d'un remboursement notifié, remboursements, envoi du reçu par SMS.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
  * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}
