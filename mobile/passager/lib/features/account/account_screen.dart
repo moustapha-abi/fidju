@@ -20,7 +20,7 @@ final accountPhoneProvider = FutureProvider.autoDispose<String?>((Ref ref) async
   return ref.watch(accountGatewayProvider).phoneNumber();
 });
 
-/// `+221771234567` écrit « +221 77 123 45 67 », sans coupure de ligne.
+/// `+221770000012` (numéro fictif) écrit « +221 77 000 00 12 », sans coupure de ligne.
 String formatAccountNumber(String number) {
   final RegExpMatch? parts = RegExp(
     r'^\+221([0-9]{2})([0-9]{3})([0-9]{2})([0-9]{2})$',
@@ -104,15 +104,15 @@ class AccountScreen extends ConsumerWidget {
                   ),
                   child: Row(
                     children: <Widget>[
-                      const ExcludeSemantics(child: Icon(Icons.delete_outline)),
+                      const ExcludeSemantics(child: Icon(Icons.delete_outline, size: 24)),
                       const SizedBox(width: FidjuSpacing.lg),
                       Expanded(
                         child: Text(
                           l10n.accountDeleteEntry,
-                          style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                          style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                         ),
                       ),
-                      const ExcludeSemantics(child: Icon(Icons.chevron_right)),
+                      const ExcludeSemantics(child: Icon(Icons.chevron_right, size: 24)),
                     ],
                   ),
                 ),

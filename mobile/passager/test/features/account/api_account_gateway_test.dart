@@ -74,6 +74,7 @@ void main() {
 
   test('autres réponses : déjà demandée, non confirmée ou rien d\'enregistré', () async {
     expect(await problem(409, 'ACCOUNT_DELETION_IN_PROGRESS'), isA<DeletionAlreadyRequested>());
+    expect(await problem(403, 'ACCOUNT_DISABLED'), isA<DeletionAlreadyRequested>());
     expect(await problem(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'), isA<DeletionUnconfirmed>());
     expect(await problem(408, 'TIMEOUT'), isA<DeletionUnconfirmed>());
     for (final (int status, String code, bool kept) in <(int, String, bool)>[

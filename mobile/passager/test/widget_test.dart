@@ -42,7 +42,7 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text(fr.appTitle), findsOneWidget);
+    expect(find.bySemanticsLabel(fr.homeLogoLabel), findsOneWidget);
     expect(find.text(fr.homeTagline), findsOneWidget);
     expect(find.text(fr.homeStatus), findsOneWidget);
     expect(fr.currentLanguage, 'Langue\u00a0: français');

@@ -20,8 +20,9 @@ import 'return_location.dart';
 ///
 /// - Quand la session passe à [SessionExpired] : à la lecture du démarrage (30 jours ou
 ///   90 jours écoulés, jetons illisibles) comme en cours d'usage (refus de Keycloak).
-///   Jamais pour [SessionSignedOut] (première installation, déconnexion volontaire), ni
-///   pour un compte désactivé : son message reste celui des écrans concernés.
+///   Jamais pour [SessionSignedOut] (première installation, déconnexion volontaire).
+///   Un compte désactivé ou supprimé depuis une autre installation y revient aussi
+///   (L1-ACC-03), sans bandeau : le message reste celui des écrans concernés, dessous.
 /// - L'écran s'ouvre par `push`, au-dessus de l'écran courant, avec cet écran pour route
 ///   de retour : le passager qui revient en arrière retrouve destination et prix sans
 ///   compte (ADR 0061, décision 3). L'écran d'annulation, qui n'existe qu'au-dessus du
@@ -56,10 +57,8 @@ final Provider<void> sessionEndLoginProvider = Provider<void>((Ref ref) {
   }, fireImmediately: true);
 });
 
-/// Vrai pour une fin de session qui ramène à l'écran du numéro : toutes, sauf le compte
-/// désactivé, que reconnecter ne règle pas.
-bool _opensLogin(SessionState? session) =>
-    session is SessionExpired && session.reason != SessionEndReason.accountDisabled;
+/// Vrai pour une fin de session qui ramène à l'écran du numéro.
+bool _opensLogin(SessionState? session) => session is SessionExpired;
 
 void _afterNextFrame(VoidCallback callback) {
   final WidgetsBinding binding = WidgetsBinding.instance;

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:passager/features/account/account_gateway.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../support/capture_fonts.dart';
 import 'account_fakes.dart';
 
 void main() {
@@ -283,6 +286,82 @@ void main() {
       expect(find.text(fr.loginPhoneTitle), findsOneWidget);
       expect(find.text(fr.accountDeletedTitle), findsNothing);
       expect(rig.wiped, <String>[testUserId]);
+    });
+  });
+
+  group('compte désactivé (403 ACCOUNT_DISABLED)', () {
+    Future<http.Response> Function(http.Request) coreRefusing(bool Function(http.Request) refused) =>
+        (http.Request request) async {
+          final bool refuse = refused(request);
+          return http.Response(
+            jsonEncode(
+              refuse
+                  ? <String, Object?>{'status': 403, 'code': 'ACCOUNT_DISABLED', 'title': 'x'}
+                  : <String, Object?>{'items': <Object?>[], 'phoneNumber': testPhone},
+            ),
+            refuse ? 403 : 200,
+            headers: <String, String>{
+              'content-type': refuse ? 'application/problem+json' : 'application/json',
+            },
+          );
+        };
+
+    testWidgets('au premier envoi : effacement complet, connexion, sans « Compte supprimé »', (
+      WidgetTester tester,
+    ) async {
+      final AccountRig core = AccountRig(
+        core: coreRefusing((http.Request r) => r.url.path == '/api/v1/me/deletion-request'),
+      );
+      await pumpAccountApp(tester, core);
+      await openConfirmation(tester);
+      await tapName(tester, 'account-deletion-confirm');
+
+      expect(find.text(fr.loginPhoneTitle), findsOneWidget);
+      expect(find.text(fr.accountDeletedTitle), findsNothing);
+      expect(core.wiped, <String>[testUserId]);
+      expect(core.store.tokens, isNull);
+      expect(openPath(core), '/connexion');
+    });
+
+    testWidgets('autre installation : l\'appel est refusé, l\'app revient à l\'écran du numéro', (
+      WidgetTester tester,
+    ) async {
+      final AccountRig core = AccountRig(core: coreRefusing((http.Request r) => true));
+      await pumpAccountApp(tester, core);
+      await openAccount(tester);
+
+      expect(find.text(fr.loginPhoneTitle), findsOneWidget);
+      expect(core.store.tokens, isNull);
+      expect(openPath(core), '/connexion');
+    });
+  });
+
+  group('très grand texte, tout défile', () {
+    // La vraie police : celle des tests, bien plus large, fausserait les hauteurs.
+    setUpAll(loadCaptureFonts);
+
+    testWidgets('à 200 %, le message et les boutons sont amenés à l\'écran', (
+      WidgetTester tester,
+    ) async {
+      rig.gateway.answers.addAll(<DeletionResult>[
+        const DeletionUnconfirmed(),
+        const DeletionFailed(keyKept: true),
+      ]);
+      await pumpAccountApp(tester, rig, textScale: 2);
+      await openConfirmation(tester);
+
+      for (int send = 0; send < 2; send++) {
+        await tapName(tester, 'account-deletion-confirm');
+        for (final String name in <String>[
+          'account-deletion-status',
+          'account-deletion-confirm',
+          'account-deletion-cancel',
+        ]) {
+          final Rect rect = tester.getRect(byName(name));
+          expect(rect.top, greaterThanOrEqualTo(0), reason: name);
+          expect(rect.bottom, lessThanOrEqualTo(800), reason: name);
+        }
+      }
     });
   });
 

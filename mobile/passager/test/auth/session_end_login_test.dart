@@ -406,7 +406,7 @@ void main() {
       expect(find.byType(LoginScreen), findsNothing);
     });
 
-    testWidgets('compte désactivé : l\'écran du numéro ne s\'ouvre pas, le message existant reste', (
+    testWidgets('compte désactivé : l\'écran du numéro s\'ouvre, sans bandeau de fin de session', (
       WidgetTester tester,
     ) async {
       final OrderBackend backend = OrderBackend()
@@ -418,10 +418,9 @@ void main() {
       await pumpFrames(tester);
 
       expect(app.rig.session, const SessionExpired(SessionEndReason.accountDisabled));
-      expect(app.paths, <String>['/suivi']);
-      expect(find.byType(LoginScreen), findsNothing);
-      expect(find.byKey(const ValueKey<String>('tracking-account-disabled')), findsOneWidget);
-      expect(find.text(fr.trackingAccountDisabled), findsOneWidget);
+      expect(app.paths, <String>['/suivi', loginLocation]);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(banner, findsNothing);
       await unmount(tester);
     });
   });

@@ -32,11 +32,8 @@ List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
     // Suppression du compte (L1-ACC-03) : plus aucune action de ce compte, mises à l'écart
     // comprises (la session a pu prendre fin avant l'effacement).
     accountLocalWipeProvider.overrideWith(
-      (Ref ref) => (String userId) async {
-        final OutboxRepository repository = ref.read(outboxRepositoryProvider);
-        await repository.onUserChanged(userId);
-        await repository.onUserChanged(null);
-      },
+      (Ref ref) =>
+          (String userId) => ref.read(outboxRepositoryProvider).purgeUser(userId),
     ),
     alertQueueProvider.overrideWith(
       (Ref ref) => OutboxAlertQueue(

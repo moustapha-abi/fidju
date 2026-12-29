@@ -2,7 +2,11 @@
   "@@locale": "fr",
   "appTitle": "FIDJU",
   "@appTitle": {
-    "description": "Nom de l'application, affiché comme titre de l'écran d'accueil et de la fenêtre."
+    "description": "Nom de l'application, titre de la fenêtre."
+  },
+  "homeLogoLabel": "FIDJU. Petit prix, grand confort !",
+  "@homeLogoLabel": {
+    "description": "Libellé accessible du logo complet, titre de l'accueil."
   },
   "homeTagline": "Le tricycle à petit prix, à Ziguinchor",
   "@homeTagline": {
@@ -1488,12 +1492,12 @@
   "@accountDeleteKeptTitle": {
     "description": "Sous-titre de la confirmation."
   },
-  "accountDeleteKeptReceiptsFor": "Les reçus et les paiements, sans votre nom ni votre numéro, pendant {duree}.",
+  "accountDeleteKeptReceiptsFor": "Les reçus, les paiements et les remboursements sont gardés pendant {duree}, sans votre nom ni votre numéro.",
   "@accountDeleteKeptReceiptsFor": {
     "description": "Pièces gardées, durée servie par le cœur.",
     "placeholders": { "duree": { "type": "String" } }
   },
-  "accountDeleteKeptReceipts": "Les reçus et les paiements sont gardés sans votre nom ni votre numéro.",
+  "accountDeleteKeptReceipts": "Les reçus, les paiements et les remboursements sont gardés pendant la durée légale, sans votre nom ni votre numéro.",
   "@accountDeleteKeptReceipts": {
     "description": "Pièces gardées, sans durée : la durée n’est pas réglée ou pas lue. Aussi sur « Compte supprimé »."
   },

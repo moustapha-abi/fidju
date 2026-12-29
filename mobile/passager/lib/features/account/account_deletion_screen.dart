@@ -187,7 +187,7 @@ class _Confirmation extends StatelessWidget {
       padding: const EdgeInsets.only(top: FidjuSpacing.lg, bottom: FidjuSpacing.sm),
       child: Semantics(
         header: true,
-        child: Text(label, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        child: Text(label, style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
       ),
     );
 
@@ -222,23 +222,21 @@ class _Confirmation extends StatelessWidget {
     );
 
     final Widget? message;
+    final String? messageText;
     if (sending) {
-      message = _Sending(message: l10n.accountDeleteSending);
+      messageText = l10n.accountDeleteSending;
+      message = _Sending(message: messageText);
     } else if (!online) {
-      message = OfflineBanner(
-        message: state.doubt ? l10n.accountDeleteUncertainOffline : l10n.accountDeleteOffline,
-      );
+      messageText = state.doubt ? l10n.accountDeleteUncertainOffline : l10n.accountDeleteOffline;
+      message = OfflineBanner(message: messageText);
     } else if (state.failed) {
-      message = StatusBanner(
-        message: state.doubt ? l10n.accountDeleteErrorDoubt : l10n.accountDeleteError,
-        variant: StatusBannerVariant.error,
-      );
+      messageText = state.doubt ? l10n.accountDeleteErrorDoubt : l10n.accountDeleteError;
+      message = StatusBanner(message: messageText, variant: StatusBannerVariant.error);
     } else if (state.doubt) {
-      message = StatusBanner(
-        message: l10n.accountDeleteUncertain,
-        variant: StatusBannerVariant.error,
-      );
+      messageText = l10n.accountDeleteUncertain;
+      message = StatusBanner(message: messageText, variant: StatusBannerVariant.error);
     } else {
+      messageText = null;
       message = null;
     }
 
@@ -268,17 +266,21 @@ class _Confirmation extends StatelessWidget {
       ],
     );
 
-    return _PinnedFooter(content: content, footer: footer);
+    return _PinnedFooter(content: content, footer: footer, message: messageText);
   }
 }
 
 /// Contenu qui défile au-dessus d'un pied fixe ; quand le pied laisse moins de
-/// [_minimumScrollHeight] au contenu, tout défile ensemble.
+/// [_minimumScrollHeight] au contenu, tout défile ensemble. Dans ce cas, un [message] qui apparaît
+/// ou change est amené à l'écran avec les boutons.
 class _PinnedFooter extends StatefulWidget {
-  const _PinnedFooter({required this.content, required this.footer});
+  const _PinnedFooter({required this.content, required this.footer, required this.message});
 
   final Widget content;
   final Widget footer;
+
+  /// Texte du message d'état affiché dans le pied, `null` s'il n'y en a pas.
+  final String? message;
 
   @override
   State<_PinnedFooter> createState() => _PinnedFooterState();
@@ -302,6 +304,17 @@ class _PinnedFooterState extends State<_PinnedFooter> {
   final ScrollController _controller = ScrollController();
   double _footerHeight = 0;
   bool _more = false;
+  bool _allScrolls = false;
+  double _viewport = 0;
+
+  /// Un message vient d'apparaître ou de changer : à montrer une fois la mise en page stable.
+  late bool _reveal = widget.message != null;
+
+  @override
+  void didUpdateWidget(_PinnedFooter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message != oldWidget.message) _reveal = widget.message != null;
+  }
 
   @override
   void dispose() {
@@ -320,6 +333,15 @@ class _PinnedFooterState extends State<_PinnedFooter> {
         _footerHeight = height;
         _more = more;
       });
+      return;
+    }
+    final BuildContext? footer = _footer.currentContext;
+    if (!_reveal || footer == null) return;
+    _reveal = false;
+    // Pied fixe : message et boutons sont déjà à l'écran. Sinon, on y défile ; s'il est plus haut
+    // que l'écran, le message passe d'abord.
+    if (_allScrolls) {
+      unawaited(Scrollable.ensureVisible(footer, alignment: height <= _viewport ? 1 : 0));
     }
   }
 
@@ -330,6 +352,8 @@ class _PinnedFooterState extends State<_PinnedFooter> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool allScrolls = constraints.maxHeight - _footerHeight < _minimumScrollHeight;
+        _allScrolls = allScrolls;
+        _viewport = constraints.maxHeight;
         final Widget scroll = NotificationListener<ScrollNotification>(
           onNotification: (ScrollNotification _) {
             _measure();

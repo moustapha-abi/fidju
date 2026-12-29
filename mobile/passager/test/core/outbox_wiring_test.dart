@@ -677,5 +677,28 @@ void main() {
 
       expect(await phone.store.all(), isEmpty);
     });
+
+    test('réseau ouvert : aucune action du compte ne part pendant l\'effacement', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      // Actions à l'écart alors que leur auteur est encore connecté : le pire cas, où une
+      // remise en état d'envoi les ferait partir.
+      final OutboxRepository repository = c.read(outboxRepositoryProvider);
+      await repository.onSessionExpired(_userA);
+      await settle();
+      phone.offline = false;
+      phone.core.clear();
+
+      final Future<void> wipe = c.read(accountLocalWipeProvider)(_userA);
+      phone.network.changes.add(true);
+      await Future.wait(<Future<Object?>>[wipe, repository.process(force: true)]);
+      await settle();
+
+      expect(phone.alertCalls, isEmpty);
+      expect(await phone.store.all(), isEmpty);
+    });
   });
 }

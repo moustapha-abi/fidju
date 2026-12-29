@@ -20,4 +20,4 @@ Golden tests de l'app passager, 360 × 800 dp, densité 2, police Outfit, donné
 
 Suffixes : `-100`, `-130`, `-200` (taille de texte) ; `-bas` : même écran défilé jusqu'en bas.
 
-L'entrée « Compte » de l'accueil provisoire change aussi quatre captures existantes du passager connecté, régénérées par les mêmes tests : `2026-12-01-mobile-course-en-cours/` (`05a`, `06a`, `06b`) et `2026-12-18-passager-alerte-hors-reseau/09-accueil-alerte-en-attente-100.png`.
+L'accueil provisoire (logo complet à la place du nom en texte, entrée « Compte ») change aussi des captures existantes du passager connecté, régénérées par les mêmes tests : `2026-12-01-mobile-course-en-cours/` (`05a`, `06a`, `06b`) et `2026-12-18-passager-alerte-hors-reseau/09-accueil-alerte-en-attente-100.png`.

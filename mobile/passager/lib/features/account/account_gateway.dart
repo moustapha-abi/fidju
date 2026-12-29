@@ -43,7 +43,7 @@ final class DeletionRefusedForRide extends DeletionResult {
   final bool unpaid;
 }
 
-/// `409 ACCOUNT_DELETION_IN_PROGRESS` : la suppression est déjà demandée, le compte est fermé.
+/// `409 ACCOUNT_DELETION_IN_PROGRESS` ou `403 ACCOUNT_DISABLED` : le compte est déjà fermé.
 final class DeletionAlreadyRequested extends DeletionResult {
   const DeletionAlreadyRequested();
 }
@@ -144,6 +144,10 @@ class ApiAccountGateway implements AccountGateway {
   }
 
   static DeletionResult _refusal(ApiProblem problem) {
+    // Compte désactivé, premier envoi compris : le compte est fermé, sans confirmation à montrer.
+    if (problem.status == 403 && problem.code == ApiProblem.accountDisabled) {
+      return const DeletionAlreadyRequested();
+    }
     if (problem.status == 409) {
       switch (problem.code) {
         case deletionRideInProgressCode:

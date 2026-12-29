@@ -27,6 +27,10 @@ Future<void> _png(WidgetTester tester, String name) async {
   await tester.runAsync(() async {
     final BuildContext context = tester.element(find.byType(Navigator).first);
     await precacheImage(
+      const AssetImage('assets/logo/logo-fidju-complet.png', package: 'fidju_shared'),
+      context,
+    );
+    await precacheImage(
       const AssetImage('assets/logo/logo-fidju-sans-slogan.png', package: 'fidju_shared'),
       context,
     );

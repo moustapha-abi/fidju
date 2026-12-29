@@ -67,7 +67,8 @@ class FakeAccountGateway implements AccountGateway {
 
 /// Session réelle sur faux stockage et faux réseau, faux cœur de « Compte ».
 class AccountRig {
-  AccountRig({bool signedIn = true}) {
+  /// Avec [core], le vrai `ApiAccountGateway` parle à ce faux cœur ([gateway] ne sert pas).
+  AccountRig({bool signedIn = true, Future<http.Response> Function(http.Request request)? core}) {
     session = SessionRig(
       signedIn: signedIn,
       extra: <Override>[
@@ -76,15 +77,16 @@ class AccountRig {
           (Ref ref) => ApiClient(
             config: ApiConfig(baseUrl: Uri.parse('https://api.example.test')),
             httpClient: MockClient(
-              (http.Request request) async => http.Response(
-                jsonEncode(<String, Object?>{'items': <Object?>[]}),
-                200,
-                headers: <String, String>{'content-type': 'application/json'},
-              ),
+              core ??
+                  (http.Request request) async => http.Response(
+                    jsonEncode(<String, Object?>{'items': <Object?>[]}),
+                    200,
+                    headers: <String, String>{'content-type': 'application/json'},
+                  ),
             ),
           ),
         ),
-        accountGatewayProvider.overrideWithValue(gateway),
+        if (core == null) accountGatewayProvider.overrideWithValue(gateway),
         accountLocalWipeProvider.overrideWithValue((String userId) async => wiped.add(userId)),
       ],
     );

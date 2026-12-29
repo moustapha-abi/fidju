@@ -33,13 +33,9 @@ class HomeScreen extends StatelessWidget {
                 const AlertNotice(rideId: null),
                 Semantics(
                   header: true,
-                  child: Text(
-                    l10n.appTitle,
-                    textAlign: TextAlign.center,
-                    style: textTheme.displayMedium?.copyWith(
-                      color: FidjuColors.black,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: FidjuLogo(
+                    variant: FidjuLogoVariant.complete,
+                    semanticLabel: l10n.homeLogoLabel,
                   ),
                 ),
                 const SizedBox(height: 12),
