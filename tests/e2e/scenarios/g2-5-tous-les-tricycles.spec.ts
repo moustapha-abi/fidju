@@ -17,7 +17,7 @@ import {
 
 /**
  * Critère de sortie G2 n° 5, « les 8 tricycles remontent leur position pendant tout le service » : G2-5.2, partie API et
- * STOMP (catalogue `tests/e2e/README.md`, section 4 ; section 6.26). Huit services ouverts en même temps, positions aux
+ * STOMP (catalogue `tests/e2e/README.md`, section 4 ; section 6.27). Huit services ouverts en même temps, positions aux
  * cadences en vigueur, dont un tricycle en course. Le délai de la tablette silencieuse est ramené juste au-dessus de la
  * cadence au repos, pour que l'absence d'alerte ait un sens, puis remis. En fin de service un seul tricycle se tait :
  * son alerte prouve que la détection tournait, et qu'elle ne vise que lui.

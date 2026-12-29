@@ -19,7 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations du module appelées depuis la tablette ({@code openShift}, {@code closeShift}), selon la
+ * Idempotence des opérations du module ({@code openShift}, {@code closeShift} et écritures du back-office), selon la
  * section « Idempotence » du contrat. Aucun mécanisme commun n'existe encore dans {@code sn.fidju.shared}
  * ({@code evenements-modules.md}, règle 9) : celui-ci est propre au module et a vocation à être remplacé par le
  * mécanisme commun.

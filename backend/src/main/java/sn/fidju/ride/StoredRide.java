@@ -75,7 +75,8 @@ record StoredRide(
         UUID passengerId,
         Instant mobilePaymentDeadlineAt,
         Instant anonymizedAt,
-        String attemptStatus) {
+        String attemptStatus,
+        String promoCode) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -100,6 +101,43 @@ record StoredRide(
             throw new IllegalArgumentException(
                     "Échéance du paiement mobile réservée à une course terminée, prévue en paiement mobile, à montant dû non nul.");
         }
+    }
+
+    /** Course sans code promotionnel ({@code promoCode} à {@code null}). */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant arrivedAt,
+            Instant startedAt,
+            Instant completedAt,
+            Cancellation cancellation,
+            Paid paid,
+            UUID passengerId,
+            Instant mobilePaymentDeadlineAt,
+            Instant anonymizedAt,
+            String attemptStatus) {
+        this(id, origin, status, version, revision, driverId, vehicleId, shiftId, pickup, dropoff, fareId,
+                announcedPriceXof, discountXof, amountDueXof, paymentMethod, customer, priceEstimateId, driverNote,
+                createdAt, acceptedAt, arrivedAt, startedAt, completedAt, cancellation, paid, passengerId,
+                mobilePaymentDeadlineAt, anonymizedAt, attemptStatus, null);
     }
 
     /** Course sans tentative de paiement mobile en cours ({@code attemptStatus} à {@code null}). */
@@ -145,7 +183,8 @@ record StoredRide(
         return new StoredRide(id, origin, status, version, revision + 1, driverId, vehicleId, shiftId, pickup, dropoff,
                 fareId, announcedPriceXof, discountXof, amountDueXof, paymentMethod, customer, priceEstimateId,
                 driverNote, createdAt, acceptedAt, arrivedAt, startedAt, completedAt, cancellation, paid, passengerId,
-                mobilePaymentDeadlineAt, anonymizedAt, paymentStatus);
+                mobilePaymentDeadlineAt, anonymizedAt, paymentStatus,
+                promoCode);
     }
 
     /** Course non anonymisée ({@code anonymizedAt} à {@code null}). */
@@ -473,12 +512,14 @@ record StoredRide(
      * l'estimation contrôlée par le module Tarification, avec la version du tarif qu'elle applique.
      *
      * @param now heure de réception par le serveur
+     * @param promoCode code promotionnel enregistré pour cette course, ou {@code null}
      */
     static StoredRide requestedByOperator(
             UUID id,
             OperatorRideOrder order,
             EstimateCheck.Valid estimate,
-            Instant now) {
+            Instant now,
+            String promoCode) {
         return new StoredRide(
                 id,
                 RideOrigin.OPERATEUR,
@@ -503,7 +544,13 @@ record StoredRide(
                 null,
                 null,
                 null,
-                null);
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                promoCode);
     }
 
     /**
@@ -514,9 +561,15 @@ record StoredRide(
      *
      * @param passengerId compte du passager appelant ({@code sub} du jeton)
      * @param now heure de réception par le serveur
+     * @param promoCode code promotionnel enregistré pour cette course, ou {@code null}
      */
     static StoredRide requestedByPassenger(
-            UUID id, UUID passengerId, PassengerRideOrder order, EstimateCheck.Valid estimate, Instant now) {
+            UUID id,
+            UUID passengerId,
+            PassengerRideOrder order,
+            EstimateCheck.Valid estimate,
+            Instant now,
+            String promoCode) {
         return new StoredRide(
                 id,
                 RideOrigin.APP,
@@ -543,7 +596,11 @@ record StoredRide(
                 null,
                 null,
                 null,
-                Objects.requireNonNull(passengerId, "passengerId"));
+                Objects.requireNonNull(passengerId, "passengerId"),
+                null,
+                null,
+                null,
+                promoCode);
     }
 
     /**
@@ -638,7 +695,9 @@ record StoredRide(
                 null,
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                null,
+                promoCode);
     }
 
     /**
@@ -730,7 +789,9 @@ record StoredRide(
                 null,
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                null,
+                promoCode);
     }
 
     /**
@@ -775,7 +836,8 @@ record StoredRide(
                 passengerId,
                 mobilePaymentDeadlineAt,
                 anonymizedAt,
-                attemptStatus);
+                attemptStatus,
+                promoCode);
     }
 
     /**
@@ -821,7 +883,8 @@ record StoredRide(
                 passengerId,
                 mobilePaymentDeadlineAt,
                 anonymizedAt,
-                attemptStatus);
+                attemptStatus,
+                promoCode);
     }
 
     /**
@@ -866,7 +929,9 @@ record StoredRide(
                 new Paid(null, 0L, now),
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                null,
+                promoCode);
     }
 
     /**
@@ -910,7 +975,9 @@ record StoredRide(
                 new Paid(paymentId, finalPriceXof, now),
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                null,
+                promoCode);
     }
 
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
@@ -946,7 +1013,9 @@ record StoredRide(
                 paid,
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                null,
+                promoCode);
     }
 
     @Override

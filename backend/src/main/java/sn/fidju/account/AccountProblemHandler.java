@@ -32,7 +32,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
     StaffUserController.class,
     OtpRequestController.class,
     VerifyOtpController.class,
-    AccountDeletionController.class
+    AccountDeletionController.class,
+    AccountDeletionAdminController.class
 })
 class AccountProblemHandler {
 

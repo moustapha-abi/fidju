@@ -1,0 +1,191 @@
+@if (gone()) {
+  <div class="stack">
+    <div
+      class="alert alert-info"
+      role="group"
+      tabindex="-1"
+      data-fj-error-alert="focus"
+      data-testid="edit-gone"
+      aria-labelledby="edit-gone-text"
+    >
+      <p class="alert-text" id="edit-gone-text">
+        <strong>{{ 'bo.dc.s.dejaTitre' | translate }}</strong>
+        {{ 'bo.dc.s.dejaTexte' | translate }}
+      </p>
+    </div>
+    @if (!online()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.horsReseauAffiche' | translate }}
+        </p>
+      </div>
+    }
+    <div class="form-actions">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="edit-refresh"
+        [disabled]="!online()"
+        (click)="refresh.emit()"
+      >
+        {{ 'bo.dc.f.actualiser' | translate }}
+      </button>
+    </div>
+  </div>
+} @else if (loadError(); as failure) {
+  <div class="stack">
+    <div class="alert alert-error" role="alert">
+      <p class="alert-text">
+        {{ (failure.status === 0 ? 'bo.dc.v.ficheHorsReseau' : 'bo.dc.v.ficheErreur') | translate }}
+      </p>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="load()">
+        {{ 'bo.dc.reessayer' | translate }}
+      </button>
+    </div>
+  </div>
+} @else if (piece(); as current) {
+  <form class="form" novalidate (submit)="submit($event)">
+    @if (unconfirmed()) {
+      <div
+        class="alert alert-info"
+        role="group"
+        tabindex="-1"
+        data-fj-error-alert="focus"
+        data-testid="edit-unconfirmed"
+        aria-labelledby="edit-unconfirmed-text"
+      >
+        <p class="alert-text" id="edit-unconfirmed-text">
+          <strong>{{ 'bo.dc.m.echecTitre' | translate }}</strong>
+          {{ 'bo.dc.m.echecTexte' | translate }}
+        </p>
+      </div>
+    }
+    @if (!online()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ (unconfirmed() ? 'bo.dc.f.horsReseauRenvoi' : 'bo.dc.m.horsReseau') | translate }}
+        </p>
+      </div>
+    }
+    <p class="form-text">{{ 'bo.dc.m.fichierNote' | translate }}</p>
+
+    <div class="field">
+      <label class="field-label" for="edit-number">
+        {{ 'bo.dc.f.numero' | translate }}
+        <span class="field-optional">{{ 'form.optional' | translate }}</span>
+      </label>
+      <input
+        #number
+        id="edit-number"
+        class="field-input"
+        type="text"
+        autocomplete="off"
+        maxlength="50"
+        [value]="documentNumber()"
+        [readOnly]="saving() || unconfirmed()"
+        (input)="documentNumber.set(number.value)"
+      />
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="edit-issued">
+          {{ 'bo.dc.f.delivrance' | translate }}
+          <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+        </label>
+        <input
+          #issued
+          id="edit-issued"
+          class="field-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          [placeholder]="'bo.dc.f.formatDate' | translate"
+          [value]="issuedOn()"
+          [readOnly]="saving() || unconfirmed()"
+          [attr.aria-invalid]="errors().issuedOn ? true : null"
+          aria-describedby="edit-issued-error"
+          (input)="typed('issuedOn', issued.value)"
+        />
+        @if (errors().issuedOn; as key) {
+          <p class="field-error" id="edit-issued-error">{{ key | translate }}</p>
+        }
+      </div>
+      <div class="field">
+        <label class="field-label" for="edit-expires">
+          {{ 'bo.dc.f.expiration' | translate }}
+          <span class="field-optional">{{
+            (current.type === 'DRIVING_LICENSE' ? 'bo.dc.f.obligatoire' : 'form.optionalFeminine')
+              | translate
+          }}</span>
+        </label>
+        <input
+          #expires
+          id="edit-expires"
+          class="field-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          [placeholder]="'bo.dc.f.formatDate' | translate"
+          [value]="expiresOn()"
+          [readOnly]="saving() || unconfirmed()"
+          [attr.aria-required]="current.type === 'DRIVING_LICENSE'"
+          [attr.aria-invalid]="errors().expiresOn ? true : null"
+          aria-describedby="edit-expires-error"
+          (input)="typed('expiresOn', expires.value)"
+        />
+        @if (errors().expiresOn; as key) {
+          <p class="field-error" id="edit-expires-error">{{ key | translate }}</p>
+        }
+      </div>
+    </div>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+    @if (!changed()) {
+      <p class="field-help">{{ 'bo.dc.m.aucunChangement' | translate }}</p>
+    }
+
+    <div class="form-actions">
+      @if (unconfirmed()) {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="edit-refresh"
+          [disabled]="saving() || !online()"
+          (click)="refresh.emit()"
+        >
+          {{ 'bo.dc.f.actualiser' | translate }}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="saving()"
+          (click)="cancelled.emit()"
+        >
+          {{ 'common.cancel' | translate }}
+        </button>
+      }
+      <button
+        type="submit"
+        class="btn btn-primary"
+        [disabled]="!online() || !changed()"
+        [fjBusy]="saving()"
+      >
+        {{
+          (saving() ? 'common.saving' : unconfirmed() ? 'bo.dc.reessayer' : 'bo.dc.m.enregistrer')
+            | translate
+        }}
+      </button>
+    </div>
+  </form>
+} @else {
+  <p class="sending" role="status">
+    <span class="spinner" aria-hidden="true"></span>{{ 'bo.dc.v.chargement' | translate }}
+  </p>
+}

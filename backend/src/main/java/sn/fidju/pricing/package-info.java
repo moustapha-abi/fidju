@@ -25,8 +25,8 @@
  * ({@code PriceEstimatePurge}, {@code fidju.pricing.estimates.retention} ; ADR 0035, point 3), les réponses mémorisées
  * 24 heures après leur création ({@code PricingIdempotentResponsePurge}).
  *
- * <p>Pas encore : appel de {@code PromoCodeRedemptions} par le module {@code ride} (tant qu'il manque, les codes restent
- * fermés par {@code fidju.pricing.promo-codes.enabled}, faux par défaut), liste des usages
+ * <p>Pas encore : limite de tentatives sur le code saisi (tant qu'elle manque, les codes restent fermés par
+ * {@code fidju.pricing.promo-codes.enabled}, faux par défaut), liste des usages
  * ({@code listPromoCodeRedemptions}), distance, durée et tracé du trajet (OSRM) dans l'estimation.
  *
  * <p>Dépend du paquet technique partagé et de l'API publique du module {@code tracking}

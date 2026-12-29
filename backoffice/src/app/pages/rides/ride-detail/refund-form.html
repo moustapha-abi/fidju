@@ -1,0 +1,298 @@
+@let current = payment();
+<div class="refund" data-testid="refund-form">
+  <div class="refund-head">
+    <h3 class="section-title">{{ 'rides.detail.refunds.formTitle' | translate }}</h3>
+    <button
+      type="button"
+      class="btn btn-secondary btn-small"
+      data-testid="refund-back"
+      [disabled]="sending()"
+      (click)="back.emit()"
+    >
+      {{ 'rides.detail.refunds.back' | translate }}
+    </button>
+  </div>
+
+  @switch (step()) {
+    @case ('form') {
+      <form class="form" [formGroup]="form" (ngSubmit)="check()" novalidate>
+        <dl class="recap">
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+            <dd>{{ paymentKey(current) | translate }}</dd>
+          </div>
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.paid' | translate }}</dt>
+            <dd>{{ 'rides.amount' | translate: { amount: (current.amountXof | fjInteger) } }}</dd>
+          </div>
+        </dl>
+        <div>
+          <p class="refund-label">{{ 'rides.detail.refunds.amount' | translate }}</p>
+          <p class="refund-amount" data-testid="refund-amount">
+            {{ 'rides.amount' | translate: { amount: (current.amountXof | fjInteger) } }}
+          </p>
+          <p class="field-help">{{ 'rides.detail.refunds.totalOnly' | translate }}</p>
+        </div>
+
+        @if (choiceOpen()) {
+          <fieldset class="form-fieldset" aria-describedby="refund-mode-error">
+            <legend class="form-legend">{{ 'rides.detail.refunds.how' | translate }}</legend>
+            <label class="refund-option">
+              <input
+                type="radio"
+                formControlName="mode"
+                value="PROVIDER"
+                data-refund-focus
+                [attr.aria-invalid]="form.controls.mode.invalid && form.controls.mode.touched"
+              />
+              <span>
+                <strong>{{ 'rides.detail.refunds.mode.PROVIDER' | translate }}</strong>
+                <small>{{ 'rides.detail.refunds.byWaveHelp' | translate }}</small>
+              </span>
+            </label>
+            <label class="refund-option">
+              <input
+                type="radio"
+                formControlName="mode"
+                value="MANUAL"
+                [attr.aria-invalid]="form.controls.mode.invalid && form.controls.mode.touched"
+              />
+              <span>
+                <strong>{{ 'rides.detail.refunds.byHand' | translate }}</strong>
+                <small>{{ 'rides.detail.refunds.byHandHelp' | translate }}</small>
+              </span>
+            </label>
+            @if (form.controls.mode.invalid && form.controls.mode.touched) {
+              <p class="field-error" id="refund-mode-error">
+                {{ 'rides.detail.refunds.modeRequired' | translate }}
+              </p>
+            }
+          </fieldset>
+        } @else {
+          <p class="alert alert-info" data-testid="refund-manual-only">
+            {{
+              (current.method === 'CASH'
+                ? 'rides.detail.refunds.cashInfo'
+                : current.channel === 'MERCHANT_QR_DECLARATION'
+                  ? 'rides.detail.refunds.qrInfo'
+                  : 'rides.detail.refunds.manualInfo'
+              ) | translate
+            }}
+          </p>
+        }
+
+        <div class="field">
+          <label class="field-label" for="refund-reason">
+            {{ 'rides.detail.refunds.reasonLabel' | translate }}
+          </label>
+          <textarea
+            id="refund-reason"
+            class="field-input field-textarea"
+            rows="3"
+            autocomplete="off"
+            formControlName="reason"
+            aria-required="true"
+            [attr.data-refund-focus]="choiceOpen() ? null : ''"
+            [attr.maxlength]="limits.reasonMax"
+            [attr.aria-invalid]="
+              refused().has('reason') ||
+              (form.controls.reason.invalid && form.controls.reason.touched)
+            "
+            aria-describedby="refund-reason-help refund-reason-error"
+          ></textarea>
+          <p class="field-help" id="refund-reason-help">
+            {{ 'rides.detail.refunds.reasonHelp' | translate: { max: limits.reasonMax } }}
+          </p>
+          <fj-field-message
+            messageId="refund-reason-error"
+            [control]="form.controls.reason"
+            [serverKey]="refused().has('reason') ? 'rides.detail.refunds.fieldRefused' : null"
+          />
+        </div>
+
+        @if (manual()) {
+          <div class="field">
+            <label class="field-label" for="refund-details">
+              {{ 'rides.detail.refunds.detailsLabel' | translate }}
+            </label>
+            <textarea
+              id="refund-details"
+              class="field-input field-textarea"
+              rows="3"
+              autocomplete="off"
+              formControlName="manualDetails"
+              aria-required="true"
+              [attr.maxlength]="limits.detailsMax"
+              [attr.aria-invalid]="
+                refused().has('manualDetails') ||
+                (form.controls.manualDetails.invalid && form.controls.manualDetails.touched)
+              "
+              aria-describedby="refund-details-help refund-details-error"
+            ></textarea>
+            <p class="field-help" id="refund-details-help">
+              {{ 'rides.detail.refunds.detailsHelp' | translate: { max: limits.detailsMax } }}
+            </p>
+            <fj-field-message
+              messageId="refund-details-error"
+              [control]="form.controls.manualDetails"
+              [serverKey]="
+                refused().has('manualDetails') ? 'rides.detail.refunds.fieldRefused' : null
+              "
+            />
+          </div>
+        }
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" (click)="back.emit()">
+            {{ 'common.cancel' | translate }}
+          </button>
+          <button type="submit" class="btn btn-primary" data-testid="refund-check">
+            {{ 'rides.detail.refunds.check' | translate }}
+          </button>
+        </div>
+      </form>
+    }
+    @case ('confirm') {
+      @if (body(); as request) {
+        <p class="refund-question" tabindex="-1" data-refund-confirm data-testid="refund-question">
+          {{
+            (request.mode === 'MANUAL'
+              ? 'rides.detail.refunds.confirmManual'
+              : 'rides.detail.refunds.confirmWave'
+            ) | translate: { amount: (request.amountXof | fjInteger) }
+          }}
+        </p>
+        <dl class="recap">
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+            <dd>{{ paymentKey(current) | translate }}</dd>
+          </div>
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.modeLabel' | translate }}</dt>
+            <dd data-testid="refund-confirm-mode">{{ modeKey(request.mode) | translate }}</dd>
+          </div>
+        </dl>
+        <div>
+          <p class="refund-label">{{ 'rides.detail.refunds.reason' | translate }}</p>
+          <p class="refund-text" [textContent]="request.reason"></p>
+        </div>
+        @if (request.manualDetails) {
+          <div>
+            <p class="refund-label">{{ 'rides.detail.refunds.details' | translate }}</p>
+            <p class="refund-text" [textContent]="request.manualDetails"></p>
+          </div>
+        }
+        <ul class="refund-effects" data-testid="refund-effects">
+          <li>
+            {{
+              (request.mode === 'MANUAL'
+                ? 'rides.detail.refunds.effectManual'
+                : 'rides.detail.refunds.effectWave'
+              ) | translate
+            }}
+          </li>
+          <li>{{ 'rides.detail.refunds.effectRide' | translate }}</li>
+          <li>{{ 'rides.detail.refunds.effectReceipt' | translate }}</li>
+          <li>{{ 'rides.detail.refunds.effectSms' | translate }}</li>
+          @if (current.method === 'CASH') {
+            <li>{{ 'rides.detail.refunds.effectCash' | translate }}</li>
+          }
+          <li>{{ 'rides.detail.refunds.effectFinal' | translate }}</li>
+        </ul>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" [disabled]="sending()" (click)="edit()">
+            {{ 'rides.detail.refunds.edit' | translate }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="refund-send"
+            [fjBusy]="sending()"
+            (click)="send()"
+          >
+            {{
+              (sending()
+                ? 'rides.detail.refunds.sending'
+                : request.mode === 'MANUAL'
+                  ? 'rides.detail.refunds.record'
+                  : 'rides.detail.refunds.request'
+              ) | translate
+            }}
+          </button>
+        </div>
+      }
+    }
+    @case ('refused') {
+      @if (refusal(); as failure) {
+        <div data-testid="refund-refusal">
+          <fj-error-alert [error]="failure.error" [messageOverride]="failure.messageKey" />
+        </div>
+        @if (failure.adviceKey) {
+          <p class="refund-advice">{{ failure.adviceKey | translate }}</p>
+        }
+        @if (body(); as request) {
+          <dl class="recap" data-testid="refund-refusal-recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+              <dd>{{ paymentKey(current) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.amount' | translate }}</dt>
+              <dd>{{ 'rides.amount' | translate: { amount: (request.amountXof | fjInteger) } }}</dd>
+            </div>
+          </dl>
+          <div>
+            <p class="refund-label">{{ 'rides.detail.refunds.reason' | translate }}</p>
+            <p class="refund-text" [textContent]="request.reason"></p>
+          </div>
+        }
+        <div class="form-actions refund-refusal-actions">
+          @switch (failure.action) {
+            @case ('reread') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="refund-reread"
+                (click)="back.emit()"
+              >
+                {{ 'rides.detail.refunds.reread' | translate }}
+              </button>
+            }
+            @case ('resend') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="refund-resend"
+                [fjBusy]="sending()"
+                (click)="send()"
+              >
+                {{
+                  (sending() ? 'rides.detail.refunds.sending' : 'rides.detail.refunds.resend')
+                    | translate
+                }}
+              </button>
+            }
+            @case ('manual') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="refund-by-hand"
+                (click)="noteByHand()"
+              >
+                {{ 'rides.detail.refunds.noteByHand' | translate }}
+              </button>
+            }
+            @case ('reconnect') {
+              <button type="button" class="btn btn-secondary" (click)="reconnect()">
+                {{ 'auth.expired.reconnect' | translate }}
+              </button>
+            }
+            @case ('denied') {
+              <fj-back-home />
+            }
+          }
+        </div>
+      }
+    }
+  }
+</div>

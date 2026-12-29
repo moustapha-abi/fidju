@@ -42,7 +42,7 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text(fr.appTitle), findsOneWidget);
+    expect(find.bySemanticsLabel(fr.homeLogoLabel), findsOneWidget);
     expect(find.text(fr.homeTagline), findsOneWidget);
     expect(find.text(fr.homeStatus), findsOneWidget);
     expect(fr.currentLanguage, 'Langue\u00a0: français');
@@ -72,13 +72,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test("le routeur déclare « / », « /destination », « /prix », « /suivi », « /suivi/annulation » et la connexion, et ignore les liens du système", () {
+  test("le routeur déclare « / », « /destination », « /prix », « /suivi », « /suivi/annulation », le compte, sa suppression et la connexion, et ignore les liens du système", () {
     final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
     final GoRouter router = container.read(appRouterProvider);
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
-    expect(router.configuration.routes, hasLength(6));
+    expect(router.configuration.routes, hasLength(8));
   });
 
   testWidgets("la route de connexion s'ouvre sans session, l'accueil reste accessible", (

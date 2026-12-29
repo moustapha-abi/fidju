@@ -8,6 +8,8 @@ enum DriverErrorCode {
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
     /** 404 : ressource inconnue ou hors du périmètre de l'appelant. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 404 : paramètres du module chauffeurs jamais saisis ({@code getDriverSettings}). */
+    DRIVER_SETTINGS_NOT_SET(404, "Paramètres du module chauffeurs non saisis"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 409 : véhicule déjà en service. */

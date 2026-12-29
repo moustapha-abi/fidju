@@ -285,6 +285,9 @@ export class Rides implements OnInit {
 
   /** Course dont le volet de détail est ouvert (lu par OPERATOR, FLEET_MANAGER et SUPPORT). */
   protected readonly detailing = signal<Ride | null>(null);
+  /** Envoi d'un remboursement depuis le volet de détail, et son annonce de fin (L1-PAY-03). */
+  protected readonly savingRefund = signal(false);
+  protected readonly refundOutcomeKey = signal<string | null>(null);
 
   /** Dernière création ou annulation réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<string | null>(null);
@@ -608,6 +611,8 @@ export class Rides implements OnInit {
 
   /** Volet de détail : la course est relue par son identifiant à l'ouverture. */
   protected openDetail(item: Ride): void {
+    this.savingRefund.set(false);
+    this.refundOutcomeKey.set(null);
     this.dropSilentRefresh();
     this.notice.set(null);
     this.detailing.set(item);

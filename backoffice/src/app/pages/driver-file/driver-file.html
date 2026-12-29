@@ -241,6 +241,40 @@
               >
                 {{ 'bo.dc.consulter' | translate }}
               </button>
+              @if (!replaced && line.type !== 'PHOTO') {
+                <button
+                  type="button"
+                  class="btn btn-link"
+                  [attr.aria-label]="
+                    'bo.dc.actionAria'
+                      | translate
+                        : {
+                            action: ('bo.dc.modifier' | translate),
+                            piece: ('bo.dc.type.' + line.type | translate),
+                            date: line.addedOn,
+                          }
+                  "
+                  (click)="edit(piece)"
+                >
+                  {{ 'bo.dc.modifier' | translate }}
+                </button>
+              }
+              <button
+                type="button"
+                class="btn btn-link"
+                [attr.aria-label]="
+                  (replaced ? 'bo.dc.consulterRemplaceeAria' : 'bo.dc.actionAria')
+                    | translate
+                      : {
+                          action: ('bo.dc.supprimer' | translate),
+                          piece: ('bo.dc.type.' + line.type | translate),
+                          date: line.addedOn,
+                        }
+                "
+                (click)="remove(piece)"
+              >
+                {{ 'bo.dc.supprimer' | translate }}
+              </button>
             } @else {
               <button
                 type="button"
@@ -270,8 +304,14 @@
   @let who = driver();
   <fj-drawer
     [title]="
-      (view.kind === 'upload' ? 'bo.dc.f.titreAjout' : 'bo.dc.type.' + view.document.type)
-        | translate
+      (view.kind === 'upload'
+        ? 'bo.dc.f.titreAjout'
+        : view.kind === 'edit'
+          ? 'bo.dc.m.titre'
+          : view.kind === 'delete'
+            ? 'bo.dc.s.titre'
+            : 'bo.dc.type.' + view.document.type
+      ) | translate
     "
     [subtitle]="
       who
@@ -280,7 +320,13 @@
         : ''
     "
     closeLabelKey="bo.dc.f.fermer"
-    savingKey="bo.dc.f.envoiEnCours"
+    [savingKey]="
+      view.kind === 'upload'
+        ? 'bo.dc.f.envoiEnCours'
+        : view.kind === 'delete'
+          ? 'bo.dc.s.enCours'
+          : 'common.saving'
+    "
     [busy]="panelBusy()"
     [wide]="fileShown()"
     (closed)="closeView()"
@@ -304,8 +350,37 @@
         <fj-document-view
           [driverId]="driverId()"
           [documentId]="view.document.id"
+          [online]="online()"
           (showingFile)="fileShown.set($event)"
+          (edit)="edit($event, true)"
+          (remove)="remove($event)"
           (gone)="viewGone()"
+          (refresh)="refreshFile()"
+          (denied)="viewDenied($event)"
+        />
+      }
+      @case ('edit') {
+        <fj-document-edit
+          [driverId]="driverId()"
+          [documentId]="view.document.id"
+          [initial]="view.loaded ? view.document : null"
+          [online]="online()"
+          (busy)="panelBusy.set($event)"
+          (saved)="modified($event)"
+          (cancelled)="closeView()"
+          (stale)="viewGone()"
+          (refresh)="refreshFile()"
+          (denied)="viewDenied($event)"
+        />
+      }
+      @case ('delete') {
+        <fj-document-delete
+          [document]="view.document"
+          [online]="online()"
+          (busy)="panelBusy.set($event)"
+          (removed)="removed($event)"
+          (cancelled)="closeView()"
+          (stale)="viewGone()"
           (refresh)="refreshFile()"
           (denied)="viewDenied($event)"
         />

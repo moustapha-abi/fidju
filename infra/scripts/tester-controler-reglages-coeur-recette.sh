@@ -3,7 +3,7 @@
 # quand une valeur manque, change, ou quand quelque chose d'interdit apparaît : limite de requestOtp ou clé du ticket posée
 # par compose.yaml, second interrupteur, secret de la clé absent ou mal nommé, émetteur ou audience qui diffèrent de ceux de
 # Keycloak, limite de l'ADR 0078 absente, changée ou doublée dans demarrer.sh. Prouve aussi qu'un .env ou une variable du
-# shell ne peut pas changer les quatre réglages (valeurs fixées dans compose.yaml).
+# shell ne peut pas changer les sept réglages (valeurs fixées dans compose.yaml).
 # Les variables obligatoires de compose.yaml reçoivent des valeurs d'essai si elles ne sont pas déjà posées.
 # Aucun démarrage de conteneur : seul `docker compose config` est lancé. Aucun secret.
 # Usage : infra/scripts/tester-controler-reglages-coeur-recette.sh
@@ -28,7 +28,8 @@ export COMPOSE_FILE="$racine/infra/recette/compose.yaml"
 export FIDJU_DOMAIN FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE FIDJU_KEYCLOAK_IMAGE FIDJU_OSRM_EXTRACT_URL FIDJU_SECRETS_DIR FIDJU_APK_DIR
 # Rien d'hérité du poste ne doit fausser l'essai.
 unset FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW FIDJU_PAYMENT_WAVE_QR_ENABLED \
-  FIDJU_PRICING_ESTIMATE_VALIDITY
+  FIDJU_PRICING_ESTIMATE_VALIDITY FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE \
+  FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH
 
 docker compose config --format json >"$dossier/base.json" || { echo "docker compose config a échoué." >&2; exit 2; }
 
@@ -55,7 +56,8 @@ passe "rendu réel de compose.yaml" "$dossier/base.json" "$caddyfile_reel"
 
 echo "Une valeur manque ou change"
 for v in FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW FIDJU_PAYMENT_WAVE_QR_ENABLED \
-  FIDJU_PRICING_ESTIMATE_VALIDITY; do
+  FIDJU_PRICING_ESTIMATE_VALIDITY FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE \
+  FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH; do
   modifie "sans-$v" "del(.services.coeur.environment.$v)"
   refuse "$v absente" "$dossier/sans-$v.json" "$v : « absente »" "$caddyfile_reel"
 done
@@ -67,6 +69,12 @@ modifie wave-actif '.services.coeur.environment.FIDJU_PAYMENT_WAVE_QR_ENABLED = 
 refuse "paiement Wave par QR actif" "$dossier/wave-actif.json" "au lieu de « false »" "$caddyfile_reel"
 modifie validite-autre '.services.coeur.environment.FIDJU_PRICING_ESTIMATE_VALIDITY = "30m"'
 refuse "prix valable 30m au lieu de 10m" "$dossier/validite-autre.json" "au lieu de « 10m »" "$caddyfile_reel"
+modifie recu-limite-autre '.services.coeur.environment.FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE = "3"'
+refuse "3 envois du reçu au lieu de 1" "$dossier/recu-limite-autre.json" "au lieu de « 1 »" "$caddyfile_reel"
+for v in FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH; do
+  modifie "autre-$v" ".services.coeur.environment.$v |= \"FIDJU \" + ."
+  refuse "$v changé (« FIDJU » ajouté au début)" "$dossier/autre-$v.json" "au lieu de « Recu " "$caddyfile_reel"
+done
 modifie sans-environnement 'del(.services.coeur.environment)'
 refuse "service sans aucune variable" "$dossier/sans-environnement.json" "« absente »" "$caddyfile_reel"
 
@@ -140,10 +148,12 @@ printf '# trusted_proxies : cité en commentaire seulement\n{\n}\n' >"$dossier/C
 passe "mot cité en commentaire seulement" "$dossier/base.json" "$dossier/Caddyfile-commentaire"
 
 echo "Un .env ou le shell ne change pas les réglages"
-printf '%s\n' FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=1 FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=1s FIDJU_PAYMENT_WAVE_QR_ENABLED=true FIDJU_PRICING_ESTIMATE_VALIDITY=1s >"$dossier/hostile.env"
+printf '%s\n' FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=1 FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=1s FIDJU_PAYMENT_WAVE_QR_ENABLED=true FIDJU_PRICING_ESTIMATE_VALIDITY=1s FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE=9 \
+  FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE=autre FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH=autre >"$dossier/hostile.env"
 docker compose --env-file "$dossier/hostile.env" config --format json >"$dossier/avec-env.json" || ko "rendu avec fichier .env hostile impossible"
 passe "fichier .env hostile ignoré" "$dossier/avec-env.json" "$caddyfile_reel"
-FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=1 FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=1s FIDJU_PAYMENT_WAVE_QR_ENABLED=true FIDJU_PRICING_ESTIMATE_VALIDITY=1s \
+FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=1 FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=1s FIDJU_PAYMENT_WAVE_QR_ENABLED=true FIDJU_PRICING_ESTIMATE_VALIDITY=1s FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE=9 \
+  FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE=autre FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH=autre \
   docker compose config --format json >"$dossier/avec-shell.json" || ko "rendu avec variables du shell hostiles impossible"
 passe "variables du shell hostiles ignorées" "$dossier/avec-shell.json" "$caddyfile_reel"
 

@@ -31,7 +31,8 @@ import org.springframework.web.multipart.MultipartException;
             PlannedShiftController.class,
             DriverListController.class,
             CashHandoverController.class,
-            DriverDocumentController.class
+            DriverDocumentController.class,
+            DriverSettingsController.class
         })
 class DriverProblemHandler {
 

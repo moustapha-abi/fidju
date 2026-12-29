@@ -98,7 +98,7 @@ Sur « Course payée » (`PAYEE`), le suivi montre l'écran de la note (`lib/fea
 | Sans réseau | Bouton inactif, rien n'est gardé (choix 2 A, exception à l'ADR 0014, décidée par l'ADR 0088). Étoiles et texte restent tant que l'écran est ouvert. Ni file locale, ni base, ni journal : `test/features/rating/rate_no_trace_test.dart` le vérifie. |
 | Envoi | Appel direct. `Idempotency-Key` créée à la première tentative, gardée en mémoire dans le contrôleur et réutilisée à chaque renvoi (« Réessayer l'envoi ») ; jamais écrite sur l'appareil, jamais dans une route. Seul `201` dit « Note enregistrée ». Coupure, délai, 5xx, 429, `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`, succès hors `201` : « Note non confirmée », étoiles et commentaire verrouillés (un autre contenu sous la même clé serait refusé). Double toucher : un seul envoi. |
 | Refus | `409 RATING_ALREADY_SUBMITTED` : « Course déjà notée » (vrai aussi au renvoi) ; `409 RIDE_NOT_FINISHED` : « Note impossible » ; `401`, `403`, `404`, `400` et autre : « Note refusée », la note n'a pas été enregistrée. Un refus reçu au renvoi dit « Note non confirmée » et « Votre premier envoi a peut-être été enregistré » : jamais « n'a pas été enregistrée ». Session terminée : voir la ligne « Session terminée ». |
-| Session terminée | Sur `401` définitif pendant la saisie, l'envoi ou le doute, l'écran dit « Note refusée » (« Votre session a pris fin. Votre note n'a pas été enregistrée. Connectez-vous de nouveau. »). Compte désactivé : « Votre compte ne peut pas noter cette course. Votre note n'a pas été enregistrée. ». Pendant un envoi, la variante prudente (« Votre premier envoi a peut-être été enregistré. ») tient tant que le refus de cet envoi n'est pas reçu ; un `201` tardif ne change rien. Ni note, ni commentaire, ni clé gardés ; la session suivante repart à neuf. **Limite** : pour toute fin de session sauf le compte désactivé, `sessionEndLoginProvider` ouvre l'écran du numéro par-dessus dès l'image suivante (ADR 0086, parcours inchangé) : le message n'est lu qu'au retour en arrière (retour à l'accueil possible ensuite). Le compte désactivé n'ouvre pas la connexion : le message est lu tout de suite. |
+| Session terminée | Sur `401` définitif pendant la saisie, l'envoi ou le doute, l'écran dit « Note refusée » (« Votre session a pris fin. Votre note n'a pas été enregistrée. Connectez-vous de nouveau. »). Compte désactivé : « Votre compte ne peut pas noter cette course. Votre note n'a pas été enregistrée. ». Pendant un envoi, la variante prudente (« Votre premier envoi a peut-être été enregistré. ») tient tant que le refus de cet envoi n'est pas reçu ; un `201` tardif ne change rien. Ni note, ni commentaire, ni clé gardés ; la session suivante repart à neuf. **Limite** : pour toute fin de session, compte désactivé compris (L1-ACC-03), `sessionEndLoginProvider` ouvre l'écran du numéro par-dessus dès l'image suivante (ADR 0086, parcours inchangé) : le message n'est lu qu'au retour en arrière (retour à l'accueil possible ensuite). |
 | Réponse tardive | L'état suit la course payée suivie et le compte connecté : une autre course ou une autre session repart à neuf (nouvelle clé), et une réponse partie avant est écartée. Fermer l'écran libère l'état (fournisseur libéré avec l'écran) : la clé, la note et le commentaire sont perdus. |
 | Clavier | Clavier ouvert, « Votre note sera envoyée à FIDJU. » et « Retour à l'accueil » sont masqués ; « Envoyer et terminer » reste au-dessus du clavier ; le champ est amené entièrement à l'écran avec 24 dp de marge. Une ligne d'état qui explique un bouton inactif ou un échec reste visible. |
 | Partir sans noter | « Retour à l'accueil » n'envoie rien, sans confirmation, et termine le suivi comme avant (`OrderController.finish`). Inactif pendant l'envoi seulement. |
@@ -121,6 +121,19 @@ Captures des golden tests : `docs/design/captures/2026-12-17-passager-noter-cour
 
 Captures des golden tests : `docs/design/captures/2026-12-18-passager-alerte-hors-reseau/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/alert/alert_queue_captures_test.dart`).
 
+## Suppression du compte (L1-ACC-03)
+
+Accueil, « Compte » (passager connecté), « Supprimer mon compte », confirmation, résultat. Code : `lib/features/account/`.
+
+- `getAccountDeletionTerms` à l'ouverture de la confirmation ; durée `null` ou illisible : texte sans durée.
+- `requestMyAccountDeletion` en appel direct, jamais en file locale (question 111, option A). Clé d'idempotence gardée en mémoire et réutilisée au renvoi.
+- « Compte supprimé » seulement sur `202`. Jetons, dernier compte connu et file locale du compte sont alors effacés.
+- `403 ACCOUNT_DISABLED` à la demande (premier envoi compris) ou à tout autre appel (autre installation) : retour à l'écran du numéro, sans « Compte supprimé ».
+- Compte désactivé : l'écran du numéro le dit (`loginErrorAccountDisabled`). Il ne s'ouvre qu'après la fermeture de la fenêtre d'alerte si celle-ci dit que l'alerte n'est pas partie.
+- Réponse non reçue puis fin de session : mêmes effacements, retour à l'écran du numéro, sans « Compte supprimé ».
+
+Captures des golden tests : `docs/design/captures/2026-12-29-passager-suppression-compte-app/` (360 × 800 dp, densité 2).
+
 ## Notifications push (L1-NOT-01)
 
 L'app enregistre le jeton Firebase Cloud Messaging de l'installation après la connexion du passager (`registerPushDevice`) et à chaque nouveau jeton, seulement si les notifications sont autorisées. Elle le retire (`unregisterPushDevice`) à la déconnexion et quand l'autorisation est retirée. Si le cœur ferme la session, le jeton est invalidé sur le téléphone. L'autorisation n'est demandée que si elle ne l'a jamais été. La réception des notifications n'est pas encore faite.
@@ -141,3 +154,15 @@ flutter run --dart-define-from-file=firebase.defines.json
 Une valeur absente pour la plateforme : aucune notification, aucun identifiant créé, l'app fonctionne normalement. Le dépôt ne contient ni `google-services.json` ni `GoogleService-Info.plist`.
 
 Sur iPhone, il manquera encore la capacité « Push Notifications » (droit `aps-environment`) et la clé APNs déposée dans Firebase : elles demandent le compte Apple Developer.
+
+## Paiement Wave en ligne après la course (L1-PAY-02, partie mobile 1)
+
+Sur le suivi, une course `TERMINEE` à payer par Wave montre l'écran de `features/payment/` (maquette : proposition 77 de `docs/design/README.md`).
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Demande | `initiateMobileMoneyPayment` avec une `Idempotency-Key`, gardée tant que le cœur n'a pas répondu définitivement. Jamais en file locale : sans réseau, rien ne part. |
+| Adresse de paiement | Ouverte hors de l'app (`https` seulement), gardée en mémoire, jamais affichée ni journalisée ; relue par `listRidePayments`. |
+| Résultat | Relu au retour dans l'app, au retour du réseau, à chaque nouvelle révision de la course et, pendant l'attente, au rythme technique du suivi. La course ne passe à « payée » que par le cœur. |
+| Espèces | `changeRidePaymentMethod` (`CASH`), avec confirmation si une demande attend. Aucun encaissement n'est déclaré. Sans réseau : consigne seule. |
+| Reste | Accueil « Une course reste à payer » (maquette, étape `accueil-a-payer`). La page web de retour depuis Wave n'est pas dans l'app. |

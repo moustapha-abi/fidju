@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 import 'package:passager/core/live_providers.dart';
 import 'package:passager/features/cancel/cancel_route.dart';
 import 'package:passager/features/cancel/cancel_screen.dart';
+import 'package:passager/features/payment/wave_payment_controller.dart';
+import 'package:passager/features/payment/wave_payment_gateway.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/order_models.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
@@ -18,6 +20,7 @@ import 'package:passager/features/ride/tracking/tracking_route.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../../support/auth_fakes.dart' show MemoryTokenStore;
+import '../../payment/wave_payment_fakes.dart';
 import '../destination/support.dart' show captureFrameKey;
 import '../order/support.dart';
 import '../price/support.dart';
@@ -172,6 +175,8 @@ Future<ProviderContainer> pumpTracking(
   double textScale = 1,
   StompClient Function(FakeSession session)? live,
   List<Override> overrides = const <Override>[],
+  WavePaymentGateway? payments,
+  Future<bool> Function(Uri)? openCheckout,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(360, 800);
@@ -184,6 +189,8 @@ Future<ProviderContainer> pumpTracking(
       ),
       orderProvider.overrideWith(() => SeededOrder(seed)),
       sessionControllerProvider.overrideWith(() => session),
+      wavePaymentGatewayProvider.overrideWithValue(payments ?? FakeWavePaymentGateway()),
+      checkoutOpenerProvider.overrideWithValue(openCheckout ?? (Uri uri) async => true),
       tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
       if (live != null) rideLiveClientProvider.overrideWithValue(live(session)),
       ...overrides,

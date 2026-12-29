@@ -64,6 +64,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/admin/account-deletion-requests/**} et {@code /api/v1/admin/passenger-accounts/lookup} : en plus,
+ *       le rôle {@code SUPPORT} ou {@code ADMIN} ;
  *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
@@ -114,6 +116,9 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code GET /api/v1/admin/tracking/settings} ({@code getTrackingSettings}, tag {@code tracking}, L1-TRK-01) : en
  *       plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN} ; toute autre méthode sur ce chemin
  *       ({@code updateTrackingSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/driver/settings} ({@code getDriverSettings}, tag {@code driver}) : en plus, l'un des
+ *       rôles {@code FLEET_MANAGER} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateDriverSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/admin/payment/settings} ({@code getPaymentSettings}, tag {@code payment}, L1-PAY-02) : en
  *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
  *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
@@ -145,6 +150,7 @@ import sn.fidju.fleet.TabletDirectory;
  *       la même façon ({@code TABLET} refusé) ;
  *   <li>{@code GET /api/v1/rides/{rideId}/receipt} ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04) : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou {@code SUPPORT}, vérifié par le filtre de la même façon ;
+ *       de même {@code POST /api/v1/rides/{rideId}/receipt/sms} ({@code sendRideReceiptSms}) ;
  *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
  *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
  *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
@@ -235,6 +241,12 @@ class SecurityConfiguration {
      * {@code getUser} et les opérations à venir sous ce chemin, {@code x-roles: [ADMIN]} pour chacune.
      */
     static final String[] USER_ADMIN_PATHS = {"/api/v1/admin/users", "/api/v1/admin/users/**"};
+
+    /** Demandes de suppression de compte au back-office (L1-ACC-03) : {@code x-roles: [SUPPORT, ADMIN]}. */
+    static final String[] ACCOUNT_DELETION_ADMIN_PATHS = {
+        "/api/v1/admin/account-deletion-requests", "/api/v1/admin/account-deletion-requests/**",
+        "/api/v1/admin/passenger-accounts/lookup"
+    };
 
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
     static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
@@ -367,6 +379,12 @@ class SecurityConfiguration {
 
     /** {@code x-roles} de {@code getTrackingSettings} ; {@code updateTrackingSettings} est réservée à {@code ADMIN}. */
     static final String[] TRACKING_SETTINGS_READ_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /** Paramètres du module chauffeurs ({@code getDriverSettings} et {@code updateDriverSettings}). */
+    static final String DRIVER_SETTINGS_PATH = "/api/v1/admin/driver/settings";
+
+    /** {@code x-roles} de {@code getDriverSettings} ; {@code updateDriverSettings} est réservée à {@code ADMIN}. */
+    static final String[] DRIVER_SETTINGS_READ_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
 
     /** Paramètres de paiement ({@code getPaymentSettings} et {@code updatePaymentSettings}, L1-PAY-02). */
     static final String PAYMENT_SETTINGS_PATH = "/api/v1/admin/payment/settings";
@@ -502,7 +520,10 @@ class SecurityConfiguration {
     /** Reçu d'une course payée ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04). */
     static final String RIDE_RECEIPT_PATH = "/api/v1/rides/*/receipt";
 
-    /** {@code x-roles} de {@code getRideReceipt}. */
+    /** Envoi du reçu par SMS ({@code sendRideReceiptSms}, L1-PAY-04), mêmes rôles que {@code getRideReceipt}. */
+    static final String RIDE_RECEIPT_SMS_PATH = "/api/v1/rides/*/receipt/sms";
+
+    /** {@code x-roles} de {@code getRideReceipt} et de {@code sendRideReceiptSms}. */
     static final String[] RECEIPT_READ_ROLES = {Role.PASSENGER.name(), Role.OPERATOR.name(), Role.SUPPORT.name()};
 
     /**
@@ -581,6 +602,8 @@ class SecurityConfiguration {
                         // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
                         // (même principe que C57).
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        .requestMatchers(ACCOUNT_DELETION_ADMIN_PATHS)
+                        .hasAnyRole(Role.SUPPORT.name(), Role.ADMIN.name())
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
                         // configurée).
@@ -650,6 +673,10 @@ class SecurityConfiguration {
                         // principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(HttpMethod.GET, TRACKING_SETTINGS_PATH).hasAnyRole(TRACKING_SETTINGS_READ_ROLES)
                         .requestMatchers(TRACKING_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres du module chauffeurs (x-roles [FLEET_MANAGER, ADMIN] en lecture, [ADMIN] en
+                        // écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, DRIVER_SETTINGS_PATH).hasAnyRole(DRIVER_SETTINGS_READ_ROLES)
+                        .requestMatchers(DRIVER_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Paramètres de paiement (x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN] en lecture, [ADMIN]
                         // en écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(HttpMethod.GET, PAYMENT_SETTINGS_PATH).hasAnyRole(PAYMENT_SETTINGS_READ_ROLES)
@@ -704,6 +731,7 @@ class SecurityConfiguration {
                         // Reçu (getRideReceipt, x-roles [PASSENGER, OPERATOR, SUPPORT]) : refus au filtre de DRIVER,
                         // FLEET_MANAGER, ADMIN et TABLET.
                         .requestMatchers(HttpMethod.GET, RIDE_RECEIPT_PATH).hasAnyRole(RECEIPT_READ_ROLES)
+                        .requestMatchers(HttpMethod.POST, RIDE_RECEIPT_SMS_PATH).hasAnyRole(RECEIPT_READ_ROLES)
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise

@@ -21,6 +21,7 @@
     "paymentSettings": "Paramètres de paiement",
     "safetySettings": "Paramètres d'escalade des alertes",
     "trackingSettings": "Paramètres de suivi",
+    "driverSettings": "Paramètres des chauffeurs",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -780,6 +781,45 @@
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
+  "driverSettings": {
+    "notYetApplied": "Ces paramètres ne sont pas encore appliqués\u00a0: aucune alerte d'expiration du permis n'est créée et les prises de service ne sont pas encore comparées au planning. Les valeurs saisies sont enregistrées.",
+    "intro": "Le préavis d'expiration du permis des chauffeurs et la tolérance de prise de service par rapport au planning. Seul l'administrateur les saisit\u00a0; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des paramètres…",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "licenseNotice": "Préavis d'expiration du permis",
+      "shiftTolerance": "Tolérance de prise de service",
+      "days": "{{value}}\u00a0j",
+      "minutes": "{{value}}\u00a0min"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Ni le préavis d'expiration du permis ni la tolérance de prise de service n'ont encore été saisis. FIDJU ne propose aucune valeur par défaut.",
+      "readOnly": "Seul l'administrateur saisit ces paramètres."
+    },
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "licenseNotice": "Préavis d'expiration du permis, en jours",
+      "licenseNoticeHelp": "Nombre de jours avant l'expiration du permis à partir duquel une alerte sera créée. 1\u00a0jour au moins.",
+      "shiftTolerance": "Tolérance de prise de service, en minutes",
+      "shiftToleranceHelp": "Écart admis entre l'ouverture du service et le créneau du planning. Au-delà, la prise de service sera signalée hors planning. 0\u00a0minute au moins.",
+      "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
+      "effect": "La tolérance vaudra pour les prises de service reçues après l'enregistrement\u00a0; un service déjà ouvert ne sera pas réévalué.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Saisissez deux valeurs valides pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus\u00a0: vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
   "paymentSettings": {
     "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans «\u00a0Courses non payées\u00a0». Seul l'administrateur les modifie.",
     "loading": "Chargement des paramètres…",
@@ -1403,6 +1443,115 @@
       "paymentRecapLabel": "État et échéance du paiement",
       "paymentDeadline": "Échéance du paiement",
       "paymentOverdue": "Délai dépassé",
+      "refunds": {
+        "title": "Remboursements",
+        "listLabel": "Remboursements de la course, du plus récent au plus ancien",
+        "loading": "Lecture des remboursements…",
+        "empty": "Aucun remboursement pour cette course.",
+        "readFailed": "Les remboursements n’ont pas pu être lus. Aucun remboursement n’est proposé avant leur lecture.",
+        "refund": "Rembourser",
+        "refundAria": "Rembourser le paiement {{method}} de {{amount}}\u00a0FCFA",
+        "again": "Nouvelle tentative",
+        "refresh": "Actualiser",
+        "waveQr": "Wave (QR du marchand, déclaré)",
+        "status": {
+          "PENDING": "En attente",
+          "SUCCEEDED": "Effectué",
+          "FAILED": "Échec",
+          "UNCONFIRMED": "À vérifier",
+          "unknown": "État inconnu"
+        },
+        "mode": {
+          "PROVIDER": "Par Wave",
+          "MANUAL": "Tracé à la main",
+          "unknown": "Mode inconnu"
+        },
+        "unconfirmedReason": {
+          "PROVIDER_TIMEOUT": "Wave n’a pas répondu à temps.",
+          "CONNECTION_LOST": "La connexion avec Wave a été coupée avant sa réponse.",
+          "PROVIDER_SERVER_ERROR": "Wave a renvoyé une erreur de son serveur.",
+          "UNREADABLE_RESPONSE": "La réponse de Wave n’a pas pu être comprise.",
+          "CALL_INTERRUPTED": "L’envoi à Wave a été interrompu côté FIDJU.",
+          "unknown": "Cause non précisée."
+        },
+        "unconfirmedHelp": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. Le montant reste réservé\u00a0: aucune autre demande n’est possible tant que Wave n’a pas répondu.",
+        "payment": "Paiement remboursé",
+        "requestedAt": "Demandé le",
+        "succeededAt": "Effectué le",
+        "failedAt": "Échec le",
+        "reference": "Référence",
+        "failureReason": "Cause de l’échec",
+        "failureUnknown": "Cause non précisée.",
+        "by": "Par",
+        "reason": "Motif",
+        "details": "Comment il a été fait",
+        "blocked": {
+          "unconfirmed": "Un remboursement est à vérifier\u00a0: aucune autre demande tant que Wave n’a pas répondu.",
+          "pending": "Aucune autre demande tant que Wave n’a pas répondu.",
+          "unknownStatus": "Un remboursement de ce paiement est dans un état inconnu\u00a0: aucune autre demande.",
+          "refunded": "Ce paiement est entièrement remboursé.",
+          "reserved": "Un remboursement de ce paiement est en cours\u00a0: aucune autre demande."
+        },
+        "formTitle": "Rembourser la course",
+        "back": "Retour à la course",
+        "paidWith": "Paiement",
+        "paid": "Montant payé",
+        "amount": "Montant à rembourser",
+        "totalOnly": "Remboursement de la totalité du paiement.",
+        "how": "Comment rembourser",
+        "byWaveHelp": "FIDJU demande à Wave de rendre l’argent.",
+        "byHand": "Hors de la plateforme, déjà fait",
+        "byHandHelp": "Vous notez un remboursement fait autrement.",
+        "modeRequired": "Choisissez comment rembourser.",
+        "cashInfo": "Paiement en espèces\u00a0: le remboursement se fait hors de la plateforme, puis se note ici.",
+        "qrInfo": "Paiement déclaré par le QR du marchand, sans référence Wave\u00a0: le remboursement se fait hors de la plateforme, puis se note ici.",
+        "manualInfo": "Ce paiement ne se rembourse pas depuis FIDJU\u00a0: faites le remboursement hors de la plateforme, puis notez-le ici.",
+        "reasonLabel": "Motif du remboursement",
+        "reasonHelp": "Obligatoire, {{max}} caractères au plus. Ne notez ni le numéro de téléphone du passager, ni ses données de compte Wave ou Orange Money, ni d’information sur sa vie privée.",
+        "detailsLabel": "Comment le remboursement a été fait",
+        "detailsHelp": "Obligatoire, {{max}} caractères au plus\u00a0: moyen (espèces, transfert…), qui a remis l’argent, référence de l’opération s’il y en a une (pas un numéro de compte). Ne notez ni le numéro de téléphone du passager, ni ses données de compte Wave ou Orange Money, ni d’information sur sa vie privée.",
+        "fieldRefused": "Le serveur a refusé ce texte. Corrigez-le.",
+        "check": "Vérifier",
+        "confirmWave": "Demander à Wave de rembourser {{amount}}\u00a0FCFA\u00a0?",
+        "confirmManual": "Enregistrer un remboursement de {{amount}}\u00a0FCFA\u00a0?",
+        "modeLabel": "Mode",
+        "effectWave": "La demande part à Wave. Le remboursement n’est effectué qu’une fois sa réponse reçue.",
+        "effectManual": "Aucun argent ne part d’ici\u00a0: FIDJU note un remboursement déjà fait.",
+        "effectRide": "La course reste «\u00a0Payée\u00a0».",
+        "effectReceipt": "Une fois le remboursement effectué, le reçu du passager en montre la date et le montant.",
+        "effectSms": "Quand le remboursement est effectué, le passager reçoit un SMS avec la date et le montant, si son numéro est connu.",
+        "effectCash": "La remise de caisse du service n’est pas modifiée.",
+        "effectFinal": "Cette action ne peut pas être annulée ici.",
+        "edit": "Modifier la saisie",
+        "request": "Demander le remboursement",
+        "record": "Enregistrer le remboursement",
+        "sending": "Envoi en cours…",
+        "outcome": {
+          "PENDING": "Demande envoyée à Wave. Le remboursement n’est pas encore effectué.",
+          "SUCCEEDED": "Remboursement effectué. La course reste «\u00a0Payée\u00a0».",
+          "FAILED": "Le remboursement a échoué. Aucun remboursement n’est enregistré comme effectué.",
+          "UNCONFIRMED": "Remboursement à vérifier. L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen.",
+          "unknown": "Remboursement enregistré, dans un état inconnu. Vérifiez la liste ci-dessous."
+        },
+        "refusal": {
+          "pending": "Un remboursement est déjà en attente ou à vérifier sur ce paiement. Rien de nouveau n’a été enregistré.",
+          "pendingAdvice": "Vous pourrez refaire la demande si ce remboursement échoue.",
+          "alreadyRefunded": "Ce paiement est déjà remboursé, par un collègue ou une demande précédente. Rien de nouveau n’a été enregistré.",
+          "notAllowed": "Ce paiement n’est pas réussi\u00a0: il n’y a rien à rembourser. Rien n’a été enregistré.",
+          "partial": "Le montant envoyé n’est pas le montant payé. Rien n’a été enregistré. Relisez la course.",
+          "provider": "Wave ne permet pas de rembourser ce paiement depuis FIDJU. Rien n’a été enregistré.",
+          "providerAdvice": "Faites le remboursement hors de la plateforme, puis notez-le\u00a0: votre motif est gardé.",
+          "notFound": "Ce paiement est introuvable. Rien n’a été enregistré.",
+          "rejected": "Le serveur a refusé la demande. Rien n’a été enregistré. Relisez la course avant de recommencer.",
+          "noResponse": "La réponse du serveur n’est pas arrivée. Le remboursement est peut-être déjà enregistré\u00a0: ne le considérez ni fait, ni perdu.",
+          "serverError": "Le serveur a rencontré une erreur. Le remboursement n’est pas confirmé.",
+          "resendAdvice": "«\u00a0Renvoyer la même demande\u00a0» ne rembourse jamais deux fois. Ne saisissez pas une nouvelle demande avant d’avoir une réponse.",
+          "forbidden": "Accès refusé\u00a0: seuls le support et l’administrateur peuvent rembourser une course. Rien n’a été enregistré."
+        },
+        "noteByHand": "Noter un remboursement fait à la main",
+        "reread": "Relire la course",
+        "resend": "Renvoyer la même demande"
+      },
       "payments": {
         "title": "Paiements",
         "listLabel": "Paiements de la course, du plus ancien au plus récent",
@@ -2615,7 +2764,18 @@
       },
       "s": {
         "dejaTitre": "Pièce introuvable",
-        "dejaTexte": "Elle a déjà été supprimée. Actualisez le dossier."
+        "dejaTexte": "Elle a déjà été supprimée. Actualisez le dossier.",
+        "titre": "Supprimer la pièce\u00a0?",
+        "definitif": "La fiche et le fichier seront effacés définitivement.",
+        "journal": "Le journal garde qui a supprimé, quand et quelle pièce, jamais le fichier ni son contenu.",
+        "confirmer": "Supprimer définitivement",
+        "annuler": "Garder la pièce",
+        "enCours": "Suppression en cours…",
+        "horsReseau": "La suppression n’est pas possible. La pièce est toujours dans le dossier.",
+        "echecTitre": "Suppression non confirmée",
+        "echecTexte": "La réponse du serveur n’est pas arrivée. La pièce est peut-être déjà supprimée\u00a0: réessayez ou actualisez le dossier.",
+        "serveurTexte": "Erreur du serveur\u00a0: la suppression n’est pas confirmée. Réessayez dans un instant.",
+        "reessayer": "Réessayer la suppression"
       },
       "v": {
         "numero": "Numéro",
@@ -2645,6 +2805,8 @@
       },
       "ajouter": "Ajouter une pièce",
       "ajouterType": "Ajouter",
+      "modifier": "Modifier",
+      "supprimer": "Supprimer",
       "videTexte": "Ajoutez la pièce d’identité, le permis de conduire avec sa date d’expiration et une photo.",
       "expireTexte": "Pour un permis renouvelé, ajoutez la nouvelle pièce.",
       "horsReseauAffiche": "Le dossier affiché peut ne plus être à jour. Aucun envoi ni modification n’est possible.",
@@ -2659,7 +2821,102 @@
         "ID_CARD": "L’ancienne pièce d’identité est gardée dans les pièces remplacées.",
         "DRIVING_LICENSE": "L’ancien permis est gardé dans les pièces remplacées.",
         "PHOTO": "L’ancienne photo est gardée dans les pièces remplacées."
+      },
+      "modifieeOk": "Pièce modifiée.",
+      "modifieeTexte": {
+        "ID_CARD": "Les informations de la pièce d’identité sont à jour.",
+        "DRIVING_LICENSE": "Les informations du permis de conduire sont à jour.",
+        "PHOTO": "Les informations de la photo du chauffeur sont à jour."
+      },
+      "supprimeeOk": "Pièce supprimée.",
+      "supprimeeTexte": {
+        "ID_CARD": "La pièce d’identité et son fichier sont effacés.",
+        "DRIVING_LICENSE": "Le permis de conduire et son fichier sont effacés.",
+        "PHOTO": "La photo du chauffeur et son fichier sont effacés."
+      },
+      "supprimeeRemplaceeTexte": {
+        "ID_CARD": "L’ancienne pièce d’identité et son fichier sont effacés.",
+        "DRIVING_LICENSE": "L’ancien permis et son fichier sont effacés.",
+        "PHOTO": "L’ancienne photo et son fichier sont effacés."
+      },
+      "m": {
+        "titre": "Modifier la pièce",
+        "fichierNote": "Le fichier ne se modifie pas. Pour un nouveau fichier, ajoutez une pièce.",
+        "enregistrer": "Enregistrer",
+        "aucunChangement": "Modifiez une information pour enregistrer.",
+        "horsReseau": "La modification n’est pas possible. Votre saisie est gardée tant que ce volet reste ouvert.",
+        "echecTitre": "Modification non confirmée",
+        "echecTexte": "Erreur du serveur ou réponse non reçue. Réessayez\u00a0: la même demande ne s’applique jamais deux fois. Pour changer la saisie, actualisez d’abord le dossier."
       }
+    },
+    "sup": {
+      "page": "Support",
+      "sousTitre": "Demandes de suppression de compte",
+      "nouvelle": "Nouvelle demande reçue par courriel",
+      "numero": "Numéro de téléphone du compte",
+      "rechercher": "Rechercher",
+      "consigne": "Vérifiez que la demande vient du titulaire avant de lancer la suppression. Procédure\u00a0: {{procedure}}. Répondez par courriel sous {{delai}}.",
+      "aFixerProcedure": "[procédure à fixer]",
+      "aFixerDelai": "[délai à fixer]",
+      "numeroInvalide": "Saisissez un numéro sénégalais à 9\u00a0chiffres.",
+      "aucun": "Aucun compte passager pour ce numéro.",
+      "trouve": "Compte passager trouvé",
+      "creeLe": "Créé le {{date}}",
+      "ouvrir": "Supprimer ce compte",
+      "dejaLancee": "Suppression déjà lancée\u00a0: voir la liste.",
+      "volet": {
+        "titre": "Supprimer ce compte passager",
+        "effet": "Le compte est désactivé tout de suite, puis les données sont effacées sous {{delai}}. C’est définitif."
+      },
+      "canal": {
+        "titre": "Canal",
+        "courriel": "Courriel",
+        "app": "Application"
+      },
+      "recuLe": "Courriel reçu le",
+      "recuFutur": "La date de réception ne peut pas être dans le futur.",
+      "reference": "Référence de la demande",
+      "referenceAide": "Une référence seulement\u00a0: ne copiez ni le courriel, ni l’adresse, ni le nom.",
+      "referenceInvalide": "Lettres sans accent, chiffres et les signes . _ # / - seulement, sans espace.",
+      "referenceNumero": "La référence ne doit pas contenir le numéro du compte.",
+      "titulaire": "J’ai vérifié que la demande vient du titulaire du compte.",
+      "confirmer": "Supprimer définitivement",
+      "annuler": "Ne pas supprimer",
+      "pret": "Indiquez la date de réception, la référence et cochez la vérification pour continuer.",
+      "envoi": "Suppression en cours…",
+      "lancee": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel sous {{delai}}.",
+      "lanceeAvant": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel avant le {{date}}.",
+      "courseActive": "Ce passager a une course en cours. La suppression n’est pas lancée. Réessayez après la fin ou l’annulation de la course.",
+      "courseImpayee": "Ce passager a une course dans «\u00a0Courses non payées\u00a0», blocage non levé. La suppression n’est pas lancée. Réessayez après le paiement, la levée du blocage par un opérateur ou un administrateur, ou la sortie de la course de la liste.",
+      "erreur": "La suppression n’a pas été lancée. Le compte reste actif. Réessayez.",
+      "incertain": "La réponse n’est pas arrivée\u00a0: la suppression n’est pas confirmée. Un nouvel essai ne l’enregistre pas deux fois.",
+      "reessayer": "Réessayer",
+      "liste": "Suivi des demandes",
+      "listeAide": "Demandes reçues hors de l’application, et effacements en échec ou en retard. Le courriel n’est jamais copié ici.",
+      "chargement": "Chargement des demandes…",
+      "plus": "Afficher plus",
+      "col": {
+        "recue": "Enregistrée le",
+        "canal": "Canal",
+        "reference": "Référence",
+        "numero": "Numéro",
+        "etat": "État",
+        "desactive": "Compte désactivé le",
+        "efface": "Données effacées le"
+      },
+      "etat": {
+        "recue": "Reçue",
+        "desactive": "Compte désactivé",
+        "efface": "Données effacées",
+        "echec": "Échec de l’effacement",
+        "echecDesactivation": "Échec de la désactivation"
+      },
+      "repris": "Repris automatiquement",
+      "retard": "Délai dépassé",
+      "numeroEfface": "Effacé",
+      "vide": "Aucune demande enregistrée.",
+      "listeErreur": "La liste n’a pas pu être lue.",
+      "refus": "Seuls le support client et l’administrateur traitent les demandes de suppression. Rien n’a été enregistré."
     }
   }
 }
