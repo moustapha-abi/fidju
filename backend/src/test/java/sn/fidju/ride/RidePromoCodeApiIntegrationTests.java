@@ -24,6 +24,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -207,10 +209,14 @@ class RidePromoCodeApiIntegrationTests {
         assertThat(usageCount("DERNIER")).isEqualTo(1);
     }
 
-    /** La commande qui perd contre une commande simultanée du même passager ne garde aucun usage. */
-    @Test
-    void aSecondSimultaneousOrderOfTheSamePassengerKeepsNoUse() throws Exception {
-        code("PLUSIEURS", 100, 5, null);
+    /**
+     * La commande qui perd contre une commande simultanée du même passager reçoit {@code 409}, même quand la première a
+     * pris le dernier usage (total ou du passager), et ne garde aucun usage.
+     */
+    @ParameterizedTest(name = "maxTotal={0}, maxParPassager={1}")
+    @CsvSource({"5,", "1,", ",1"})
+    void aSecondSimultaneousOrderOfTheSamePassengerKeepsNoUse(Integer maxTotal, Integer maxEach) throws Exception {
+        code("PLUSIEURS", 100, maxTotal, maxEach);
         UUID passenger = UUID.randomUUID();
         UUID firstEstimate = estimate(passenger, "PASSENGER", "PLUSIEURS");
         UUID secondEstimate = estimate(passenger, "PASSENGER", "PLUSIEURS");

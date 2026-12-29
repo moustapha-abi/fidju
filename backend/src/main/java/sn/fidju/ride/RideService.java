@@ -341,7 +341,18 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         // l'insertion : un refus du code n'a rien à annuler. Le point de sauvegarde rend l'usage si l'insertion perd
         // contre une commande simultanée.
         rides.markBeforePromoCodeUsage();
-        String promoCode = redeemPromoCode(estimate.estimateId(), rideId);
+        String promoCode;
+        try {
+            promoCode = redeemPromoCode(estimate.estimateId(), rideId);
+        } catch (RideException refusal) {
+            // Commande simultanée du même passager : elle a pu prendre le dernier usage pendant l'attente du verrou du
+            // code. La course ouverte, relue après l'attente, prime sur le refus du code (contrat,
+            // createPassengerRide, « Deux commandes simultanées »).
+            if (rides.hasOpenRide(passenger)) {
+                throw alreadyOpen();
+            }
+            throw refusal;
+        }
         StoredRide requested =
                 StoredRide.requestedByPassenger(rideId, passenger, order, estimate, now, promoCode);
         if (!rides.insertUnlessPassengerHasOpenRide(requested)) {
