@@ -66,12 +66,15 @@ export interface PromoCodePage extends PageInfo {
   items: PromoCode[];
 }
 
-/** Bornes et format de `PromoCodeCreate` et `PromoCodeUpdate`. */
+/**
+ * Bornes et format de `PromoCodeCreate` et `PromoCodeUpdate` (contrat 3.35.0). La borne du montant
+ * fixe (strictement sous le tarif en vigueur) dépend de `getCurrentFare` : elle n'est pas ici.
+ */
 export const PROMO_CODE_LIMITS = {
-  codePattern: /^[A-Za-z0-9-]{1,30}$/,
+  codePattern: /^[A-Za-z0-9-]{6,30}$/,
   codeMaxLength: 30,
   descriptionMaxLength: 200,
-  percentMax: 100,
+  percentMax: 99,
   /** `format: int32`. */
   usesMax: 2_147_483_647,
 } as const;

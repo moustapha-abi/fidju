@@ -96,7 +96,9 @@
         }}</span>
       </div>
       @if (errors().discount; as key) {
-        <p class="field-error" id="promo-discount-error">{{ key | translate }}</p>
+        <p class="field-error" id="promo-discount-error">
+          {{ key | translate: { max: amountMax() } }}
+        </p>
       }
       <p class="field-help" id="promo-discount-help">
         {{
@@ -104,8 +106,10 @@
             ? 'promoCodes.form.locked'
             : percent()
               ? 'promoCodes.form.percentHelp'
-              : 'promoCodes.form.amountHelp'
-          ) | translate
+              : amountMax() === null
+                ? 'promoCodes.form.amountHelp'
+                : 'promoCodes.form.amountHelpMax'
+          ) | translate: { max: amountMax() }
         }}
       </p>
     </div>

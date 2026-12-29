@@ -11,6 +11,8 @@ import { provideI18n } from '../../i18n/i18n';
 import { PromoCodeForm } from './promo-code-form';
 
 const URL = '/api/v1/admin/promo-codes';
+const FARE_URL = '/api/v1/pricing/fare';
+const FARE = { id: 'f1', priceXof: 500, currency: 'XOF', effectiveFrom: '2026-10-01T00:00:00Z' };
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -24,7 +26,8 @@ describe('Formulaire d’un code promotionnel', () => {
   let cancelled: number;
   let lost: ApiError[];
 
-  async function render(promo: PromoCode | null = null) {
+  /** `farePriceXof` : tarif rendu à la lecture faite à l'ouverture ; `null` : lecture en échec. */
+  async function render(promo: PromoCode | null = null, farePriceXof: number | null = 500) {
     TestBed.configureTestingModule({
       imports: [PromoCodeForm],
       providers: [
@@ -44,6 +47,15 @@ describe('Formulaire d’un code promotionnel', () => {
     fixture.componentInstance.accessLost.subscribe((value) => lost.push(value));
     root = fixture.nativeElement as HTMLElement;
     http = TestBed.inject(HttpTestingController);
+    await fixture.whenStable();
+    // Pas de lecture pour une réduction verrouillée ou en pourcentage.
+    for (const request of http.match(FARE_URL)) {
+      if (farePriceXof === null) {
+        request.error(new ProgressEvent('error'));
+      } else {
+        request.flush({ ...FARE, priceXof: farePriceXof });
+      }
+    }
     await fixture.whenStable();
   }
 
@@ -76,9 +88,111 @@ describe('Formulaire d’un code promotionnel', () => {
     expect(text(root.querySelector('[data-testid="promo-invalid"]'))).toContain(
       '3 saisies à corriger',
     );
-    expect(text(root)).toContain('Lettres sans accent');
+    expect(text(root)).toContain('Code refusé : de 6 à 30 lettres');
     expect(field('code').getAttribute('aria-invalid')).toBe('true');
     expect(field('discount').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  const discountError = () => text(root.querySelector('#promo-discount-error'));
+  const discountHelp = () => text(root.querySelector('#promo-discount-help'));
+  const choosePercent = () =>
+    root.querySelector<HTMLInputElement>('input[value="PERCENTAGE"]')!.click();
+
+  it.each(['ABCDE', 'A'.repeat(31)])('n’envoie pas un code hors de 6 à 30 : %s', async (code) => {
+    await render();
+    await fill();
+    type('code', code);
+    await submit();
+
+    expect(field('code').getAttribute('aria-invalid')).toBe('true');
+    expect(text(root)).toContain('Code refusé : de 6 à 30 lettres');
+  });
+
+  it('refuse 100 % et envoie 99 %', async () => {
+    await render();
+    await fill();
+    choosePercent();
+    type('discount', '100');
+    await submit();
+    expect(discountError()).toBe(
+      'Réduction refusée : elle doit rester sous le prix de la course, 99 % au plus.',
+    );
+
+    type('discount', '99');
+    await submit();
+    const request = http.expectOne(URL);
+    expect(request.request.body.discountPercent).toBe(99);
+    request.flush(promoCode());
+  });
+
+  it('refuse un montant égal au tarif en vigueur et envoie le tarif moins 1', async () => {
+    await render();
+    expect(discountHelp()).toContain('499 au plus');
+    await fill();
+    type('discount', '500');
+    await submit();
+    expect(discountError()).toBe(
+      'Réduction refusée : elle doit rester sous le prix de la course, 499 FCFA au plus.',
+    );
+
+    type('discount', '499');
+    await submit();
+    const request = http.expectOne(URL);
+    expect(request.request.body.discountAmountXof).toBe(499);
+    request.flush(promoCode());
+  });
+
+  it('affiche sur le montant le refus 400 du serveur et relit le tarif', async () => {
+    await render(null, null);
+    expect(discountHelp()).toContain('sous le prix de la course');
+    await fill();
+    type('discount', '500');
+    await submit();
+    http.expectOne(URL).flush(
+      {
+        ...problem(400, 'VALIDATION_ERROR'),
+        errors: [{ field: 'discountAmountXof', message: 'texte du serveur' }],
+      },
+      { status: 400, statusText: 'x' },
+    );
+    http.expectOne(FARE_URL).flush(FARE);
+    await fixture.whenStable();
+
+    expect(field('discount').getAttribute('aria-invalid')).toBe('true');
+    expect(discountError()).toBe('Réduction refusée : elle doit rester sous le prix de la course.');
+    expect(discountHelp()).toContain('499 au plus');
+    expect(field('discount').value).toBe('500');
+    expect(text(root)).not.toContain('texte du serveur');
+  });
+
+  it('en modification, borne un montant changé et laisse un montant inchangé', async () => {
+    // Tarif descendu sous le montant du code : le code reste valable (contrat).
+    await render(promoCode({ usageCount: 0 }), 80);
+    type('discount', '90');
+    await submit();
+    expect(discountError()).toContain('79 FCFA au plus');
+
+    type('discount', '100');
+    type('maxTotalUses', '80');
+    await submit();
+    const request = http.expectOne(`${URL}/p1`);
+    expect(request.request.body).toEqual({ maxTotalUses: 80 });
+    request.flush(promoCode());
+  });
+
+  it('en modification, refuse 100 % sur un code jamais utilisé', async () => {
+    await render(
+      promoCode({
+        usageCount: 0,
+        discountType: 'PERCENTAGE',
+        discountPercent: 10,
+        discountAmountXof: null,
+      }),
+    );
+    type('discount', '100');
+    await submit();
+
+    expect(discountError()).toContain('99 % au plus');
   });
 
   it('refuse une date de fin à moitié saisie au lieu de l’ignorer', async () => {

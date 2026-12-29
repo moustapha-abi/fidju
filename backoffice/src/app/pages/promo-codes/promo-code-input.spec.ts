@@ -19,7 +19,7 @@ const VALID: PromoInput = {
 
 describe('Saisie d’un code promotionnel (contrôles du contrat)', () => {
   it('admet la saisie minimale : ni fin, ni limite', () => {
-    expect(validateInput(VALID, ALL)).toEqual({});
+    expect(validateInput(VALID, ALL, 500)).toEqual({});
     expect(createBody(VALID)).toEqual({
       code: 'DEMO-UN',
       discountType: 'FIXED_AMOUNT',
@@ -29,31 +29,52 @@ describe('Saisie d’un code promotionnel (contrôles du contrat)', () => {
     });
   });
 
-  it('refuse un code vide, avec une espace, un accent ou plus de 30 caractères', () => {
-    const code = (value: string) => validateInput({ ...VALID, code: value }, ALL).code;
+  it('admet un code de 6 à 30 lettres, chiffres ou tirets', () => {
+    const code = (value: string) => validateInput({ ...VALID, code: value }, ALL, 500).code;
     expect(code('')).toBe('promoCodes.form.errors.codeRequired');
-    for (const value of ['DEMO FETE', 'FÊTE', 'A'.repeat(31)]) {
+    for (const value of ['ABCDE', 'A'.repeat(31), 'DEMO FETE', 'DEMO-FÊTE']) {
       expect(code(value)).toBe('promoCodes.form.errors.codeFormat');
     }
+    expect(code('ABCDEF')).toBeUndefined();
     expect(code('a'.repeat(30))).toBeUndefined();
   });
 
-  it('borne le montant (au moins 1, entier) et le pourcentage (1 à 100)', () => {
-    const discount = (value: string, discountType: PromoInput['discountType']) =>
-      validateInput({ ...VALID, discount: value, discountType }, ALL).discount;
+  const discount = (
+    value: string,
+    discountType: PromoInput['discountType'],
+    fare: number | null = 500,
+  ) => validateInput({ ...VALID, discount: value, discountType }, ALL, fare).discount;
+
+  it('borne le pourcentage de 1 à 99', () => {
+    expect(discount('1', 'PERCENTAGE')).toBeUndefined();
+    expect(discount('99', 'PERCENTAGE')).toBeUndefined();
+    for (const value of ['', '0', '12,5', '-1']) {
+      expect(discount(value, 'PERCENTAGE')).toBe('promoCodes.form.errors.percent');
+    }
+    for (const value of ['100', '101', '9007199254740993']) {
+      expect(discount(value, 'PERCENTAGE')).toBe('promoCodes.form.errors.percentPrice');
+    }
+  });
+
+  it('exige un montant entier, au moins 1 et strictement sous le tarif en vigueur', () => {
     for (const value of ['', '0', '12,5', '-1']) {
       expect(discount(value, 'FIXED_AMOUNT')).toBe('promoCodes.form.errors.amount');
     }
+    expect(discount('499', 'FIXED_AMOUNT')).toBeUndefined();
+    expect(discount('500', 'FIXED_AMOUNT')).toBe('promoCodes.form.errors.amountPrice');
+    expect(discount('501', 'FIXED_AMOUNT')).toBe('promoCodes.form.errors.amountPrice');
     expect(discount('9007199254740993', 'FIXED_AMOUNT')).toBe('promoCodes.form.errors.tooLarge');
-    expect(discount('101', 'PERCENTAGE')).toBe('promoCodes.form.errors.percent');
-    expect(discount('100', 'PERCENTAGE')).toBeUndefined();
+  });
+
+  it('sans tarif lu, laisse le serveur juger le montant', () => {
+    expect(discount('500', 'FIXED_AMOUNT', null)).toBeUndefined();
   });
 
   it('exige un début et une fin postérieure au début', () => {
-    expect(validateInput({ ...VALID, validFrom: '' }, ALL).validFrom).toBe(
+    expect(validateInput({ ...VALID, validFrom: '' }, ALL, 500).validFrom).toBe(
       'promoCodes.form.errors.date',
     );
-    expect(validateInput({ ...VALID, validUntil: VALID.validFrom }, ALL).validUntil).toBe(
+    expect(validateInput({ ...VALID, validUntil: VALID.validFrom }, ALL, 500).validUntil).toBe(
       'promoCodes.form.errors.order',
     );
   });
@@ -62,6 +83,7 @@ describe('Saisie d’un code promotionnel (contrôles du contrat)', () => {
     const errors = validateInput(
       { ...VALID, maxTotalUses: '0', maxUsesPerPassenger: '2147483648' },
       ALL,
+      500,
     );
     expect(errors.maxTotalUses).toBe('promoCodes.form.errors.uses');
     expect(errors.maxUsesPerPassenger).toBe('promoCodes.form.errors.tooLarge');

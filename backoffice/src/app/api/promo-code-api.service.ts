@@ -19,7 +19,8 @@ export interface PromoCodeListQuery {
 const URL = `${API_BASE}/admin/promo-codes`;
 
 /**
- * Client des codes promotionnels (L1-PRC-02). Rôle (`x-roles`) des quatre opérations : ADMIN seul.
+ * Client des codes promotionnels (L1-PRC-02), contrat 3.35.0. Rôle (`x-roles`) des quatre
+ * opérations : ADMIN seul.
  */
 @Injectable({ providedIn: 'root' })
 export class PromoCodeApi {

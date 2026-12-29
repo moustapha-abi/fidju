@@ -1,6 +1,6 @@
 /**
  * Saisie du formulaire d'un code : contrôles tirés des schémas `PromoCodeCreate` et
- * `PromoCodeUpdate` seulement (le serveur fait foi), puis corps envoyé.
+ * `PromoCodeUpdate` et de leurs opérations (contrat 3.35.0 ; le serveur fait foi), puis corps envoyé.
  */
 import {
   PROMO_CODE_LIMITS,
@@ -73,13 +73,30 @@ function integerError(value: string, max: number, key: string): string | null {
   return Number(text) > max ? `${ERRORS}tooLarge` : null;
 }
 
+/** Pas de course gratuite : 99 % au plus, et un montant strictement sous le tarif en vigueur. */
+function discountError(input: PromoInput, farePriceXof: number | null): string | null {
+  const value = input.discount.trim();
+  const percent = input.discountType === 'PERCENTAGE';
+  const max = percent ? PROMO_CODE_LIMITS.percentMax : Number.MAX_SAFE_INTEGER;
+  const error = integerError(value, max, percent ? 'percent' : 'amount');
+  if (percent) {
+    if (!error) return null;
+    return ERRORS + (error.endsWith('tooLarge') ? 'percentPrice' : 'percent');
+  }
+  if (error) return error;
+  return farePriceXof !== null && Number(value) >= farePriceXof ? `${ERRORS}amountPrice` : null;
+}
+
 /**
  * @param checked champs contrôlés : en modification, le code et une réduction verrouillée ne sont
- *   ni saisis ni envoyés.
+ *   ni saisis ni envoyés, et une réduction inchangée n'est ni envoyée ni contrôlée (un montant
+ *   devenu supérieur au tarif après une baisse reste valable).
+ * @param farePriceXof tarif en vigueur ; `null` s'il n'est pas lu : le serveur seul juge le montant.
  */
 export function validateInput(
   input: PromoInput,
   checked: { readonly code: boolean; readonly discount: boolean },
+  farePriceXof: number | null,
 ): PromoErrors {
   const errors: PromoErrors = {};
   const code = input.code.trim();
@@ -90,12 +107,9 @@ export function validateInput(
     errors.description = `${ERRORS}description`;
   }
   if (checked.discount) {
-    const percent = input.discountType === 'PERCENTAGE';
-    const error = percent
-      ? integerError(input.discount, PROMO_CODE_LIMITS.percentMax, 'percent')
-      : integerError(input.discount, Number.MAX_SAFE_INTEGER, 'amount');
+    const error = discountError(input, farePriceXof);
     if (error) {
-      errors.discount = percent ? `${ERRORS}percent` : error;
+      errors.discount = error;
     }
   }
   const from = dakarDateTimeUtc(input.validFrom);
