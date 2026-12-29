@@ -4,6 +4,8 @@ import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
+import 'package:chauffeur/features/service/identity/connected_driver_gateway.dart';
+import 'package:chauffeur/features/service/identity/connected_driver_store.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/planning/planning_gateway.dart';
 import 'package:chauffeur/features/service/planning/planning_models.dart';
@@ -179,6 +181,43 @@ class FakePlanningGateway implements PlanningGateway {
     if (loadError != null) throw loadError!;
     return shifts;
   }
+}
+
+/// Compte fictif du chauffeur connecté.
+const String demoDriverId = 'chauffeur-1';
+
+/// Faux profil : [label] `null` = profil sans prénom. Sans réseau : poser [loadError].
+class FakeConnectedDriverGateway implements ConnectedDriverGateway {
+  FakeConnectedDriverGateway({this.label, this.userId = demoDriverId});
+
+  String? label;
+  String userId;
+  Object? loadError;
+
+  /// Si posé, [load] attend ce signal.
+  Completer<void>? gate;
+
+  int loadCount = 0;
+
+  @override
+  Future<ConnectedDriver> load() async {
+    loadCount++;
+    final ConnectedDriver answered = ConnectedDriver(userId: userId, label: label);
+    if (gate != null) await gate!.future;
+    if (loadError != null) throw loadError!;
+    return answered;
+  }
+}
+
+/// Vrai magasin ([SecureConnectedDriverStore]) sur un stockage en mémoire, compte réglable.
+class DriverLabelTrace {
+  DriverLabelTrace({this.userId = demoDriverId});
+
+  String? userId;
+  final MemorySecureStore secure = MemorySecureStore();
+  late final SecureConnectedDriverStore store = SecureConnectedDriverStore(secure, () async => userId);
+
+  String? get raw => secure.values[SecureConnectedDriverStore.key];
 }
 
 /// Heure de fermeture fictive : 15:02 à Dakar (UTC+0).
@@ -376,12 +415,17 @@ ProviderContainer serviceContainer(
   SettleTrace? trace,
   ServiceToSettleStore? settleStore,
   DateTime Function()? clock,
+  FakeConnectedDriverGateway? driver,
+  DriverLabelTrace? driverTrace,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       // Trace du service à solder en mémoire : jamais le stockage sécurisé du téléphone.
       serviceToSettleStoreProvider.overrideWithValue(settleStore ?? (trace ?? SettleTrace()).store),
+      // Chauffeur connecté : sans [driver], profil sans prénom, aucune ligne à l'écran.
+      connectedDriverGatewayProvider.overrideWithValue(driver ?? FakeConnectedDriverGateway()),
+      connectedDriverStoreProvider.overrideWithValue((driverTrace ?? DriverLabelTrace()).store),
       offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
       // « Disponible » lit la file locale (rappel d'encaissement) : file vide par défaut,
       // la base chiffrée n'étant pas fournie aux tests de l'écran.
@@ -429,6 +473,8 @@ Future<ProviderContainer> pumpService(
   DateTime Function()? clock,
   QueueGateway? queue,
   SettleTrace? trace,
+  FakeConnectedDriverGateway? driver,
+  DriverLabelTrace? driverTrace,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
@@ -446,6 +492,8 @@ Future<ProviderContainer> pumpService(
     clock: clock,
     queue: queue,
     trace: trace,
+    driver: driver,
+    driverTrace: driverTrace,
     extra: extra,
   );
   Widget app = MaterialApp(

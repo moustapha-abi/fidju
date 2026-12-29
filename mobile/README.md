@@ -537,3 +537,11 @@ La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec u
 - **Pas encore fait** : envoi par SMS, accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
 - **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, par l'action `captures-tests`.
 
+## Chauffeur connecté sur l'accueil « Hors service » (L1-DRV-04, issue #837)
+
+L'app chauffeur affiche « Connecté : Modou D. » (prénom et initiale du nom) au-dessus de « Prendre mon service », sur l'accueil « Votre service » (service non lu) et dans la confirmation « Ce n'est pas moi ». Code : `lib/features/service/identity/`.
+
+- **Source** : `getMyProfile` (`GET /me`), lu à chaque arrivée sur l'accueil et au retour du réseau. Seuls `id`, `firstName` et `lastName` sont lus ; une réponse d'un autre compte que celui de la session est écartée.
+- **Sur le téléphone** : le seul texte affiché, dans le stockage sécurisé (celui des jetons), rattaché au compte, pour l'affichage sans réseau. Effacé à toute fin de session.
+- **Nom inconnu** (jamais lu, ou profil sans prénom) : aucune ligne. Sans nom de famille : le prénom seul. Jamais le matricule, le numéro ni le nom entier. Rien dans les journaux.
+- **Tests et captures** : `test/features/service/connected_driver_*` ; captures (360 × 800, 100 % et 130 %) vers `docs/design/captures/2026-12-29-chauffeur-connecte-app/`, produites par l'action `captures-tests`.
