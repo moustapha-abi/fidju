@@ -10,7 +10,7 @@ import sn.fidju.shared.GeoPoint;
  * durée et tracé du trajet (OSRM) ne sont pas encore calculés : toujours {@code null}, ce que le contrat admet (« leur
  * absence ne bloque pas l'estimation »).
  *
- * @param promoCode code promotionnel appliqué ; toujours {@code null} tant que L1-PRC-02 n'est pas réalisé
+ * @param promoCode code promotionnel appliqué, en majuscules ; {@code null} sans code
  */
 record PriceEstimateView(
         UUID id,
@@ -33,7 +33,7 @@ record PriceEstimateView(
                 estimate.priceXof(),
                 FareEntity.CURRENCY,
                 estimate.fareId(),
-                null,
+                estimate.promo() == null ? null : estimate.promo().code(),
                 estimate.discountXof(),
                 estimate.amountDueXof(),
                 Point.of(estimate.pickup()),

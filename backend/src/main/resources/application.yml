@@ -322,6 +322,14 @@ fidju:
     # n'est jamais supprimée. Une valeur nulle ou négative empêche le cœur de démarrer.
     estimates:
       retention: 24h
+    promo-codes:
+      # Saisie des codes promotionnels à l'estimation (L1-PRC-02). NE PAS OUVRIR tant que le module ride n'enregistre pas
+      # l'usage du code à la création de la course (PromoCodeRedemptions) : les limites d'usage ne seraient pas tenues.
+      # Fermée, tout code est refusé (422 PROMO_CODE_INVALID).
+      enabled: ${FIDJU_PRICING_PROMO_CODES_ENABLED:false}
+      # Effacement du numéro du client dans le journal des usages (code saisi par l'opérateur) : 12 mois, la durée
+      # d'anonymisation des courses (ADR 0063).
+      redemption-phone-retention: P12M
   anonymous-access:
     # Limite de débit des appels SANS compte à createPriceEstimate (price-estimate) et listLandmarks (landmarks) (ADR 0061,
     # décision 3 ; ADR 0063, décision 7 ; question 51 du contrat). Pour chaque opération : un compteur par adresse IP

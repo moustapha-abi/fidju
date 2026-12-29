@@ -409,7 +409,10 @@ $$;
 -- INSERT, perd UPDATE, DELETE et TRUNCATE. Un code se désactive et ne se supprime pas : fidju_app perd DELETE et
 -- TRUNCATE sur promo_codes, et n'y garde UPDATE que sur les colonnes modifiables par updatePromoCode (comme fares, C78).
 -- Le code, son type de réduction, son auteur, sa date de création et ses usages (usage_count, first_used_at) ne sont
--- donc pas réécrits : la validation à la commande ajoutera ici le droit sur les colonnes d'usage qu'elle écrit.
+-- donc pas réécrits ; les deux colonnes d'usage sont écrites à la commande et à l'annulation (V67).
+--
+-- Journal des usages (V67) : une ligne ne se supprime pas ; fidju_app n'y réécrit que la libération (status,
+-- released_at) et l'effacement du numéro du client à l'échéance (customer_phone).
 DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".promo_code_changes') IS NOT NULL THEN
@@ -418,7 +421,13 @@ BEGIN
     IF to_regclass('"${flyway:defaultSchema}".promo_codes') IS NOT NULL THEN
         REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".promo_codes FROM fidju_app;
         GRANT UPDATE (description, discount_amount_xof, discount_percent, valid_from, valid_until, max_total_uses,
-            max_uses_per_passenger, active) ON TABLE "${flyway:defaultSchema}".promo_codes TO fidju_app;
+            max_uses_per_passenger, active, usage_count, first_used_at)
+            ON TABLE "${flyway:defaultSchema}".promo_codes TO fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".promo_code_redemptions') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".promo_code_redemptions FROM fidju_app;
+        GRANT UPDATE (status, released_at, customer_phone)
+            ON TABLE "${flyway:defaultSchema}".promo_code_redemptions TO fidju_app;
     END IF;
 END
 $$;
