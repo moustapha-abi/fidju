@@ -212,6 +212,12 @@ class AccountDeletionService implements DeletionReplayAccess {
         return deletions.hasPendingWithKey(userId, idempotencyKey);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isErasedAccount(UUID userId) {
+        return deletions.hasErased(userId);
+    }
+
     private AccountException refused(
             UUID userId, Origin origin, Instant now, AccountException.Code code, String detail) {
         deletions.journal(null, userId, origin.channel(), origin.authorId(), origin.requestReference(), "REQUEST",

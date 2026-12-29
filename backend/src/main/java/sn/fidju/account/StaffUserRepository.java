@@ -298,6 +298,11 @@ class StaffUserRepository {
                 .findFirst();
     }
 
+    /** Supprime la ligne d'un compte sans profil chauffeur (effacement d'un compte passager, L1-ACC-03). */
+    void delete(UUID id) {
+        jdbc.update("DELETE FROM fidju.users WHERE id = :id", new MapSqlParameterSource("id", id));
+    }
+
     /** État actif du compte, sa ligne verrouillée en partage jusqu'à la fin de la transaction ; vide s'il est inconnu. */
     Optional<Boolean> lockEnabledShared(UUID id) {
         return jdbc.queryForList("SELECT enabled FROM fidju.users WHERE id = :id FOR SHARE",

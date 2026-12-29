@@ -13,15 +13,17 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     pas réglée (question 8 de la story)
  * @param responseDelayDays délai, en jours, de la réponse par courriel à une demande reçue hors de l'app ;
  *     {@code null} tant qu'il n'est pas réglé (question 4 de la story)
- * @param retryInterval valeur technique, pas une règle métier : intervalle des reprises d'une désactivation Keycloak qui
- *     n'a pas abouti
+ * @param retryInterval valeur technique, pas une règle métier : intervalle des reprises d'une désactivation Keycloak ou
+ *     d'un effacement qui n'a pas abouti, et des passages de l'effacement à l'échéance
+ * @param erasureEnabled ouvre l'effacement à l'échéance, irréversible ; faux par défaut
  */
 @ConfigurationProperties("fidju.account.deletion")
 record AccountDeletionProperties(
         Integer processingDelayDays,
         Integer accountingRecordsRetentionMonths,
         Integer responseDelayDays,
-        @DefaultValue("1m") Duration retryInterval) {
+        @DefaultValue("1m") Duration retryInterval,
+        @DefaultValue("false") boolean erasureEnabled) {
 
     AccountDeletionProperties {
         if (processingDelayDays != null && processingDelayDays < 0) {
@@ -42,5 +44,13 @@ record AccountDeletionProperties(
             throw new IllegalArgumentException(
                     "fidju.account.deletion.retry-interval doit être strictement positif, reçu : " + retryInterval);
         }
+    }
+
+    /**
+     * Vrai si des comptes peuvent être effacés : ouverture explicite, et délai de traitement et durée de conservation des
+     * pièces comptables réglés (issue #93 : sans ces valeurs, aucun compte n'est effacé).
+     */
+    boolean erasureOpen() {
+        return erasureEnabled && processingDelayDays != null && accountingRecordsRetentionMonths != null;
     }
 }
