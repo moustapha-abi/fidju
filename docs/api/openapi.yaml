@@ -235,7 +235,12 @@ info:
     de succès contient un tel secret ne porte donc pas l'en-tête `Idempotency-Key` ; si un client
     l'envoie quand même, le serveur l'ignore et ne mémorise rien. Le seul cas du contrat est
     `verifyOtp`, qui renvoie les jetons Keycloak : son rejeu est rendu sans effet par le caractère
-    à usage unique du code (voir l'opération).
+    à usage unique du code (voir l'opération). Le jeton d'un lien de partage (`RideShareLink.token`,
+    `createRideShareLink`) n'est pas un secret d'authentification au sens de cette règle : il ne
+    donne qu'une lecture limitée de la course (`getSharedRide`), pour 2 heures au plus. La réponse de
+    `createRideShareLink`, jeton et `url` compris, est donc mémorisée avec sa clé d'idempotence
+    (72 heures, ADR 0014) et réémise au rejeu ; c'est la seule copie du jeton en clair que garde le
+    cœur.
 
     **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
     `declineDispatchOffer`, `reportHeldDriverActions`). Pour ces opérations,
@@ -10795,8 +10800,12 @@ components:
           maxLength: 128
           description: |
             Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
-            Le cœur n'en garde qu'un condensat ; la réponse est mémorisée 72 heures avec la clé
-            d'idempotence (ADR 0014), et le lien est sans effet une fois arrêté.
+            Conservation : la table des liens n'en garde qu'un condensat, qui sert à retrouver le lien
+            dans `getSharedRide`. Seule exception, la réponse de `createRideShareLink` est mémorisée
+            telle quelle, jeton et `url` en clair, avec la clé d'idempotence pendant 72 heures
+            (ADR 0014), pour rendre le même lien après une réponse perdue (règle « Aucun secret
+            mémorisé » de `info.description`, qui ne vise pas ce jeton). Un rejeu ne prolonge pas le
+            lien : une fois arrêté, il reste sans effet.
         url:
           type: string
           format: uri
