@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/keep_screen_on.dart';
 import 'package:chauffeur/features/service/service_controller.dart';

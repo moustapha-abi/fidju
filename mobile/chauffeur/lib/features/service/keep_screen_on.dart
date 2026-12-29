@@ -58,7 +58,8 @@ class _KeepScreenOnHostState extends ConsumerState<KeepScreenOnHost> {
 
   @override
   Widget build(BuildContext context) {
-    final KeepScreenOn screen = _screen = ref.watch(keepScreenOnProvider);
+    final KeepScreenOn screen = ref.watch(keepScreenOnProvider);
+    _screen = screen;
     final bool on = ref.watch(openShiftIdProvider) != null;
     if (on != _on) {
       _on = on;
