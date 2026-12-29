@@ -118,7 +118,7 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
                     background: FidjuColors.redLight,
                     foreground: FidjuColors.red,
                     title: l10n.shareNotSentTitle,
-                    paragraphs: <String>[l10n.shareSmsFailed],
+                    paragraphs: <String>[l10n.shareNotSentText],
                     action: _backToTracking(l10n, primary: true),
                   ),
                   ShareStep.inactive => _Result(

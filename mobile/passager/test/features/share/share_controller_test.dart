@@ -194,6 +194,60 @@ void main() {
     expect(read(c).step, ShareStep.choice);
   });
 
+  Future<(ProviderContainer, ShareController)> doubtful() async {
+    gateway.answer = () => const ShareUnconfirmed();
+    final (ProviderContainer c, ShareController controller) = await start();
+    await controller.send();
+    return (c, controller);
+  }
+
+  void expectForgotten(ProviderContainer c) {
+    expect(read(c).rideId, isNull);
+    expect(read(c).phone, isEmpty);
+    expect(read(c).doubt, isFalse);
+  }
+
+  test('course finie, écran fermé : numéro, doute et clé oubliés', () async {
+    final (ProviderContainer c, ShareController controller) = await doubtful();
+    controller.leave();
+    await Future<void>.delayed(Duration.zero);
+    controller.onRide(rideId, shareable: true);
+    expect(read(c).doubt, isTrue);
+    controller.onRide(rideId, shareable: false);
+    expectForgotten(c);
+    controller.open(rideId);
+    controller.showNumber();
+    controller.setPhone(typedPhone);
+    await Future<void>.delayed(Duration.zero);
+    await controller.send();
+    expect(keys().toSet(), hasLength(2));
+  });
+
+  test('course finie, écran ouvert : oubliés à sa fermeture', () async {
+    final (ProviderContainer c, ShareController controller) = await doubtful();
+    controller.onRide(rideId, shareable: false);
+    expect(read(c).doubt, isTrue);
+    controller.leave();
+    await Future<void>.delayed(Duration.zero);
+    expectForgotten(c);
+  });
+
+  test('doute puis réessai en 409 « course plus en cours » : oubliés à la fermeture', () async {
+    final (ProviderContainer c, ShareController controller) = await doubtful();
+    gateway.answer = () => const ShareRideNotActive();
+    await controller.send();
+    expect(read(c).step, ShareStep.inactive);
+    controller.leave();
+    await Future<void>.delayed(Duration.zero);
+    expectForgotten(c);
+  });
+
+  test('« Retour à l\'accueil » : tout est oublié', () async {
+    final (ProviderContainer c, ShareController controller) = await doubtful();
+    controller.clear();
+    expectForgotten(c);
+  });
+
   test('l\'état ne reprend jamais le numéro dans son texte', () async {
     final (ProviderContainer c, _) = await start();
     expect(read(c).toString(), isNot(contains('77')));

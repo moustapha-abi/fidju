@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/ride/order/order_controller.dart';
+import 'package:passager/features/share/share_controller.dart';
 import 'package:passager/features/share/share_gateway.dart';
+import 'package:passager/features/share/share_state.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../ride/tracking/support.dart';
@@ -113,6 +117,56 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(phoneKey)).controller!.text, typedPhone);
     expect(gateway.sent.map(((String, String, String) s) => s.$3).toSet(), hasLength(1));
   });
+
+  testWidgets('SMS non parti : texte propre à l\'écran et retour au suivi', (
+    WidgetTester tester,
+  ) async {
+    gateway.answer = () => const ShareCreated(smsSent: false);
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareNotSentTitle), findsOneWidget);
+    expect(find.text(fr.shareNotSentText), findsOneWidget);
+    await tapKey(tester, backToTrackingKey);
+    expect(find.byKey(shareDoorKey), findsOneWidget);
+  });
+
+  for (final bool home in <bool>[false, true]) {
+    testWidgets(
+      home
+          ? 'doute puis « Retour à l\'accueil » : numéro et doute oubliés'
+          : 'doute puis course terminée au suivi : numéro et doute oubliés',
+      (WidgetTester tester) async {
+        gateway.answer = () => const ShareUnconfirmed();
+        final TrackingBackend backend = TrackingBackend()
+          ..rideScript.add(
+            trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
+          );
+        final ProviderContainer container = await pumpShareTracking(
+          tester,
+          gateway: gateway,
+          backend: backend,
+        );
+        await openNumber(tester);
+        await tapKey(tester, sendKey);
+        await tapKey(tester, backToTrackingKey);
+        expect(container.read(shareControllerProvider).doubt, isTrue);
+        if (home) {
+          container.read(orderProvider.notifier).finish();
+        } else {
+          backend.rideScript
+            ..clear()
+            ..add(trackedRideJson(status: 'TERMINEE', revision: 3));
+          await elapse(tester, pollInterval);
+        }
+        await pumpFrames(tester);
+        final ShareState state = container.read(shareControllerProvider);
+        expect(state.rideId, isNull);
+        expect(state.phone, isEmpty);
+        expect(state.doubt, isFalse);
+      },
+    );
+  }
 
   testWidgets('sans réseau : rien ne part et le texte le dit', (WidgetTester tester) async {
     final FakeNetworkStatus network = FakeNetworkStatus()..online = false;

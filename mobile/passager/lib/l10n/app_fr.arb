@@ -1878,6 +1878,10 @@
   "@shareNotSentTitle": {
     "description": "201 sans smsSent."
   },
+  "shareNotSentText": "L’envoi du SMS a échoué. Pour réessayer, revenez au suivi, puis touchez «\u00a0Partager mon trajet\u00a0».",
+  "@shareNotSentText": {
+    "description": "Texte de l'écran « Le SMS n’est pas parti »."
+  },
   "shareInactiveTitle": "Partage impossible",
   "@shareInactiveTitle": {
     "description": "409 RIDE_NOT_ACTIVE."

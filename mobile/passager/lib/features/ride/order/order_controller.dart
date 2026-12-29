@@ -4,6 +4,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api_providers.dart';
+import '../../share/share_controller.dart';
 import '../departure/departure_state.dart';
 import '../destination/destination_providers.dart';
 import '../destination/landmark.dart';
@@ -351,6 +352,7 @@ class OrderController extends Notifier<OrderState> {
 
   /// Quitte le suivi : la prochaine commande repart de zéro.
   void finish() {
+    if (ref.exists(shareControllerProvider)) ref.read(shareControllerProvider.notifier).clear();
     _forgetAttempt();
     state = const OrderState();
   }

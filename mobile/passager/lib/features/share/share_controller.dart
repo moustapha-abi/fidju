@@ -19,8 +19,11 @@ part 'share_controller.g.dart';
 /// - **doute gardé** : une demande partie sans réponse verrouille le numéro. Le même numéro et la
 ///   même clé servent au réessai, aussi après un retour au suivi, jusqu'à un `201` ; un réessai
 ///   en échec ne lève rien ;
-/// - le numéro du proche reste en mémoire : oublié à la sortie de l'écran (sauf doute), à la
-///   déconnexion et au changement de compte.
+/// - le numéro du proche et la clé restent en mémoire : oubliés à la sortie de l'écran (sauf
+///   doute), à la déconnexion et au changement de compte ;
+/// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
+///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
+///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
 @Riverpod(keepAlive: true)
 class ShareController extends _$ShareController {
   /// Clé de l'essai sans réponse définitive, et numéro avec lequel elle est partie.
@@ -32,6 +35,9 @@ class ShareController extends _$ShareController {
 
   /// Vrai de l'ouverture de l'écran à sa fermeture ([open], [leave]).
   bool _active = false;
+
+  /// La course n'est plus partageable : plus rien n'est gardé après la fermeture de l'écran.
+  bool _rideOver = false;
 
   StreamSubscription<bool>? _network;
 
@@ -45,6 +51,7 @@ class ShareController extends _$ShareController {
     _key = null;
     _keyPhone = null;
     _active = false;
+    _rideOver = false;
     _network = null;
     ref.listen(sessionControllerProvider, (
       AsyncValue<SessionState>? previous,
@@ -84,9 +91,24 @@ class ShareController extends _$ShareController {
     _key = null;
     _keyPhone = null;
     _active = false;
+    _rideOver = false;
     unawaited(_network?.cancel());
     _network = null;
     state = const ShareState();
+  }
+
+  /// « Retour à l'accueil » : plus rien du partage n'est gardé.
+  void clear() => _purge();
+
+  /// Le suivi a appliqué un état de la course [rideId] ; [shareable] est faux hors de
+  /// `ACCEPTEE` à `EN_COURSE`. Écran ouvert : il garde ce qu'il dit jusqu'à sa fermeture.
+  void onRide(String rideId, {required bool shareable}) {
+    if (state.rideId == null || (state.rideId == rideId && shareable)) return;
+    if (_active) {
+      _rideOver = true;
+    } else {
+      _purge();
+    }
   }
 
   /// L'écran de partage est ouvert ([open] sans [leave] depuis).
@@ -96,6 +118,7 @@ class ShareController extends _$ShareController {
   void open(String rideId) {
     _syncAccount();
     _active = true;
+    _rideOver = false;
     if (state.rideId == rideId && state.sending) {
       state = state.copyWith(step: ShareStep.number);
     } else if (state.rideId == rideId && state.doubt) {
@@ -118,17 +141,17 @@ class ShareController extends _$ShareController {
     unawaited(_syncNetwork());
   }
 
-  /// L'écran est fermé. Sans doute ni envoi en cours, le numéro et la clé sont oubliés.
+  /// L'écran est fermé. Course finie, ou sans doute ni envoi en cours : le numéro et la clé
+  /// sont oubliés.
   /// Appelé par le `dispose` de l'écran : l'état change après l'image en cours.
   void leave() {
     _active = false;
     unawaited(_network?.cancel());
     _network = null;
     scheduleMicrotask(() {
-      if (!ref.mounted || _active || state.sending || state.doubt) return;
-      _key = null;
-      _keyPhone = null;
-      state = const ShareState();
+      if (!ref.mounted || _active) return;
+      if (!_rideOver && (state.sending || state.doubt)) return;
+      _purge();
     });
   }
 
@@ -212,6 +235,8 @@ class ShareController extends _$ShareController {
       case ShareUnconfirmed():
         state = state.copyWith(sending: false, doubt: true, clearFailure: true);
       case ShareRideNotActive():
+        // Le cœur le dit : la course est finie pour le partage, même si le suivi l'ignore.
+        _rideOver = true;
         if (!doubt) _key = null;
         state = state.copyWith(step: ShareStep.inactive, sending: false, clearFailure: true);
       case ShareRateLimited():
