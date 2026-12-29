@@ -96,9 +96,11 @@ class PromoController extends Notifier<PromoState> {
   /// Vérification attendue : une réponse d'une vérification abandonnée est ignorée.
   Object? _run;
 
-  /// Demande sans réponse définitive et sa clé, reprise au nouvel essai.
+  /// Demande sans réponse définitive, sa clé et son compte : la clé n'est reprise
+  /// au nouvel essai que pour ce même compte.
   PriceRequest? _pending;
   String? _pendingKey;
+  String? _pendingUser;
 
   @override
   PromoState build() {
@@ -129,8 +131,21 @@ class PromoController extends Notifier<PromoState> {
   /// Retire le code et toute réduction.
   void reset() {
     _run = null;
-    _pending = null;
+    _forgetPending();
     state = const PromoState();
+  }
+
+  void _forgetPending() {
+    _pending = null;
+    _pendingKey = null;
+    _pendingUser = null;
+  }
+
+  /// Oublie la demande en attente si [session] est celle d'un autre compte.
+  void _forgetPendingOfAnotherAccount(SessionState? session) {
+    if (session is SessionSignedIn && _pendingUser != null && session.userId != _pendingUser) {
+      _forgetPending();
+    }
   }
 
   /// Le prix a changé depuis la vérification : montre les montants à jour.
@@ -143,6 +158,7 @@ class PromoController extends Notifier<PromoState> {
   /// la réduction d'un autre compte.
   Future<void> onSession() async {
     final SessionState? session = ref.read(sessionControllerProvider).value;
+    _forgetPendingOfAnotherAccount(session);
     if (state.awaitingLogin) {
       if (session is! SessionSignedIn) return;
       if (state.input.trim().isEmpty) {
@@ -188,15 +204,19 @@ class PromoController extends Notifier<PromoState> {
         dropoff: trip.dropoff,
         promoCode: code,
       );
+      // L'écran ne suit pas la session tant qu'aucun code n'est appliqué : le
+      // compte est revérifié ici avant de reprendre une clé.
+      _forgetPendingOfAnotherAccount(session);
       final String? known = request == _pending ? _pendingKey : null;
       final String key = known ?? ref.read(estimateKeyGeneratorProvider)();
       _pending = request;
       _pendingKey = key;
+      _pendingUser = session.userId;
       final PriceEstimate estimate = await ref
           .read(orderPriceApiProvider)
           .estimate(request, authenticated: true, idempotencyKey: key);
       if (!identical(_run, run)) return;
-      _pending = null;
+      _forgetPending();
       // Sans réduction, ou avec une course gratuite (refusée par le contrat) :
       // réponse inexploitable, aucun montant n'en est tiré.
       if (estimate.promoCode == null || estimate.discountXof <= 0 || estimate.amountDueXof < 1) {
@@ -225,7 +245,7 @@ class PromoController extends Notifier<PromoState> {
       if (notice == PromoNotice.invalid ||
           notice == PromoNotice.exhausted ||
           notice == PromoNotice.passengerLimit) {
-        _pending = null;
+        _forgetPending();
       }
       _refuse(code, notice);
     } on Object {

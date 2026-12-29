@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/destination/destination_providers.dart';
 import 'package:passager/features/ride/destination/landmark.dart';
+import 'package:passager/features/ride/price/price_api.dart';
 import 'package:passager/features/ride/price/price_estimate.dart';
 import 'package:passager/features/ride/price/price_route.dart';
 import 'package:passager/features/ride/price/promo_controller.dart';
@@ -222,6 +223,7 @@ void main() {
 
       expect(find.textContaining('Connectez-vous pour utiliser un code promo'), findsOneWidget);
       expect(app.backend.authenticatedEstimates, isEmpty);
+      expect(app.backend.promoEstimates, isEmpty);
       expect(find.byKey(const ValueKey<String>('promo-recap')), findsNothing);
 
       await tapVisible(tester, find.text('Se connecter'));
@@ -246,6 +248,7 @@ void main() {
       await typeCode(tester, 'BIENVENUE');
       await tapOrder(tester);
       await tester.pumpAndSettle();
+      expect(app.backend.promoEstimates, isEmpty);
       await tester.tap(fakeLoginShown());
       await tester.pumpAndSettle();
 
@@ -281,6 +284,41 @@ void main() {
       expect(backend.promoEstimates.last.idempotencyKey, backend.promoEstimates.first.idempotencyKey);
       expect(find.text('Code BIENVENUE appliqué'), findsOneWidget);
     });
+  });
+
+  testWidgets('autre compte après un essai sans réponse : nouvelle clé', (
+    WidgetTester tester,
+  ) async {
+    final OrderBackend backend = OrderBackend()
+      ..promoFailure = const NetworkUnavailable(NetworkFailure.timeout);
+    final OrderHarness app = await pumpOrderApp(tester, backend: backend);
+    await applyCode(tester, 'BIENVENUE');
+
+    app.session.openSession(userId: 'u-2');
+    await tester.pumpAndSettle();
+    backend.promoFailure = null;
+    await tapVisible(tester, find.text('Appliquer'));
+    await tester.pumpAndSettle();
+
+    expect(backend.promoEstimates, hasLength(2));
+    expect(
+      backend.promoEstimates.last.idempotencyKey,
+      isNot(backend.promoEstimates.first.idempotencyKey),
+    );
+  });
+
+  test('un code sans jeton : rien n\'est envoyé', () async {
+    final FakePriceClient client = pricingAt(500);
+
+    await expectLater(
+      PriceApi(client).estimate(
+        PriceRequest(pickup: pickupPoint, dropoff: gare.point, promoCode: 'BIENVENUE'),
+      ),
+      throwsA(
+        isA<PriceFailure>().having((PriceFailure f) => f.kind, 'kind', PriceFailureKind.failed),
+      ),
+    );
+    expect(client.calls, isEmpty);
   });
 
   testWidgets('texte à 200 % avec un code : aucun débordement, zones de 48 dp', (

@@ -30,7 +30,10 @@ class PriceApi {
     String? idempotencyKey,
   }) async {
     assert(!authenticated || idempotencyKey != null, 'Estimation avec jeton : clé requise.');
-    assert(authenticated || request.promoCode == null, 'Code promotionnel : jeton requis.');
+    // Contrôle actif aussi en version publiée : un code ne part jamais sans jeton.
+    if (!authenticated && request.promoCode != null) {
+      throw const PriceFailure(PriceFailureKind.failed);
+    }
     try {
       Future<ApiResponse> send() => _client.post(
         ApiOperation.createPriceEstimate.path,
