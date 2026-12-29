@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/share/share_gateway.dart';

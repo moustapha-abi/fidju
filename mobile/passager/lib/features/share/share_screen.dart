@@ -174,6 +174,22 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
     return _Page(
       back: _BackPill(onPressed: _close),
       title: l10n.shareTitle,
+      footer: <Widget>[
+        if (state.offline) ...<Widget>[
+          _StatusLine(
+            icon: Icons.wifi_off_outlined,
+            message: state.doubt ? l10n.shareDoubtOffline : l10n.shareOffline,
+          ),
+          const SizedBox(height: FidjuSpacing.smPlus),
+        ],
+        _Button(
+          key: const ValueKey<String>('share-by-sms'),
+          label: l10n.shareBySms,
+          icon: Icons.sms_outlined,
+          primary: true,
+          onPressed: state.offline ? null : _controller.showNumber,
+        ),
+      ],
       children: <Widget>[
         DecoratedBox(
           decoration: BoxDecoration(
@@ -199,22 +215,6 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
         ),
         const SizedBox(height: FidjuSpacing.md),
         Text(l10n.shareDuration, style: text.bodyMedium!.copyWith(color: FidjuColors.gray600)),
-      ],
-      footer: <Widget>[
-        if (state.offline) ...<Widget>[
-          _StatusLine(
-            icon: Icons.wifi_off_outlined,
-            message: state.doubt ? l10n.shareDoubtOffline : l10n.shareOffline,
-          ),
-          const SizedBox(height: FidjuSpacing.smPlus),
-        ],
-        _Button(
-          key: const ValueKey<String>('share-by-sms'),
-          label: l10n.shareBySms,
-          icon: Icons.sms_outlined,
-          primary: true,
-          onPressed: state.offline ? null : _controller.showNumber,
-        ),
       ],
     );
   }
@@ -268,6 +268,24 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
     return _Page(
       back: _BackPill(onPressed: state.sending ? null : _controller.showChoice),
       title: l10n.shareSmsTitle,
+      footer: <Widget>[
+        if (reason != null) ...<Widget>[reason, const SizedBox(height: FidjuSpacing.smPlus)],
+        _Button(
+          key: const ValueKey<String>('share-send'),
+          label: state.doubt || state.failure == ShareFailure.error
+              ? l10n.shareRetry
+              : l10n.shareSend,
+          primary: true,
+          onPressed: state.canSend
+              ? () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  unawaited(_controller.send());
+                }
+              : null,
+        ),
+        const SizedBox(height: FidjuSpacing.smPlus),
+        _backToTracking(l10n, primary: false, enabled: !state.sending),
+      ],
       children: <Widget>[
         ExcludeSemantics(child: Text(l10n.shareNumberLabel, style: text.labelMedium)),
         const SizedBox(height: FidjuSpacing.sm),
@@ -340,24 +358,6 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
             child: Text(l10n.shareSmsPreview, style: text.bodyMedium),
           ),
         ),
-      ],
-      footer: <Widget>[
-        if (reason != null) ...<Widget>[reason, const SizedBox(height: FidjuSpacing.smPlus)],
-        _Button(
-          key: const ValueKey<String>('share-send'),
-          label: state.doubt || state.failure == ShareFailure.error
-              ? l10n.shareRetry
-              : l10n.shareSend,
-          primary: true,
-          onPressed: state.canSend
-              ? () {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  unawaited(_controller.send());
-                }
-              : null,
-        ),
-        const SizedBox(height: FidjuSpacing.smPlus),
-        _backToTracking(l10n, primary: false, enabled: !state.sending),
       ],
     );
   }
