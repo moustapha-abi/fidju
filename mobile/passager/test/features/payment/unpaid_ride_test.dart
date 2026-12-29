@@ -170,6 +170,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('première lecture en erreur serveur : la carte apparaît au tour suivant', (
+    WidgetTester tester,
+  ) async {
+    backend.unpaidScript.addAll(<Object>[const ApiProblem(status: 503), unpaidPage()]);
+    final ProviderContainer container = await launch(
+      tester,
+      backend: backend,
+      network: network,
+    );
+    expectNormalHome();
+    expect(container.read(unpaidRideProvider).offline, isFalse);
+
+    await elapse(tester, safetyInterval);
+
+    expect(backend.unpaidCalls, hasLength(2));
+    expectCard();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ouverture sans réseau puis délai dépassé : la carte apparaît au retour du réseau', (
+    WidgetTester tester,
+  ) async {
+    backend.unpaidScript.addAll(<Object>[
+      offline,
+      const NetworkUnavailable(NetworkFailure.timeout),
+      unpaidPage(),
+    ]);
+    await launch(tester, backend: backend, network: network);
+    expectNormalHome();
+
+    await elapse(tester, safetyInterval);
+    expect(backend.unpaidCalls, hasLength(2));
+    expectNormalHome();
+
+    network.changes.add(true);
+    await pumpFrames(tester);
+
+    expect(backend.unpaidCalls, hasLength(3));
+    expectCard();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('« Payer cette course » ouvre l\'écran de paiement', (WidgetTester tester) async {
     backend.unpaidScript.add(unpaidPage());
     backend.rideScript.add(trackedRideJson(status: 'TERMINEE'));
@@ -298,9 +340,16 @@ void main() {
       network: network,
     );
 
-    expect(backend.unpaidCalls, isNotEmpty);
+    expect(backend.unpaidCalls, hasLength(1));
     expect(container.read(unpaidRideProvider).ride, isNull);
     expectNormalHome();
+
+    // Course illisible : la relire ne changerait rien, aucune boucle.
+    await elapse(tester, safetyInterval);
+    network.changes.add(true);
+    await pumpFrames(tester);
+
+    expect(backend.unpaidCalls, hasLength(1));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

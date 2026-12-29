@@ -130,6 +130,8 @@ class RideApi {
   /// Appel `listRides` filtré sur `status=TERMINEE` : la course terminée et pas encore
   /// payée, qui bloque une nouvelle commande (ADR 0071, décision 1), ou `null`. Une
   /// course plus récente (annulée, payée) ne la cache pas. La plus récente suffit.
+  /// Une course illisible (Orange Money) est refusée ([OrderFailureKind.rejected]) :
+  /// la relire ne changerait rien, contrairement à une page illisible.
   ///
   /// Ne lève que des [OrderFailure].
   Future<PlacedRide?> findUnpaidRide() async {
@@ -145,7 +147,11 @@ class RideApi {
       if (items is! List<Object?>) throw const FormatException('page de courses invalide');
       for (final Object? item in items) {
         if (item is Map<String, Object?> && item['status'] == 'TERMINEE') {
-          return PlacedRide.fromJson(item);
+          try {
+            return PlacedRide.fromJson(item);
+          } on FormatException {
+            throw const OrderFailure(OrderFailureKind.rejected);
+          }
         }
       }
       return null;

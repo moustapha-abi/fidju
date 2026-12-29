@@ -11,13 +11,17 @@ import '../ride/tracking/tracked_ride.dart';
 /// Course terminée et pas encore payée, rappelée sur l'accueil.
 class UnpaidRideState {
   /// Crée un état.
-  const UnpaidRideState({this.ride, this.offline = false});
+  const UnpaidRideState({this.ride, this.offline = false, this.retry = false});
 
   /// La course à payer ; `null` sans course impayée connue.
   final PlacedRide? ride;
 
   /// La dernière lecture n'a pas pu partir, ou le réseau est coupé.
   final bool offline;
+
+  /// La dernière lecture a échoué sur une erreur passagère (réseau, délai, panne
+  /// du serveur, trop de demandes) : elle est à refaire.
+  final bool retry;
 }
 
 /// Course qui reste à payer (L1-PAY-02, ADR 0071, décision 1).
@@ -29,8 +33,8 @@ class UnpaidRideState {
 /// - Le passager qui quitte l'écran de paiement la transmet par [leftTracking] :
 ///   l'accueil la rappelle aussi sans réseau.
 /// - Une lecture en échec ne retire rien. Tant que l'accueil montre la course, ou
-///   que la lecture a échoué faute de réseau, elle est relue au retour du réseau et
-///   au rythme de sécurité du suivi ([trackingLiveSafetyIntervalProvider]).
+///   que la lecture a échoué sur une erreur passagère, elle est relue au retour du
+///   réseau et au rythme de sécurité du suivi ([trackingLiveSafetyIntervalProvider]).
 class UnpaidRideController extends Notifier<UnpaidRideState> {
   Timer? _timer;
   StreamSubscription<bool>? _network;
@@ -136,6 +140,8 @@ class UnpaidRideController extends Notifier<UnpaidRideState> {
       state = UnpaidRideState(
         ride: state.ride,
         offline: failure.kind == OrderFailureKind.offline,
+        // Sans réponse définitive du cœur, la lecture est à refaire.
+        retry: failure.keepsKey,
       );
       _sync();
     } on Object {
@@ -147,7 +153,7 @@ class UnpaidRideController extends Notifier<UnpaidRideState> {
 
   /// Relecture périodique et écoute du réseau, seulement quand elles servent.
   void _sync() {
-    if (!_visible || _userId == null || (state.ride == null && !state.offline)) {
+    if (!_visible || _userId == null || (state.ride == null && !state.retry)) {
       _release();
       return;
     }
@@ -166,7 +172,7 @@ class UnpaidRideController extends Notifier<UnpaidRideState> {
     if (online) {
       unawaited(refresh());
     } else if (state.ride != null) {
-      state = UnpaidRideState(ride: state.ride, offline: true);
+      state = UnpaidRideState(ride: state.ride, offline: true, retry: state.retry);
     }
   }
 
