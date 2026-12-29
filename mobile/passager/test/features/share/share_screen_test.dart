@@ -279,6 +279,38 @@ void main() {
     expect(find.byKey(shareDoorKey), findsOneWidget);
   });
 
+  testWidgets('texte à 200 % : l\'écran du numéro s\'ouvre en haut, titre et champ visibles', (
+    WidgetTester tester,
+  ) async {
+    await pumpShareTracking(tester, gateway: gateway, textScale: 2);
+    await tapKey(tester, shareDoorKey);
+    double scrolled() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey<String>('share-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position
+        .pixels;
+    // Comme le passager : descendre jusqu'au bouton, puis le toucher.
+    await tester.ensureVisible(find.byKey(bySmsKey));
+    await tester.pump();
+    expect(scrolled(), greaterThan(0));
+    await tester.tap(find.byKey(bySmsKey));
+    await pumpFrames(tester);
+    expect(scrolled(), 0);
+    final Rect screen = tester.getRect(find.byType(Scaffold).last);
+    for (final Finder finder in <Finder>[find.text(fr.shareSmsTitle), find.byKey(phoneKey)]) {
+      expect(finder.hitTestable(), findsOneWidget);
+      final Rect rect = tester.getRect(finder);
+      expect(rect.top, greaterThanOrEqualTo(screen.top));
+      expect(rect.bottom, lessThanOrEqualTo(screen.bottom));
+    }
+  });
+
   testWidgets('texte à 200 % : tout défile, indicatif au-dessus, aucune erreur', (
     WidgetTester tester,
   ) async {

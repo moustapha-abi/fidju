@@ -172,6 +172,7 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
       ),
     );
     return _Page(
+      key: const ValueKey<String>('share-page-choice'),
       back: _BackPill(onPressed: _close),
       title: l10n.shareTitle,
       footer: <Widget>[
@@ -266,6 +267,7 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
       borderSide: BorderSide(color: color, width: 2),
     );
     return _Page(
+      key: const ValueKey<String>('share-page-number'),
       back: _BackPill(onPressed: state.sending ? null : _controller.showChoice),
       title: l10n.shareSmsTitle,
       footer: <Widget>[
@@ -403,9 +405,11 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
   }
 }
 
-/// Écran à corps défilant et pied fixe ; en texte très agrandi, tout défile.
+/// Écran à corps défilant et pied fixe ; en texte très agrandi, tout défile. Chaque étape
+/// donne sa propre clé, pour s'ouvrir en haut sans reprendre le défilement de la précédente.
 class _Page extends StatelessWidget {
   const _Page({
+    required super.key,
     required this.back,
     required this.title,
     required this.children,
