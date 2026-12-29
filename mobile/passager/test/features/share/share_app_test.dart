@@ -92,6 +92,29 @@ void main() {
       });
     }
 
+    test('lien rejoué sans adresse : rien n\'est partagé, nouvelle clé ensuite', () async {
+      gateway.linkAnswer = () => const ShareCreated(smsSent: false);
+      final (ProviderContainer c, ShareController controller) = await start();
+      await share(controller);
+      expect(read(c).failure, ShareFailure.error);
+      expect(sheet.texts, isEmpty);
+      gateway.linkAnswer = null;
+      await share(controller);
+      expect(keys().toSet(), hasLength(2));
+    });
+
+    test('SMS non parti et sans adresse : « L\'envoi a échoué », nouvelle clé ensuite', () async {
+      gateway.answer = () => const ShareCreated(smsSent: false);
+      final (ProviderContainer c, ShareController controller) = await start();
+      controller.showNumber();
+      controller.setPhone(typedPhone);
+      await controller.send();
+      expect(read(c).step, ShareStep.number);
+      expect(read(c).failure, ShareFailure.error);
+      await controller.send();
+      expect(gateway.sent.map(((String, String, String) s) => s.$3).toSet(), hasLength(2));
+    });
+
     test('nouveau partage après un lien obtenu : nouvelle clé', () async {
       final (_, ShareController controller) = await start();
       await share(controller);

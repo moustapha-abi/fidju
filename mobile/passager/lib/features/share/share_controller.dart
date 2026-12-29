@@ -249,7 +249,12 @@ class ShareController extends _$ShareController {
     if (!ref.mounted || generation != _generation || state.rideId != rideId) return;
     final bool doubt = state.doubt;
     switch (result) {
-      case ShareCreated(:final bool smsSent, :final String url):
+      // Ni SMS parti ni lien à partager (rejeu d'un lien échu) : l'envoi a échoué, et la clé
+      // est épuisée.
+      case ShareCreated(smsSent: false, url: null):
+        _key = null;
+        state = state.copyWith(sending: false, doubt: false, failure: ShareFailure.error);
+      case ShareCreated(:final bool smsSent, :final String? url):
         _key = null;
         _unsentUrl = smsSent ? null : url;
         state = state.copyWith(
@@ -311,11 +316,15 @@ class ShareController extends _$ShareController {
     _syncAccount();
     if (visit != _visit || state.rideId != rideId) return;
     switch (result) {
-      case ShareCreated(:final String url):
+      // Pas d'adresse à partager (rejeu d'un lien échu) : la clé est épuisée.
+      case ShareCreated(url: null):
+        _linkKey = null;
+        state = state.copyWith(preparing: false, failure: ShareFailure.error);
+      case ShareCreated(:final String? url):
         _linkKey = null;
         state = state.copyWith(preparing: false);
         // Feuille non ouverte : la même clé rendra le même lien au prochain toucher.
-        if (!await _openSheet(message(url), origin) && visit == _visit) _linkKey = key;
+        if (!await _openSheet(message(url!), origin) && visit == _visit) _linkKey = key;
       case ShareRideNotActive():
         _rideOver = true;
         _linkKey = null;

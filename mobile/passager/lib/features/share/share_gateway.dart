@@ -9,13 +9,14 @@ sealed class ShareResult {
 }
 
 /// Le cœur a répondu `201` : le lien existe ; [smsSent] dit si le SMS est parti, [url] est
-/// l'adresse à partager. L'adresse porte le jeton : ni journalisée ni écrite sur l'appareil.
+/// l'adresse à partager, `null` si la réponse ne porte pas d'adresse web (rejeu d'un lien échu).
+/// L'adresse porte le jeton : ni journalisée ni écrite sur l'appareil.
 final class ShareCreated extends ShareResult {
-  const ShareCreated({required this.smsSent, required this.url});
+  const ShareCreated({required this.smsSent, this.url});
 
   final bool smsSent;
 
-  final String url;
+  final String? url;
 }
 
 /// `409 RIDE_NOT_ACTIVE` : course terminée, payée ou annulée, aucun lien créé.
@@ -101,15 +102,21 @@ class ApiShareGateway implements ShareGateway {
       final Object? json = response.json;
       final Object? smsSent = json is Map<String, Object?> ? json['smsSent'] : null;
       final Object? url = json is Map<String, Object?> ? json['url'] : null;
-      if (response.status != 201 || smsSent is! bool || url is! String || url.isEmpty) {
-        return const ShareUnconfirmed();
-      }
-      return ShareCreated(smsSent: smsSent, url: url);
+      if (response.status != 201 || smsSent is! bool) return const ShareUnconfirmed();
+      return ShareCreated(smsSent: smsSent, url: _webAddress(url));
     } on NetworkUnavailable {
       return const ShareUnconfirmed();
     } on ApiProblem catch (problem) {
       return _fromProblem(problem);
     }
+  }
+
+  /// Une adresse `http(s)` complète, sinon `null` : jamais autre chose n'est partagé.
+  static String? _webAddress(Object? url) {
+    if (url is! String) return null;
+    final Uri? uri = Uri.tryParse(url);
+    if (uri == null || !(uri.isScheme('https') || uri.isScheme('http'))) return null;
+    return uri.host.isEmpty ? null : url;
   }
 
   static ShareResult _fromProblem(ApiProblem problem) {

@@ -43,7 +43,6 @@ void main() {
       await send(answering(200, <String, Object?>{'smsSent': true, 'url': linkUrl})),
       isA<ShareUnconfirmed>(),
     );
-    expect(await send(answering(201, <String, Object?>{'smsSent': false})), isA<ShareUnconfirmed>());
   });
 
   test('lien sans SMS : requête sans corps, clé, jeton joint, adresse rendue', () async {
@@ -58,6 +57,15 @@ void main() {
     expect(call.body, isNull);
     expect(call.idempotencyKey, key);
     expect(call.authenticated, isTrue);
+  });
+
+  test('201 sans adresse web (lien échu rejoué) : aucune adresse à partager', () async {
+    for (final Object? url in <Object?>[null, '', 'jeton-efface-lien-expire', 'ftp://exemple.invalid']) {
+      final ShareResult result = await send(
+        answering(201, <String, Object?>{'smsSent': false, 'url': url}),
+      );
+      expect(result, isA<ShareCreated>().having((ShareCreated r) => r.url, 'url', isNull));
+    }
   });
 
   test('coupure et délai : rien n\'est affirmé', () async {
