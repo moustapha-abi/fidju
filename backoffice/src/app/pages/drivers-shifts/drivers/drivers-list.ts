@@ -8,7 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Observable, Subscription } from 'rxjs';
 
@@ -22,6 +22,7 @@ import { ErrorAlert } from '../../../shared/error-alert';
 import { formatDakarDateTime } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import { BackHome } from '../../../shared/back-home';
+import { DRIVER_DOCUMENT_ROLES } from '../../driver-file/driver-file-format';
 
 /** Rôles du contrat (`x-roles`) de `listDrivers`. */
 export const DRIVER_READ_ROLES: readonly BackofficeRole[] = [
@@ -93,7 +94,7 @@ const RATING = new Intl.NumberFormat('fr-FR', {
  */
 @Component({
   selector: 'fj-drivers-list',
-  imports: [BackHome, TranslatePipe, ReactiveFormsModule, ErrorAlert],
+  imports: [BackHome, TranslatePipe, ReactiveFormsModule, ErrorAlert, RouterLink],
   templateUrl: './drivers-list.html',
   styleUrls: ['../drivers-shifts.css', './drivers-list.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -120,6 +121,9 @@ export class DriversList implements OnInit {
 
   /** Note moyenne : gestionnaire de flotte et administrateur seulement (ADR 0033). */
   protected readonly showRating = computed(() => this.auth.hasAnyRole(DRIVER_RATING_ROLES));
+
+  /** Dossier du chauffeur : gestionnaire de flotte et administrateur seulement (L1-DRV-03). */
+  protected readonly showFile = computed(() => this.auth.hasAnyRole(DRIVER_DOCUMENT_ROLES));
 
   protected readonly errorKey = errorMessageKey;
 

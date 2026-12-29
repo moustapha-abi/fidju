@@ -1,0 +1,40 @@
+.back {
+  margin: -8px 0 4px -8px;
+}
+
+.journal {
+  margin-bottom: 16px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+/* Permis expiré : noir et libellé, jamais rouge (charte, choix 6 de la maquette). */
+.expired-banner {
+  margin-bottom: 16px;
+  background: var(--fj-surface);
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.expired-banner .alert-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.expired-banner svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.empty p {
+  color: var(--fj-text);
+}
+
+.toggle {
+  margin: 8px 0 0 -8px;
+}
