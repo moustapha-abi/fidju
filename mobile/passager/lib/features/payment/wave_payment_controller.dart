@@ -123,7 +123,13 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   String? _key;
   Uri? _checkoutUrl;
 
-  /// Change à chaque geste du passager : une réponse plus ancienne est ignorée.
+  /// Dernière attente connue (demande peut-être en cours chez Wave), `null` quand le cœur ou le
+  /// passager l'a close. Une lecture en échec ne l'efface pas : une erreur réseau ne prouve pas
+  /// l'absence de demande.
+  WaveStep? _knownWait;
+
+  /// Change à chaque geste du passager et à la fermeture de l'écran : une réponse plus ancienne
+  /// est ignorée.
   int _generation = 0;
   /// Geste pendant lequel une lecture est en cours ; `null` sans lecture.
   int? _readingGeneration;
@@ -159,15 +165,20 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     if (state.rideId != ride.id) {
       _forget();
       state = WavePaymentState(rideId: ride.id);
+    } else if (state.step == WaveStep.opening) {
+      // Écran fermé pendant la demande, dont la réponse a été ignorée.
+      _set(state.copyWith(step: _knownWait ?? WaveStep.uncertain));
     }
     _watchDeadline(ride.mobilePaymentDeadlineAt);
     unawaited(reload(check: true));
   }
 
-  /// L'écran se ferme : plus de minuteur, et l'adresse de paiement est oubliée. Ne touche pas
-  /// à l'état (appelé pendant la libération des widgets).
+  /// L'écran se ferme : plus de minuteur, l'adresse de paiement est oubliée et les réponses
+  /// attendues n'ouvriront rien (la course a pu être payée entre-temps). Ne touche pas à l'état
+  /// (appelé pendant la libération des widgets).
   void detach() {
     _active = false;
+    _generation++;
     _checkoutUrl = null;
     _cancelTimers();
   }
@@ -209,7 +220,9 @@ class WavePaymentController extends Notifier<WavePaymentState> {
       return;
     }
     if (_offline) {
-      if (previous == WaveStep.checking) _set(state.copyWith(step: WaveStep.idle));
+      if (previous == WaveStep.checking) {
+        _set(state.copyWith(step: _knownWait ?? WaveStep.idle));
+      }
       return;
     }
     final int generation = _generation;
@@ -229,7 +242,8 @@ class WavePaymentController extends Notifier<WavePaymentState> {
         if (!check && previous != WaveStep.checking) return;
         final bool keep = _refusalSteps.contains(previous);
         final WaveStep fallback = offline || _offline ? WaveStep.idle : WaveStep.readFailed;
-        _set(state.copyWith(step: keep ? previous : fallback));
+        // Une attente connue est gardée : elle maintient la confirmation avant les espèces.
+        _set(state.copyWith(step: keep ? previous : _knownWait ?? fallback));
       case PaymentsLoaded(:final List<RidePayment> payments):
         _apply(payments, previous);
     }
@@ -283,7 +297,12 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     } on Object {
       result = const CheckoutUnconfirmed();
     }
-    if (!ref.mounted || generation != _generation) return;
+    if (!ref.mounted) return;
+    if (generation != _generation) {
+      // Réponse obsolète : rien ne s'ouvre. Un refus définitif épuise tout de même la clé.
+      if (result is CheckoutRefused && _key == key) _key = null;
+      return;
+    }
     switch (result) {
       case CheckoutCreated(:final RidePayment payment, :final bool replayed):
         _key = null;
@@ -291,6 +310,7 @@ class WavePaymentController extends Notifier<WavePaymentState> {
           // Réponse mémorisée : l'état actuel du paiement est relu avant d'ouvrir.
           _set(state.copyWith(step: WaveStep.pending));
           await reload(check: true);
+          if (!ref.mounted || generation != _generation) return;
           if (state.step == WaveStep.pending && _checkoutUrl != null) await reopen();
         } else if (payment.status == RidePaymentStatus.pending) {
           _checkoutUrl = payment.checkoutUrl;
@@ -320,15 +340,17 @@ class WavePaymentController extends Notifier<WavePaymentState> {
 
   /// « Ouvrir Wave à nouveau » : la même adresse, sans nouvelle demande.
   Future<void> reopen() async {
-    if (state.step == WaveStep.opening || _offline) return;
+    if (!_active || state.step == WaveStep.opening || _offline) return;
     if (_checkoutUrl == null) {
+      final int generation = _generation;
       await reload(check: true);
       const Set<WaveStep> openable = <WaveStep>{
         WaveStep.pending,
         WaveStep.alreadyPending,
         WaveStep.notOpened,
       };
-      if (!ref.mounted || !openable.contains(state.step) || _checkoutUrl == null) return;
+      if (!ref.mounted || generation != _generation) return;
+      if (!openable.contains(state.step) || _checkoutUrl == null) return;
     }
     _generation++;
     _set(state.copyWith(step: WaveStep.opening));
@@ -336,6 +358,8 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   }
 
   Future<void> _open() async {
+    // Jamais d'ouverture externe quand l'écran de paiement est fermé.
+    if (!_active) return;
     final Uri? url = _checkoutUrl;
     final int generation = _generation;
     bool opened = false;
@@ -371,7 +395,7 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   Future<void> chooseCash() async {
     final String? rideId = state.rideId;
     if (rideId == null || state.step == WaveStep.cash) return;
-    final int generation = ++_generation;
+    _generation++;
     _key = null;
     _checkoutUrl = null;
     _set(state.copyWith(step: WaveStep.cash, confirmingCash: false));
@@ -384,7 +408,8 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     } on Object {
       result = const CashUnconfirmed();
     }
-    if (!ref.mounted || generation != _generation) return;
+    // La fermeture de l'écran ne fait pas perdre la réponse : le suivi reçoit le nouveau mode.
+    if (!ref.mounted || state.rideId != rideId || state.step != WaveStep.cash) return;
     switch (result) {
       case CashChosen(:final TrackedRide ride):
         ref.read(rideTrackingProvider.notifier).applyRide(ride);
@@ -403,6 +428,15 @@ class WavePaymentController extends Notifier<WavePaymentState> {
 
   void _set(WavePaymentState next) {
     state = next;
+    switch (next.step) {
+      case WaveStep.pending || WaveStep.alreadyPending || WaveStep.notOpened:
+        _knownWait = next.step;
+      // Lecture ou ouverture en cours : rien de nouveau sur la demande.
+      case WaveStep.checking || WaveStep.opening:
+        break;
+      default:
+        _knownWait = null;
+    }
     final bool waiting =
         next.step == WaveStep.pending || next.step == WaveStep.alreadyPending;
     if (!_active || _paused || !waiting) {
@@ -434,6 +468,7 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     _generation++;
     _key = null;
     _checkoutUrl = null;
+    _knownWait = null;
     _deadline = null;
   }
 

@@ -9,6 +9,7 @@ import 'package:passager/features/payment/wave_payment_controller.dart';
 import 'package:passager/features/payment/wave_payment_gateway.dart';
 import 'package:passager/features/payment/wave_payment_models.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
+import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../alert/alert_fakes.dart' show FakeNetworkStatus;
@@ -181,6 +182,97 @@ void main() {
     expect(payments.listed.length, greaterThan(reads));
     expect(find.text(fr.wavePendingTitle), findsOneWidget);
     expect(find.text(fr.trackingPaidTitle), findsNothing);
+    await close(tester);
+  });
+
+  /// Départ vers une autre app puis retour.
+  Future<void> leaveAndResume(WidgetTester tester) async {
+    for (final AppLifecycleState state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await pumpFrames(tester);
+  }
+
+  for (final bool offline in <bool>[true, false]) {
+    for (final bool refused in <bool>[false, true]) {
+      final String wait = refused ? 'déjà en cours' : 'en attente';
+      final String failure = offline ? 'sans réseau' : 'en échec';
+      testWidgets('retour, lecture $failure : paiement $wait gardé, espèces confirmées', (
+        WidgetTester tester,
+      ) async {
+        if (refused) {
+          payments.checkoutAnswers.add(const CheckoutRefused(CheckoutRefusal.inProgress));
+        }
+        await pump(tester);
+        await tapKey(tester, 'wave-pay');
+        payments.listAnswer = PaymentsUnavailable(offline: offline);
+
+        await leaveAndResume(tester);
+
+        expect(
+          find.text(refused ? fr.waveInProgressText : fr.wavePendingText),
+          findsOneWidget,
+        );
+        expect(find.text(fr.wavePay(amount)), findsNothing);
+        await tapKey(tester, 'wave-cash');
+        expect(find.text(fr.waveConfirmCashText), findsOneWidget);
+        expect(payments.cashKeys, isEmpty);
+        await close(tester);
+      });
+    }
+  }
+
+  testWidgets('course payée pendant la demande : la réponse tardive n\'ouvre pas Wave', (
+    WidgetTester tester,
+  ) async {
+    payments.checkoutGate = Completer<void>();
+    await pump(
+      tester,
+      script: <Object>[
+        trackedRideJson(status: 'TERMINEE', revision: 5),
+        trackedRideJson(status: 'PAYEE', revision: 6),
+      ],
+    );
+    await tapKey(tester, 'wave-pay');
+    await elapse(tester, pollInterval);
+    expect(find.text(fr.trackingPaidTitle), findsOneWidget);
+
+    payments.checkoutGate!.complete();
+    await pumpFrames(tester);
+
+    expect(opened, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('réponse après la fermeture : rien ne s\'ouvre, puis la même clé est renvoyée', (
+    WidgetTester tester,
+  ) async {
+    payments.checkoutGate = Completer<void>();
+    final ProviderContainer container = await pump(tester);
+    final WavePaymentController controller = container.read(wavePaymentProvider.notifier);
+    await tapKey(tester, 'wave-pay');
+
+    controller.detach();
+    payments.checkoutGate!.complete();
+    await pumpFrames(tester);
+    expect(opened, isEmpty);
+
+    // Retour sur l'écran : pas de chargement sans fin.
+    payments.checkoutGate = null;
+    controller.attach(TrackedRide.fromJson(trackedRideJson(status: 'TERMINEE')));
+    await pumpFrames(tester);
+    expect(find.text(fr.waveUncertainTitle), findsOneWidget);
+    expect(opened, isEmpty);
+    await tapKey(tester, 'wave-resend');
+    expect(payments.checkoutKeys, hasLength(2));
+    expect(payments.checkoutKeys.toSet(), hasLength(1));
     await close(tester);
   });
 
