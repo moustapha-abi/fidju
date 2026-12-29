@@ -5,7 +5,13 @@
       <p>{{ 'bo.dc.v.chargement' | translate }}</p>
     </div>
   } @else if (state.kind === 'error') {
-    <div class="alert alert-error" role="alert" data-testid="sheet-error">
+    <div
+      class="alert"
+      [class.alert-info]="state.error.status === 404"
+      [class.alert-error]="state.error.status !== 404"
+      role="alert"
+      data-testid="sheet-error"
+    >
       @if (state.error.status === 404) {
         <p class="alert-text">
           <strong>{{ 'bo.dc.s.dejaTitre' | translate }}</strong>
@@ -21,7 +27,21 @@
       }
     </div>
     @if (state.error.status === 404) {
-      <button type="button" class="btn btn-primary" data-doc-refresh (click)="refresh.emit()">
+      @if (!online()) {
+        <div class="alert alert-info" role="status">
+          <p class="alert-text">
+            <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+            {{ 'bo.dc.horsReseauAffiche' | translate }}
+          </p>
+        </div>
+      }
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-doc-refresh
+        [disabled]="!online()"
+        (click)="refresh.emit()"
+      >
         {{ 'bo.dc.f.actualiser' | translate }}
       </button>
     } @else {
@@ -141,5 +161,22 @@
       </button>
     </div>
     <p class="note">{{ 'bo.dc.v.voirNote' | translate }}</p>
+    @if (!image()) {
+      <div class="actions">
+        @if (piece.status === 'CURRENT' && piece.type !== 'PHOTO') {
+          <button type="button" class="btn btn-secondary" data-doc-edit (click)="edit.emit(piece)">
+            {{ 'bo.dc.modifier' | translate }}
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-doc-remove
+          (click)="remove.emit(piece)"
+        >
+          {{ 'bo.dc.supprimer' | translate }}
+        </button>
+      </div>
+    }
   }
 }

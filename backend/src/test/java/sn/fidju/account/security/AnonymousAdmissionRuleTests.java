@@ -71,6 +71,18 @@ class AnonymousAdmissionRuleTests {
                 .isFalse();
     }
 
+    /** Route appelée par un serveur sans compte (notification de Wave) : seul un appel sans jeton passe. */
+    @Test
+    void aRouteWithoutTokenDeniesAnyAuthenticatedCallerAndAdmitsAnonymousOnes() {
+        AuthorizationManager<RequestAuthorizationContext> rule = SecurityConfiguration.withoutTokenOnly();
+        RequestAuthorizationContext context = new RequestAuthorizationContext(new MockHttpServletRequest("POST", "/x"));
+        Authentication passenger = new TestingAuthenticationToken("passager", "n/a", "ROLE_PASSENGER");
+
+        assertThat(rule.check(() -> passenger, context).isGranted()).isFalse();
+        assertThat(rule.check(() -> null, context).isGranted()).isTrue();
+        assertThat(rule.check(() -> ANONYMOUS, context).isGranted()).isTrue();
+    }
+
     @Test
     void theFiltersPostTheirAttributeOnlyOnTheExactPathAndOnlyWhenAdmitted() throws Exception {
         PassengerLoginAccess verify = new PassengerLoginAccess(

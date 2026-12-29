@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
@@ -12,8 +13,11 @@ import '../destination/destination_screen.dart';
 import '../destination/landmark.dart';
 import '../order/order_bar.dart';
 import '../order/order_controller.dart';
+import '../order/order_models.dart';
 import 'price_estimate.dart';
 import 'price_providers.dart';
+import 'promo_controller.dart';
+import 'promo_section.dart';
 import 'xof_format.dart';
 
 /// Écran « Prix et paiement », deuxième du parcours (destination, prix et
@@ -35,6 +39,9 @@ class PriceScreen extends ConsumerWidget {
     final TextTheme text = FidjuTypography.of(context);
     final PriceRequest? request = ref.watch(priceRequestProvider);
     final PassengerPaymentMethod? payment = ref.watch(paymentChoiceProvider);
+    final PromoState promo = ref.watch(promoProvider);
+    _followSession(context, ref, promo);
+    bool priceShown = false;
 
     final List<Widget> content = <Widget>[
       Align(
@@ -93,9 +100,13 @@ class PriceScreen extends ConsumerWidget {
             ];
           },
           data: (PriceEstimate data) {
+            priceShown = true;
             orderReason = payment == null ? l10n.priceOrderNeedsPayment : null;
             return <Widget>[
-              _OfferCard(amountDueXof: data.amountDueXof),
+              // Code appliqué : l'encart montre les montants de l'estimation qui le porte.
+              _OfferCard(estimate: promo.applied ?? data),
+              const SizedBox(height: FidjuSpacing.md),
+              const PromoSection(),
               const SizedBox(height: FidjuSpacing.xxl),
               _PaymentChoice(
                 selected: payment,
@@ -111,6 +122,44 @@ class PriceScreen extends ConsumerWidget {
       );
     }
 
+    final PriceEstimate? discounted = priceShown ? promo.applied : null;
+    final Widget? bar = request == null
+        ? null
+        : DecoratedBox(
+            key: const ValueKey<String>('price-order-bar'),
+            decoration: const BoxDecoration(
+              color: FidjuColors.white,
+              border: Border(top: BorderSide(color: FidjuColors.gray200, width: 2)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(FidjuSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (discounted != null) ...<Widget>[
+                    PromoDueRecap(estimate: discounted),
+                    const SizedBox(height: FidjuSpacing.md),
+                  ],
+                  // Pas de commande pendant la vérification : le montant peut changer.
+                  if (promo.verifying)
+                    _OrderButton(label: l10n.priceOrder, reason: null)
+                  else if (orderReason == null)
+                    OrderBar(onChangeDestination: () => _backToDestination(context))
+                  else
+                    _OrderButton(label: l10n.priceOrder, reason: orderReason),
+                ],
+              ),
+            ),
+          );
+    // Grand texte avec un code (maquette, proposition 74) : le pied défile avec
+    // le contenu au lieu de prendre toute la hauteur.
+    final bool barScrolls =
+        MediaQuery.textScalerOf(context).scale(10) >= 13 &&
+        (discounted != null ||
+            ref.watch(orderProvider.select((OrderState s) => s.failure)) ==
+                OrderFailureKind.promoRefused);
+
     final Widget scaffold = Scaffold(
       body: SafeArea(
         child: Column(
@@ -119,29 +168,34 @@ class PriceScreen extends ConsumerWidget {
               child: ListView(
                 key: const ValueKey<String>('price-list'),
                 padding: const EdgeInsets.all(FidjuSpacing.lg),
-                children: content,
+                children: <Widget>[
+                  ...content,
+                  if (bar != null && barScrolls) bar,
+                ],
               ),
             ),
-            if (request != null)
-              DecoratedBox(
-                key: const ValueKey<String>('price-order-bar'),
-                decoration: const BoxDecoration(
-                  color: FidjuColors.white,
-                  border: Border(top: BorderSide(color: FidjuColors.gray200, width: 2)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(FidjuSpacing.lg),
-                  child: orderReason == null
-                      ? OrderBar(onChangeDestination: () => _backToDestination(context))
-                      : _OrderButton(label: l10n.priceOrder, reason: orderReason),
-                ),
-              ),
+            if (bar != null && !barScrolls) bar,
           ],
         ),
       ),
     );
     return OrderFlowListener(child: scaffold);
   }
+}
+
+/// Réagit à la session quand un code l'attend (vérification après la connexion)
+/// ou quand un code est appliqué (autre compte : la réduction est retirée).
+void _followSession(BuildContext context, WidgetRef ref, PromoState promo) {
+  if (!promo.awaitingLogin && promo.owner == null) return;
+  final SessionState? session = ref.watch(sessionControllerProvider).value;
+  final bool act = promo.awaitingLogin
+      ? session is SessionSignedIn
+      : session is SessionSignedOut ||
+            (session is SessionSignedIn && session.userId != promo.owner);
+  if (!act) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (context.mounted) unawaited(ref.read(promoProvider.notifier).onSession());
+  });
 }
 
 /// Retour à l'écran de la destination : dépile l'écran, ou y va directement
@@ -242,9 +296,9 @@ class _TripRow extends StatelessWidget {
 /// Encart du prix (charte, section « Cartes et encarts » : fond jaune clair,
 /// contour jaune, montant en gros). Le montant dû est celui du cœur.
 class _OfferCard extends StatelessWidget {
-  const _OfferCard({required this.amountDueXof});
+  const _OfferCard({required this.estimate});
 
-  final int amountDueXof;
+  final PriceEstimate estimate;
 
   @override
   Widget build(BuildContext context) {
@@ -289,14 +343,36 @@ class _OfferCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: FidjuSpacing.md),
+            if (estimate.discountXof > 0)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  key: const ValueKey<String>('price-before-discount'),
+                  l10n.priceAmount(formatXofNumber(estimate.priceXof)),
+                  semanticsLabel: l10n.promoFullPriceSemantics(formatXofNumber(estimate.priceXof)),
+                  style: text.bodyLarge!.copyWith(
+                    color: FidjuColors.gray600,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+              ),
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: Text(
-                key: const ValueKey<String>('price-amount'),
-                l10n.priceAmount(formatXofNumber(amountDueXof)),
-                style: text.displayLarge,
+              // Très grand texte : le montant rétrécit au lieu de se couper.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  key: const ValueKey<String>('price-amount'),
+                  l10n.priceAmount(formatXofNumber(estimate.amountDueXof)),
+                  style: text.displayLarge,
+                ),
               ),
             ),
+            if (estimate.discountXof > 0)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(l10n.promoDueLabel, style: text.bodyMedium),
+              ),
           ],
         ),
       ),
@@ -499,7 +575,12 @@ class _FailureView extends StatelessWidget {
         message: l10n.loginErrorAccountDisabled,
         variant: StatusBannerVariant.error,
       ),
-      PriceFailureKind.failed || PriceFailureKind.unauthorized => StatusBanner(
+      // Les refus de code n'arrivent pas ici : l'estimation affichée est demandée sans code.
+      PriceFailureKind.failed ||
+      PriceFailureKind.unauthorized ||
+      PriceFailureKind.promoInvalid ||
+      PriceFailureKind.promoExhausted ||
+      PriceFailureKind.promoPassengerLimit => StatusBanner(
         message: l10n.priceFailedMessage,
         variant: StatusBannerVariant.error,
       ),

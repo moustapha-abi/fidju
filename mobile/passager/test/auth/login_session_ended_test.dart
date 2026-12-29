@@ -64,7 +64,7 @@ void main() {
       expect(_liveRegions(), findsNothing);
     });
 
-    testWidgets('compte désactivé : aucun bandeau, le message existant reste ailleurs', (
+    testWidgets('compte désactivé : le message du compte désactivé, pas celui de la session', (
       WidgetTester tester,
     ) async {
       final AuthHarness h = AuthHarness();
@@ -77,6 +77,7 @@ void main() {
       await tester.pump();
 
       expect(find.text(_l10n.loginSessionEndedBanner), findsNothing);
+      expect(find.text(_l10n.loginErrorAccountDisabled), findsOneWidget);
       expect(find.text(_l10n.loginPhoneTitle), findsOneWidget);
     });
 

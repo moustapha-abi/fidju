@@ -22,7 +22,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * recopier une valeur reçue. Les refus d'accès (401, 403) sont rendus par la sécurité du cœur
  * ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {PaymentController.class, PaymentSettingsController.class})
+@RestControllerAdvice(assignableTypes = {
+    PaymentController.class,
+    PaymentSettingsController.class,
+    WaveWebhookController.class
+})
 class PaymentProblemHandler {
 
     @ExceptionHandler(PaymentException.class)

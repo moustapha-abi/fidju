@@ -6,6 +6,8 @@ enum PaymentErrorCode {
     VALIDATION_ERROR(400, "Requête invalide"),
     /** 400 : en-tête {@code Idempotency-Key} absent alors qu'il est obligatoire. */
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
+    WEBHOOK_PAYLOAD_INVALID(400, "Notification illisible"),
+    WEBHOOK_SIGNATURE_INVALID(401, "Signature de notification invalide"),
     /** 404 : ressource inconnue ou hors du périmètre de l'appelant. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
     /** 409 : requête de même clé en cours de traitement. */

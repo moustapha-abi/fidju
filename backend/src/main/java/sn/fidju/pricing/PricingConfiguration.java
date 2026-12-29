@@ -5,5 +5,5 @@ import org.springframework.context.annotation.Configuration;
 
 /** Paramètres du module ({@link PricingProperties}). */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(PricingProperties.class)
+@EnableConfigurationProperties({PricingProperties.class, PromoCodeProperties.class})
 class PricingConfiguration {}

@@ -2579,11 +2579,54 @@
       "f": {
         "sousTitre": "{{nom}} · matricule {{matricule}}",
         "fermer": "Revenir au dossier",
-        "actualiser": "Actualiser le dossier"
+        "actualiser": "Actualiser le dossier",
+        "titreAjout": "Ajouter une pièce",
+        "type": "Type de pièce",
+        "fichier": "Fichier",
+        "formats": "JPEG, PNG ou PDF",
+        "choisir": "Choisir un fichier",
+        "changer": "Changer de fichier",
+        "aucunFichier": "Aucun fichier choisi",
+        "numero": "Numéro de la pièce",
+        "delivrance": "Date de délivrance",
+        "expiration": "Date d’expiration",
+        "obligatoire": "(obligatoire)",
+        "formatDate": "JJ/MM/AAAA",
+        "remplace": "Cette pièce remplacera celle du {{date}}, qui sera gardée dans les pièces remplacées.",
+        "dejaExpire": "Cette date est passée\u00a0: le permis sera enregistré comme expiré.",
+        "envoyer": "Envoyer la pièce",
+        "horsReseau": "L’envoi n’est pas possible. Votre saisie est gardée tant que ce volet reste ouvert.",
+        "horsReseauRenvoi": "Le renvoi n’est pas possible. La demande est gardée tant que ce volet reste ouvert.",
+        "errFichier": "Choisissez un fichier.",
+        "errFormat": "Format non accepté. Choisissez un fichier JPEG, PNG ou PDF.",
+        "errServeurFichier": "Fichier refusé\u00a0: illisible, trop volumineux ou d’un format non accepté. Aucune pièce n’est enregistrée. Choisissez un autre fichier.",
+        "errExpiration": "La date d’expiration est obligatoire pour le permis.",
+        "errDate": "Écrivez la date au format JJ/MM/AAAA.",
+        "envoiEnCours": "Envoi en cours…",
+        "envoiNote": "La pièce n’est enregistrée qu’une fois l’envoi terminé. Ne fermez pas cette page.",
+        "nonConfirmeTitre": "Envoi non confirmé",
+        "nonConfirmeTexte": "La réponse du serveur n’est pas arrivée\u00a0: la pièce est peut-être enregistrée. Un envoi interrompu n’enregistre jamais de pièce partielle. Réessayez\u00a0: la même demande n’enregistre jamais deux fois la pièce.",
+        "serveurTitre": "Erreur du serveur",
+        "serveurTexte": "L’enregistrement n’est pas confirmé. Réessayez dans un instant\u00a0: la même demande n’enregistre jamais deux fois la pièce.",
+        "occupeTitre": "Image pas encore traitée",
+        "occupeTexte": "Une autre image est en cours de traitement. Rien n’est enregistré.",
+        "attendre": "Vous pourrez réessayer dans {{n}}\u00a0s.",
+        "reessayerEnvoi": "Réessayer l’envoi"
       },
       "s": {
         "dejaTitre": "Pièce introuvable",
-        "dejaTexte": "Elle a déjà été supprimée. Actualisez le dossier."
+        "dejaTexte": "Elle a déjà été supprimée. Actualisez le dossier.",
+        "titre": "Supprimer la pièce\u00a0?",
+        "definitif": "La fiche et le fichier seront effacés définitivement.",
+        "journal": "Le journal garde qui a supprimé, quand et quelle pièce, jamais le fichier ni son contenu.",
+        "confirmer": "Supprimer définitivement",
+        "annuler": "Garder la pièce",
+        "enCours": "Suppression en cours…",
+        "horsReseau": "La suppression n’est pas possible. La pièce est toujours dans le dossier.",
+        "echecTitre": "Suppression non confirmée",
+        "echecTexte": "La réponse du serveur n’est pas arrivée. La pièce est peut-être déjà supprimée\u00a0: réessayez ou actualisez le dossier.",
+        "serveurTexte": "Erreur du serveur\u00a0: la suppression n’est pas confirmée. Réessayez dans un instant.",
+        "reessayer": "Réessayer la suppression"
       },
       "v": {
         "numero": "Numéro",
@@ -2610,7 +2653,121 @@
         "telecharge": "Fichier téléchargé.",
         "copie": "La copie enregistrée sur cet ordinateur n’est plus protégée par FIDJU.",
         "apercuAlt": "Aperçu du fichier\u00a0: {{piece}}"
+      },
+      "ajouter": "Ajouter une pièce",
+      "ajouterType": "Ajouter",
+      "modifier": "Modifier",
+      "supprimer": "Supprimer",
+      "videTexte": "Ajoutez la pièce d’identité, le permis de conduire avec sa date d’expiration et une photo.",
+      "expireTexte": "Pour un permis renouvelé, ajoutez la nouvelle pièce.",
+      "horsReseauAffiche": "Le dossier affiché peut ne plus être à jour. Aucun envoi ni modification n’est possible.",
+      "ajouteeOk": "Pièce enregistrée.",
+      "ajoutTexte": {
+        "ID_CARD": "La pièce d’identité est ajoutée au dossier.",
+        "DRIVING_LICENSE": "Permis de conduire en vigueur jusqu’au {{date}}.",
+        "PHOTO": "La photo du chauffeur est ajoutée au dossier."
+      },
+      "ajoutExpireTexte": "Permis de conduire enregistré comme expiré, date d’expiration\u00a0: {{date}}.",
+      "gardeTexte": {
+        "ID_CARD": "L’ancienne pièce d’identité est gardée dans les pièces remplacées.",
+        "DRIVING_LICENSE": "L’ancien permis est gardé dans les pièces remplacées.",
+        "PHOTO": "L’ancienne photo est gardée dans les pièces remplacées."
+      },
+      "modifieeOk": "Pièce modifiée.",
+      "modifieeTexte": {
+        "ID_CARD": "Les informations de la pièce d’identité sont à jour.",
+        "DRIVING_LICENSE": "Les informations du permis de conduire sont à jour.",
+        "PHOTO": "Les informations de la photo du chauffeur sont à jour."
+      },
+      "supprimeeOk": "Pièce supprimée.",
+      "supprimeeTexte": {
+        "ID_CARD": "La pièce d’identité et son fichier sont effacés.",
+        "DRIVING_LICENSE": "Le permis de conduire et son fichier sont effacés.",
+        "PHOTO": "La photo du chauffeur et son fichier sont effacés."
+      },
+      "supprimeeRemplaceeTexte": {
+        "ID_CARD": "L’ancienne pièce d’identité et son fichier sont effacés.",
+        "DRIVING_LICENSE": "L’ancien permis et son fichier sont effacés.",
+        "PHOTO": "L’ancienne photo et son fichier sont effacés."
+      },
+      "m": {
+        "titre": "Modifier la pièce",
+        "fichierNote": "Le fichier ne se modifie pas. Pour un nouveau fichier, ajoutez une pièce.",
+        "enregistrer": "Enregistrer",
+        "aucunChangement": "Modifiez une information pour enregistrer.",
+        "horsReseau": "La modification n’est pas possible. Votre saisie est gardée tant que ce volet reste ouvert.",
+        "echecTitre": "Modification non confirmée",
+        "echecTexte": "Erreur du serveur ou réponse non reçue. Réessayez\u00a0: la même demande ne s’applique jamais deux fois. Pour changer la saisie, actualisez d’abord le dossier."
       }
+    },
+    "sup": {
+      "page": "Support",
+      "sousTitre": "Demandes de suppression de compte",
+      "nouvelle": "Nouvelle demande reçue par courriel",
+      "numero": "Numéro de téléphone du compte",
+      "rechercher": "Rechercher",
+      "consigne": "Vérifiez que la demande vient du titulaire avant de lancer la suppression. Procédure\u00a0: {{procedure}}. Répondez par courriel sous {{delai}}.",
+      "aFixerProcedure": "[procédure à fixer]",
+      "aFixerDelai": "[délai à fixer]",
+      "numeroInvalide": "Saisissez un numéro sénégalais à 9\u00a0chiffres.",
+      "aucun": "Aucun compte passager pour ce numéro.",
+      "trouve": "Compte passager trouvé",
+      "creeLe": "Créé le {{date}}",
+      "ouvrir": "Supprimer ce compte",
+      "dejaLancee": "Suppression déjà lancée\u00a0: voir la liste.",
+      "volet": {
+        "titre": "Supprimer ce compte passager",
+        "effet": "Le compte est désactivé tout de suite, puis les données sont effacées sous {{delai}}. C’est définitif."
+      },
+      "canal": {
+        "titre": "Canal",
+        "courriel": "Courriel",
+        "app": "Application"
+      },
+      "recuLe": "Courriel reçu le",
+      "recuFutur": "La date de réception ne peut pas être dans le futur.",
+      "reference": "Référence de la demande",
+      "referenceAide": "Une référence seulement\u00a0: ne copiez ni le courriel, ni l’adresse, ni le nom.",
+      "referenceInvalide": "Lettres sans accent, chiffres et les signes . _ # / - seulement, sans espace.",
+      "referenceNumero": "La référence ne doit pas contenir le numéro du compte.",
+      "titulaire": "J’ai vérifié que la demande vient du titulaire du compte.",
+      "confirmer": "Supprimer définitivement",
+      "annuler": "Ne pas supprimer",
+      "pret": "Indiquez la date de réception, la référence et cochez la vérification pour continuer.",
+      "envoi": "Suppression en cours…",
+      "lancee": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel sous {{delai}}.",
+      "lanceeAvant": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel avant le {{date}}.",
+      "courseActive": "Ce passager a une course en cours. La suppression n’est pas lancée. Réessayez après la fin ou l’annulation de la course.",
+      "courseImpayee": "Ce passager a une course dans «\u00a0Courses non payées\u00a0», blocage non levé. La suppression n’est pas lancée. Réessayez après le paiement, la levée du blocage par un opérateur ou un administrateur, ou la sortie de la course de la liste.",
+      "erreur": "La suppression n’a pas été lancée. Le compte reste actif. Réessayez.",
+      "incertain": "La réponse n’est pas arrivée\u00a0: la suppression n’est pas confirmée. Un nouvel essai ne l’enregistre pas deux fois.",
+      "reessayer": "Réessayer",
+      "liste": "Suivi des demandes",
+      "listeAide": "Demandes reçues hors de l’application, et effacements en échec ou en retard. Le courriel n’est jamais copié ici.",
+      "chargement": "Chargement des demandes…",
+      "plus": "Afficher plus",
+      "col": {
+        "recue": "Enregistrée le",
+        "canal": "Canal",
+        "reference": "Référence",
+        "numero": "Numéro",
+        "etat": "État",
+        "desactive": "Compte désactivé le",
+        "efface": "Données effacées le"
+      },
+      "etat": {
+        "recue": "Reçue",
+        "desactive": "Compte désactivé",
+        "efface": "Données effacées",
+        "echec": "Échec de l’effacement",
+        "echecDesactivation": "Échec de la désactivation"
+      },
+      "repris": "Repris automatiquement",
+      "retard": "Délai dépassé",
+      "numeroEfface": "Effacé",
+      "vide": "Aucune demande enregistrée.",
+      "listeErreur": "La liste n’a pas pu être lue.",
+      "refus": "Seuls le support client et l’administrateur traitent les demandes de suppression. Rien n’a été enregistré."
     }
   }
 }

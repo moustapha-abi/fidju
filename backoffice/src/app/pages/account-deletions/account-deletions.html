@@ -1,0 +1,253 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'bo.sup.page' | translate }}</h1>
+  <p class="page-intro">{{ 'bo.sup.sousTitre' | translate }}</p>
+</header>
+
+@if (!allowed()) {
+  <section class="block" aria-labelledby="sup-refused-title" data-testid="sup-refused">
+    <h2 id="sup-refused-title" class="block-title">{{ 'accessDenied.title' | translate }}</h2>
+    <p class="message message-neutral" role="alert">
+      <fj-sup-icon name="lock" />
+      <span>{{ 'bo.sup.refus' | translate }}</span>
+    </p>
+    <fj-back-home />
+  </section>
+} @else {
+  <div class="notice-zone" role="status" aria-live="polite" data-testid="sup-notice">
+    @if (launched(); as request) {
+      <p class="alert alert-success">
+        @if (request.responseDueAt) {
+          {{ 'bo.sup.lanceeAvant' | translate: { date: day(request.responseDueAt) } }}
+        } @else {
+          <fj-sup-text key="bo.sup.lancee" [unset]="{ delai: 'bo.sup.aFixerDelai' }" />
+        }
+      </p>
+    }
+  </div>
+
+  <section class="block" aria-labelledby="sup-new-title">
+    <h2 id="sup-new-title" class="block-title">{{ 'bo.sup.nouvelle' | translate }}</h2>
+    <p class="help">
+      <fj-sup-text
+        key="bo.sup.consigne"
+        [unset]="{ procedure: 'bo.sup.aFixerProcedure', delai: 'bo.sup.aFixerDelai' }"
+      />
+    </p>
+    <form (submit)="$event.preventDefault(); lookUp()" novalidate>
+      <label class="field-label" for="sup-number">{{ 'bo.sup.numero' | translate }}</label>
+      <div class="search-row">
+        <div class="search-field">
+          <fj-sup-icon name="phone" />
+          <input
+            #searchInput
+            id="sup-number"
+            class="field-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            [formControl]="number"
+            [attr.aria-invalid]="search().kind === 'invalid' || null"
+            [attr.aria-describedby]="search().kind === 'invalid' ? 'sup-number-error' : null"
+            (input)="numberEdited()"
+          />
+        </div>
+        <button type="submit" class="btn btn-primary" [fjBusy]="search().kind === 'searching'">
+          <fj-sup-icon name="search" />
+          {{ 'bo.sup.rechercher' | translate }}
+        </button>
+      </div>
+    </form>
+
+    @if (search().kind === 'invalid') {
+      <p id="sup-number-error" class="message message-error" role="alert">
+        <fj-sup-icon name="error" />
+        <span>{{ 'bo.sup.numeroInvalide' | translate }}</span>
+      </p>
+    }
+    <div role="status" aria-live="polite" data-testid="sup-result">
+      @if (search(); as current) {
+        @if (current.kind === 'none') {
+          <p class="message message-neutral">
+            <fj-sup-icon name="warning" />
+            <span>{{ 'bo.sup.aucun' | translate }}</span>
+          </p>
+        } @else if (current.kind === 'found') {
+          <div class="found">
+            <fj-sup-icon name="user" />
+            <p class="found-text">
+              <strong>{{ 'bo.sup.trouve' | translate }}</strong>
+              <span>
+                {{ phone(current.phoneNumber) }} ·
+                {{ 'bo.sup.creeLe' | translate: { date: day(current.account.createdAt) } }}
+              </span>
+            </p>
+            @if (current.account.activeDeletionRequestId) {
+              <span>{{ 'bo.sup.dejaLancee' | translate }}</span>
+            } @else {
+              <button type="button" class="btn btn-secondary" (click)="openDeletion(current)">
+                <fj-sup-icon name="trash" />
+                {{ 'bo.sup.ouvrir' | translate }}
+              </button>
+            }
+          </div>
+        }
+      }
+    </div>
+    @if (search(); as current) {
+      @if (current.kind === 'error') {
+        <div class="after-error">
+          <fj-error-alert [error]="current.error" />
+          @if (current.error.status === 401) {
+            <button type="button" class="btn btn-secondary" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          }
+        </div>
+      }
+    }
+  </section>
+
+  <section class="block" aria-labelledby="sup-list-title">
+    <h2 id="sup-list-title" class="block-title">{{ 'bo.sup.liste' | translate }}</h2>
+    <p class="help">{{ 'bo.sup.listeAide' | translate }}</p>
+
+    @if (list().kind === 'loading') {
+      <div class="state" role="status" data-testid="sup-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'bo.sup.chargement' | translate }}</p>
+      </div>
+    } @else if (list().kind === 'error') {
+      <p class="message message-error" role="alert" data-testid="sup-list-error">
+        <fj-sup-icon name="error" />
+        <span>{{ 'bo.sup.listeErreur' | translate }}</span>
+      </p>
+      @if (list().error?.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else {
+        <button type="button" class="btn btn-secondary" (click)="load()">
+          <fj-sup-icon name="refresh" />
+          {{ 'bo.sup.reessayer' | translate }}
+        </button>
+      }
+    } @else if (rows().length === 0 && !hasMore()) {
+      <p class="message message-empty" data-testid="sup-empty">{{ 'bo.sup.vide' | translate }}</p>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'bo.sup.liste' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'bo.sup.liste' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'bo.sup.col.recue' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.canal' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.reference' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.numero' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.etat' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.desactive' | translate }}</th>
+              <th scope="col">{{ 'bo.sup.col.efface' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of rows(); track item.id) {
+              <tr [class.highlighted]="item.id === highlighted()">
+                <td class="nowrap">{{ item.requestedAt | fjDateTime }}</td>
+                <td>
+                  @if (channel(item.channel); as key) {
+                    {{ key | translate }}
+                  } @else {
+                    —
+                  }
+                </td>
+                <td class="reference">{{ item.requestReference ?? '—' }}</td>
+                <td class="nowrap">
+                  @if (masked(item.phoneNumberMasked); as number) {
+                    {{ number }}
+                  } @else if (item.status === 'DATA_ERASED') {
+                    {{ 'bo.sup.numeroEfface' | translate }}
+                  } @else {
+                    —
+                  }
+                </td>
+                <td>
+                  @if (badge(item); as state) {
+                    <span class="badge" [class]="'badge-' + state.tone">{{
+                      state.labelKey | translate
+                    }}</span>
+                  } @else {
+                    —
+                  }
+                  @if (item.overdue || item.status === 'FAILED') {
+                    <small class="note">
+                      @if (item.overdue) {
+                        {{ 'bo.sup.retard' | translate }}
+                      }
+                      @if (item.overdue && item.status === 'FAILED') {
+                        ·
+                      }
+                      @if (item.status === 'FAILED') {
+                        {{ 'bo.sup.repris' | translate }}
+                      }
+                    </small>
+                  }
+                </td>
+                <td class="nowrap">{{ (item.deactivatedAt | fjDateTime) || '—' }}</td>
+                <td class="nowrap">{{ (item.erasedAt | fjDateTime) || '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (list().error; as failure) {
+        <div class="after-error">
+          <fj-error-alert [error]="failure" messageOverride="bo.sup.listeErreur" />
+        </div>
+      }
+      @if (hasMore()) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [fjBusy]="list().loadingMore"
+            (click)="loadMore()"
+          >
+            {{ (list().loadingMore ? 'bo.sup.chargement' : 'bo.sup.plus') | translate }}
+          </button>
+        </div>
+      }
+    }
+  </section>
+
+  @if (deleting(); as target) {
+    <fj-drawer
+      [title]="'bo.sup.volet.titre' | translate"
+      [subtitle]="phone(target.phoneNumber)"
+      [busy]="saving()"
+      [fill]="true"
+      [hideClose]="true"
+      savingKey="bo.sup.envoi"
+      (closed)="closeDeletion()"
+    >
+      <fj-deletion-form
+        [userId]="target.account.userId"
+        [phoneNumber]="target.phoneNumber"
+        [idempotency]="idempotency"
+        (launched)="deletionLaunched($event)"
+        (cancelled)="closeDeletion()"
+        (busy)="saving.set($event)"
+        (uncertain)="deletionUncertain()"
+        (accessRefused)="accessLost($event)"
+      />
+    </fj-drawer>
+  }
+}

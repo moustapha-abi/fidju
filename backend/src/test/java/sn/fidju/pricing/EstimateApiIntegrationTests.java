@@ -293,7 +293,7 @@ class EstimateApiIntegrationTests {
         assertThat(output.getAll()).contains("Estimation ");
     }
 
-    // ---------------------------------------------------------------- code promotionnel (L1-PRC-02 non réalisé)
+    // ---------------------------------------------------------------- code promotionnel (saisie fermée par défaut)
 
     @Test
     void anyPromoCodeIsInvalidForThePassengerAndTheOperator() throws Exception {

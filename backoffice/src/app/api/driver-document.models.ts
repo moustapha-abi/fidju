@@ -27,3 +27,19 @@ export interface DriverDocument {
 
 /** `components.schemas.DriverDocumentPage`. */
 export type DriverDocumentPage = PageInfo & { items: DriverDocument[] };
+
+/** `components.schemas.DriverDocumentUpload` : corps `multipart/form-data` de l'ajout. */
+export interface DriverDocumentUpload {
+  type: DriverDocumentType;
+  file: File;
+  documentNumber?: string;
+  issuedOn?: string;
+  expiresOn?: string;
+}
+
+/** `components.schemas.DriverDocumentUpdate` : au moins un champ, `null` pour l'effacer. */
+export interface DriverDocumentUpdate {
+  documentNumber?: string | null;
+  issuedOn?: string | null;
+  expiresOn?: string | null;
+}

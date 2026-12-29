@@ -37,6 +37,10 @@ enum OrderFailureKind {
   /// `403 ACCOUNT_DISABLED` : compte désactivé, la session est déjà fermée.
   accountDisabled,
 
+  /// Code promotionnel refusé au moment de commander (`422 PROMO_CODE_*`) :
+  /// aucune course n'est créée, la réduction est retirée.
+  promoRefused,
+
   /// Toute autre réponse refusée par le cœur (`400`, `403`, autre `422`).
   rejected,
 }
