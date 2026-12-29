@@ -131,7 +131,8 @@ class PromoCodeUsageIntegrationTests {
         redeem(estimateId(first, "PASSENGER", "UNEFOIS", null), UUID.randomUUID());
 
         for (String invalid : List.of("INCONNU", "INACTIF", "PASSE-1", "court")) {
-            expectRefusal(estimate(first, "PASSENGER", invalid, null), "PROMO_CODE_INVALID");
+            // Un compte par essai : la limite d'essais par compte est éprouvée par PromoCodeAttemptLimitIntegrationTests.
+            expectRefusal(estimate(UUID.randomUUID(), "PASSENGER", invalid, null), "PROMO_CODE_INVALID");
         }
         expectRefusal(estimate(UUID.randomUUID(), "PASSENGER", "EPUISE", null), "PROMO_CODE_EXHAUSTED");
         expectRefusal(estimate(first, "PASSENGER", "UNEFOIS", null), "PROMO_CODE_PASSENGER_LIMIT_REACHED");

@@ -14,6 +14,7 @@ import '../alert/alert_state.dart';
 import '../cancel/cancel_route.dart';
 import '../ride/order/order_controller.dart';
 import '../ride/tracking/tracking_route.dart';
+import '../share/share_route.dart';
 import 'return_location.dart';
 
 /// Une session terminée sans que le passager l'ait demandé ouvre l'écran du numéro,
@@ -114,10 +115,10 @@ void _openLogin(Ref ref, {required VoidCallback onAlertOpen}) {
   );
 }
 
-/// Route à rejoindre après la connexion : l'écran courant, sauf l'annulation, qui ne
-/// vit qu'au-dessus du suivi, et la suppression du compte, qui ramène à « Compte ».
+/// Route à rejoindre après la connexion : l'écran courant, sauf l'annulation et le partage,
+/// qui ne vivent qu'au-dessus du suivi, et la suppression du compte, qui ramène à « Compte ».
 String _returnPathFor(String current) => switch (current) {
-  cancelRoutePath => trackingRoutePath,
+  cancelRoutePath || shareRoutePath => trackingRoutePath,
   accountDeletionRoutePath => accountRoutePath,
   _ => current,
 };

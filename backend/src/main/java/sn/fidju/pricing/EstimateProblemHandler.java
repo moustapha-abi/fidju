@@ -3,6 +3,7 @@ package sn.fidju.pricing;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -26,6 +27,17 @@ class EstimateProblemHandler {
     @ExceptionHandler(PricingException.class)
     public ResponseEntity<Map<String, Object>> pricingError(PricingException e, HttpServletRequest request) {
         return problem(e.code(), e.getMessage(), e.field(), request);
+    }
+
+    /** Limite d'essais de code promotionnel atteinte : {@code 429 RATE_LIMITED} avec {@code Retry-After}. */
+    @ExceptionHandler(PromoCodeAttemptsExceededException.class)
+    public ResponseEntity<Map<String, Object>> tooManyAttempts(
+            PromoCodeAttemptsExceededException e, HttpServletRequest request) {
+        PricingErrorCode code = PricingErrorCode.RATE_LIMITED;
+        return ResponseEntity.status(code.httpStatus())
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(PricingProblems.body(code, e.getMessage(), null, request.getRequestURI()));
     }
 
     /** {@code Idempotency-Key} absent (ou vide) : il est obligatoire sur cette opération. */

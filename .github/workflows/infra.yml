@@ -984,7 +984,8 @@ jobs:
             infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh \
             infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
             infra/scripts/controler-reglages-coeur-recette.sh infra/scripts/tester-controler-reglages-coeur-recette.sh \
-            infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh
+            infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh \
+            infra/scripts/verifier-collecte-mesures.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -1268,10 +1269,10 @@ jobs:
 
       - name: Tirer les images tierces
         timeout-minutes: 10
-        run: docker compose pull --quiet frontal postgres
+        run: docker compose pull --quiet frontal postgres prometheus
 
       - name: Démarrer la pile (sans OSRM)
-        run: docker compose up -d frontal
+        run: docker compose up -d frontal prometheus
 
       # Comptes rendus des contrôles gardés dans $RUNNER_TEMP/controles : en cas d'échec, l'étape
       # « Journaux des services » en fait des annotations, lisibles sans le journal du job.
@@ -1319,6 +1320,16 @@ jobs:
           # passage ne doit pas être gêné par les lignes du premier.
           infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-1.log"
           infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-2.log"
+
+      # Collecte des mesures (#832, ADR 0095) : le cœur envoie ses mesures `fidju.` à Prometheus (premier envoi au plus
+      # une minute après son démarrage). Contrôle aussi ce qui ne doit pas y être : autre famille, autre étiquette,
+      # nom de machine, cible interrogée, API d'administration, port publié, autre membre du réseau.
+      - name: Mesures du cœur reçues par Prometheus
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          infra/scripts/verifier-collecte-mesures.sh | tee "$RUNNER_TEMP/controles/collecte-mesures.log"
+          { echo "### Mesures reçues par Prometheus"; echo; echo '```'; cat "$RUNNER_TEMP/controles/collecte-mesures.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # Client fidju-backoffice et double facteur du royaume fidju (L1-ACC-02, ADR 0020), réglés par
       # keycloak/demarrer.sh à chaque démarrage. Trois démarrages : base neuve (étape précédente),

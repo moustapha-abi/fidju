@@ -1,0 +1,7 @@
+# Prometheus de la recette (issue #832, partie A ; ADR 0095, options 1A, 2A et 3A). Il ne fait que recevoir les mesures
+# que le cœur lui envoie en OTLP (option --web.enable-otlp-receiver du service, compose.yaml) : aucune cible interrogée,
+# aucun remote_write, aucun Alertmanager. Aucune règle d'alerte : les seuils ne sont pas décidés (#832, partie B).
+# Traduction OTLP laissée par défaut : aucun attribut de ressource promu en étiquette, job = service.name.
+global: {}
+
+scrape_configs: []

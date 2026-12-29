@@ -17,6 +17,8 @@ import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/tracking/searching_screen.dart';
 import 'package:passager/features/ride/tracking/tracking_route.dart';
+import 'package:passager/features/share/share_route.dart';
+import 'package:passager/features/share/share_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../../support/auth_fakes.dart' show MemoryTokenStore;
@@ -223,6 +225,10 @@ Future<ProviderContainer> pumpTracking(
       GoRoute(
         path: cancelRoutePath,
         builder: (BuildContext context, GoRouterState state) => const CancelScreen(),
+      ),
+      GoRoute(
+        path: shareRoutePath,
+        builder: (BuildContext context, GoRouterState state) => const ShareScreen(),
       ),
     ],
   );

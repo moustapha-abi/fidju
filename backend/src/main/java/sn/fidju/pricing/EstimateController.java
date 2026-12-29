@@ -19,7 +19,8 @@ import sn.fidju.shared.PhoneNumber;
  * Route de l'estimation du prix (tag {@code pricing} du contrat) : {@code createPriceEstimate}, rôles {@code PASSENGER},
  * {@code OPERATOR} et {@code DRIVER} ({@code x-roles}). Les erreurs de lecture et de saisie sont rendues par
  * {@link EstimateProblemHandler} ; les refus métier ({@code 422}) sont rendus et mémorisés avec la clé d'idempotence
- * par {@link EstimateIdempotency}.
+ * par {@link EstimateIdempotency}. Le refus {@code 429 RATE_LIMITED} des essais de code promotionnel
+ * ({@link PromoCodeAttempts}) annule la transaction et n'est jamais mémorisé.
  *
  * <p><strong>Avec un jeton</strong> : {@code Idempotency-Key} est obligatoire : absent, {@code 400
  * IDEMPOTENCY_KEY_MISSING} ; pas un UUID, {@code 400 VALIDATION_ERROR}. Le corps est contrôlé avant la clé

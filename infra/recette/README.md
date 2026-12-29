@@ -14,6 +14,7 @@ Gestes humains (clé de déploiement, secrets GitHub, premier déploiement) : `d
 | `backoffice` | `ghcr.io/moustapha-abi/fidju-backoffice`, par empreinte | fichiers statiques du back-office Angular, servis par Caddy | interne |
 | `carte` | `ghcr.io/moustapha-abi/fidju-carte`, par empreinte | fond de carte de Ziguinchor (tuiles PMTiles, glyphes), servi par Caddy (voir « Fond de carte ») | interne |
 | `coeur` | `ghcr.io/moustapha-abi/fidju-coeur`, par empreinte | cœur Spring Boot, profil `recette`, faux fournisseur de paiement, faux fournisseur de SMS jusqu'à la saisie des identifiants LAfricaMobile | interne |
+| `prometheus` | `prom/prometheus:v3.13.7`, empreinte épinglée | mesures du cœur, reçues en OTLP (voir « Collecte des mesures ») | réseau interne `collecte` seulement, avec le cœur |
 | `keycloak` | `ghcr.io/moustapha-abi/fidju-keycloak`, par empreinte (Keycloak 26.7.5 plus l'extension « ticket passager ») | identité, mode production, sous `/auth` | interne ; 127.0.0.1:8180 pour l'administration |
 | `postgres` | `timescale/timescaledb-ha:pg17.11-ts2.30.2` (même image qu'en développement) | PostgreSQL 17, PostGIS, TimescaleDB | interne, sans accès à Internet |
 | `postgres-roles` | même image | service ponctuel : rôles du cœur dans la base, à chaque déploiement (voir « PostgreSQL ») | interne |
@@ -512,40 +513,40 @@ Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « S
 
 ## Collecte des mesures (issue #832, partie A)
 
-**État : le cœur sait envoyer ses mesures, la recette ne les collecte pas encore.** L'envoi est désactivé par défaut et `compose.yaml` ne l'active pas : aucun collecteur n'est posé.
+Chaîne décidée par l'ADR 0095 (options 1A, 2A, 3A) : le cœur envoie ses mesures en OTLP au récepteur intégré de Prometheus, toutes les minutes, par le réseau interne `collecte`. Aucun collecteur, aucun port publié, aucune route du frontal, aucune route Actuator de plus.
 
-**Choix : envoi OTLP, pas de port de gestion.** Le cœur pousse ses mesures toutes les minutes vers un collecteur du réseau Docker. Il n'ouvre ni port ni route de plus : `/actuator/health` ne bouge pas, et le `Caddyfile` ne change pas. L'autre voie (`management.server.port` et `prometheus`) déplacerait aussi la santé sur le nouveau port (frontal, contrôle du conteneur, `verifier.sh`) et demanderait d'ouvrir `prometheus` dans la sécurité du cœur, donc de modifier son code.
+| Réglage | Valeur |
+| --- | --- |
+| Envoi du cœur (`compose.yaml`) | `MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"`, `MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://prometheus:9090/api/v1/otlp/v1/metrics` |
+| Service `prometheus` | Prometheus 3.13 (support long), configuration `prometheus/prometheus.yml` : aucune cible, aucun `remote_write`, aucun Alertmanager |
+| Réseau `collecte` | `internal: true` ; `coeur` et `prometheus` seulement |
+| Conservation (volume `prometheus-data`) | 30 jours et 512 Mo au plus ; le volume n'est pas sauvegardé |
+| Mémoire | plafond de 256 Mo |
 
-**Ce qui part** : les seules mesures de préfixe `fidju.` (`management.metrics.enable` dans `application.yml`), dont les quatre de l'anonymisation (`docs/conception/anonymisation-courses.md` §5.5) et les agrégats des codes SMS (`fidju.account.otp.*`). Aucune ne porte de donnée d'une course ou d'une personne. `fidju.ride.anonymization.failures` n'existe qu'après un premier échec.
+**Ne pas changer** : toujours poser l'adresse d'envoi en clair dans `compose.yaml`, ne poser aucune variable `OTEL_*` sur le service `coeur` (Micrometer et Spring Boot les lisent pour l'adresse, les en-têtes et les attributs), ne pas activer l'API d'administration, l'API de cycle de vie ni le récepteur `remote_write`.
 
-**Reste à faire pour collecter en recette** (pull request suivante), sous réserve de l'ADR sur la chaîne de collecte (à proposer par `architecte`) : le collecteur et le branchement de Prometheus décrits ici ne sont pas acquis.
+**Ce qui part** : les seules mesures de préfixe `fidju.` (`management.metrics.enable` dans `application.yml`), dont celles de l'anonymisation (`docs/conception/anonymisation-courses.md` §5.5) et les agrégats des codes SMS (`fidju.account.otp.*`). Aucune ne porte de donnée d'une course ou d'une personne. Une famille ou une étiquette nouvelle demande une ADR et une revue `conformite`. Étiquettes présentes : `constraint`, `outcome`, `le` (bornes de l'histogramme de durée de `requestOtp`) et `job="fidju-core"` (`service.name`). Le cœur n'envoie pas de `service.instance.id` : aucune étiquette `instance`, ni nom de machine, ni adresse IP. La série `target_info`, créée par Prometheus, porte en plus `telemetry_sdk_name`, `telemetry_sdk_language` et `telemetry_sdk_version` (la bibliothèque d'envoi).
 
-1. Ajouter à `compose.yaml` un service `collecte` (distribution `otel/opentelemetry-collector`, version et empreinte `@sha256` épinglées), sans `ports`, sur un réseau `collecte` marqué `internal: true` que seuls `coeur` et `collecte` rejoignent. Le frontal n'y est pas.
-2. Lui donner cette configuration (les mesures s'écrivent dans son journal, `docker compose logs collecte`, borné comme les autres) :
+**Lire les mesures, depuis le serveur** (compte d'administration ; les points des noms deviennent des soulignés, avec `_total` pour les compteurs et l'unité en suffixe) :
 
-   ```yaml
-   receivers:
-     otlp:
-       protocols:
-         http:
-           endpoint: 0.0.0.0:4318
-   exporters:
-     debug:
-       verbosity: detailed
-   service:
-     pipelines:
-       metrics:
-         receivers: [otlp]
-         exporters: [debug]
-   ```
+```sh
+cd /opt/fidju/infra/recette
+# Noms des mesures reçues.
+sudo -u deploy docker compose exec -T prometheus wget -qO- http://127.0.0.1:9090/api/v1/label/__name__/values
+# Valeurs des mesures de l'anonymisation.
+sudo -u deploy docker compose exec -T prometheus promtool query instant http://127.0.0.1:9090 '{__name__=~"fidju_ride_anonymization_.*"}'
+# Évolution des échecs consécutifs sur 24 heures.
+sudo -u deploy docker compose exec -T prometheus promtool query range --start="$(date -u -d '24 hours ago' +%s)" --step=1h \
+  http://127.0.0.1:9090 'fidju_ride_anonymization_failures_consecutive'
+```
 
-3. Ajouter au service `coeur` : `MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"` et `MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://collecte:4318/v1/metrics`.
+`fidju.ride.anonymization.failures` n'existe qu'après un premier échec. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur. Une requête instantanée ne montre plus une série dont le dernier point a plus de cinq minutes (cœur arrêté) : interroger alors une plage.
 
-**Réglages de l'envoi** : toujours poser `MANAGEMENT_OTLP_METRICS_EXPORT_URL` en clair dans `compose.yaml`, et ne poser aucune variable `OTEL_*` sur le service `coeur` (Micrometer les lit pour l'adresse, les en-têtes et les attributs).
+**Contrôle** : `COMPOSE_FILE=infra/recette/compose.yaml infra/scripts/verifier-collecte-mesures.sh`, la pile démarrée (docker et `jq`). La CI le lance dans le job « Pile de recette » et recopie son résultat dans le résumé du job. Le déploiement attend que `prometheus` soit en bonne santé, sans vérifier qu'une mesure arrive.
 
-**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé. Ils attendent la validation du titulaire (#832). Les règles se poseront avec Prometheus. Si l'ADR retient le collecteur, il remplacera ou doublera l'exportateur `debug` par un exportateur que Prometheus lit sur le réseau `collecte`, où les noms deviennent `fidju_ride_anonymization_*`. Les jauges repartent à 0 et `NaN` à chaque redémarrage du cœur.
+**Alertes (partie B)** : aucune règle ni aucun seuil n'est posé ; ils attendent la validation du titulaire (#832). Aucun canal de notification n'est décidé.
 
-**En développement** : le cœur lancé sur le poste n'envoie rien. Pour l'essayer contre un collecteur local, poser les deux variables de l'étape 3 avec son adresse.
+**En développement** : le cœur lancé sur le poste n'envoie rien, et `infra/docker-compose.yml` ne lance pas Prometheus.
 
 ## Vérifier
 
@@ -557,7 +558,7 @@ Le script contrôle le back-office, la santé du cœur, l'émetteur Keycloak, la
 
 **Journal du serveur PostgreSQL (L1-RID-05).** `COMPOSE_FILE=infra/recette/compose.yaml infra/scripts/verifier-journal-postgres.sh`, la pile démarrée : lit `SHOW log_error_verbosity` (doit valoir `terse`), puis, sur une base jetable créée et supprimée par le script, provoque une violation de contrainte de vérification avec une valeur témoin aléatoire (protocole étendu, paramètre lié) et vérifie que le journal du conteneur contient l'erreur mais ni ligne `DETAIL` ni la valeur témoin. Un contrôle positif, la même violation avec `default` posé sur la seule session d'essai, doit au contraire faire apparaître `DETAIL` et son témoin : sans lui, un journal vide passerait pour une preuve. Chaque passage nomme sa contrainte avec un jeton aléatoire : le script se relance sans gêne sur le même conteneur, dont le journal garde les lignes des passages précédents. En CI, il tourne deux fois de suite sur la pile de recette (étape « Vérifier la pile » du job « Pile de recette ») et sur la pile de développement (via `infra/scripts/check-stack.sh`). Sur le serveur de recette, il se lance à la main après un déploiement : le workflow « Recette » ne l'appelle pas.
 
-En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, essais de l'extraction du fond de carte (sans réseau), contrôle du royaume, essais de la commande imposée de la clé de déploiement, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, image Keycloak de l'extension (reprise de GHCR ou construite), image du fond de carte (reprise depuis GHCR en lecture seule, ou extraction réelle et construction sans publication si ses sources ont changé), démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis, une fois la ligne `réglages terminés` lue au journal de Keycloak (`infra/scripts/attendre-reglages-keycloak.sh`, C68), `verifier.sh` et `verifier-admin.sh` : connexion complète à la console d'administration par `http://localhost:8180/auth`, avec OTP exigé, et réglages du royaume `master` (C38). Enfin, `postgres-roles` doit s'être terminé avec succès, puis il est rejoué sur le volume existant, comme lors d'un redéploiement. Les droits des deux rôles sont éprouvés par le job de développement (`infra/scripts/check-stack.sh`), qui lance le même script.
+En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, essais de l'extraction du fond de carte (sans réseau), contrôle du royaume, essais de la commande imposée de la clé de déploiement, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, image Keycloak de l'extension (reprise de GHCR ou construite), image du fond de carte (reprise depuis GHCR en lecture seule, ou extraction réelle et construction sans publication si ses sources ont changé), démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis, une fois la ligne `réglages terminés` lue au journal de Keycloak (`infra/scripts/attendre-reglages-keycloak.sh`, C68), `verifier.sh` et `verifier-admin.sh` : connexion complète à la console d'administration par `http://localhost:8180/auth`, avec OTP exigé, et réglages du royaume `master` (C38). La CI contrôle aussi la collecte des mesures (`verifier-collecte-mesures.sh`). Enfin, `postgres-roles` doit s'être terminé avec succès, puis il est rejoué sur le volume existant, comme lors d'un redéploiement. Les droits des deux rôles sont éprouvés par le job de développement (`infra/scripts/check-stack.sh`), qui lance le même script.
 
 Connexion au back-office (étape « Connexion au back-office, sur base neuve puis sur royaume déjà importé »). La CI crée d'abord un compte de service d'essai `fidju-essai-ci`, par les étapes 1 et 2 de la procédure de reprise. Keycloak redémarre alors sur la même base, et ses réglages se rejouent. `infra/scripts/essayer-connexion-backoffice.sh verifier` contrôle ensuite deux choses :
 
@@ -572,6 +573,6 @@ Puis `essayer-connexion-backoffice.sh defaire` ramène la base à l'état du ser
 
 - Autres clients du royaume de recette (voir « Keycloak » ci-dessus) : app chauffeur, tablettes. Le cœur signe le ticket du passager avec la clé privée du serveur dès que le geste du titulaire est fait (« Limites des codes SMS et paiement Wave par QR ») : `compose.yaml` fixe une fois l'émetteur `fidju-coeur-recette` et l'audience `fidju-keycloak-passager-recette`, pour Keycloak et pour le cœur (la CI contrôle qu'elles sont identiques).
 - **Limite de débit par adresse IP au frontal (C12, #28)** : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. La page de connexion du back-office n'est protégée que par le blocage progressif de Keycloak (10 échecs, blocage temporaire). Décision écrite du product owner du 30 octobre 2026 (PR #101) : **risque accepté pour la recette seulement**. Il compte aussi les échecs d'OTP ; le blocage d'un compte dont l'identifiant est connu est accepté avec la décision. La limite par adresse IP au frontal, sur `/auth/realms/fidju/login-actions/*` et `/auth/realms/fidju/protocol/openid-connect/token`, est **obligatoire avant la production et avant l'arrivée de comptes extérieurs en recette**. L'issue #28 reste ouverte.
-- **Sauvegardes pgBackRest (L1-OPS-01, issue #469, ADR 0074)** : le déploiement charge l'extension `compose.sauvegarde.yaml` (dépôt local, conservation de 28 jours (ADR 0076, décision 4) via `FIDJU_BACKUP_RETENTION_DAYS=28` écrit dans `.env` par le workflow, `archive_timeout=300` soit 5 minutes de perte au plus) **si le secret `pgbackrest_cipher_pass` existe et n'est pas vide** dans `/opt/fidju/secrets` (choix par `choisir-fichiers-compose.sh`). Ce secret est créé par un humain, jamais par un agent : le geste (génération, droits 0444, copie de la phrase hors du serveur) est décrit dans `infra/runbooks/sauvegarde-restauration.md`, section 9. **Sans lui, la recette se déploie comme avant, sans sauvegarde**, et le déploiement l'écrit : ligne « SAUVEGARDE : NON ACTIVÉE » dans le journal du job « Recette », annotation d'avertissement et section « Sauvegardes de la base » du résumé de l'exécution. Avec lui, `deployer.sh` crée la stanza sur la base déjà initialisée (étape 5b, `postgres/sauvegarde.sh initialiser`, sans effet si elle existe, rejouée à chaque déploiement) et contrôle l'archivage ; un échec est annoncé sans arrêter la mise en ligne. Une sauvegarde complète par nuit : minuterie systemd de `sauvegarde/` installée par un humain avec l'heure décidée (`sauvegarde/installer-minuterie.sh HH:MM`, runbook section 6). Premier test de restauration sur le serveur : geste humain, runbook section 8. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée. Le journal du serveur PostgreSQL en fait partie : ses 30 jours (`docs/conception/anonymisation-courses.md` §2.4) ne sont pas encore garantis (voir « PostgreSQL »). Restent à venir : la supervision (Prometheus, Grafana, Loki), dont l'alerte « sauvegarde manquante ».
+- **Sauvegardes pgBackRest (L1-OPS-01, issue #469, ADR 0074)** : le déploiement charge l'extension `compose.sauvegarde.yaml` (dépôt local, conservation de 28 jours (ADR 0076, décision 4) via `FIDJU_BACKUP_RETENTION_DAYS=28` écrit dans `.env` par le workflow, `archive_timeout=300` soit 5 minutes de perte au plus) **si le secret `pgbackrest_cipher_pass` existe et n'est pas vide** dans `/opt/fidju/secrets` (choix par `choisir-fichiers-compose.sh`). Ce secret est créé par un humain, jamais par un agent : le geste (génération, droits 0444, copie de la phrase hors du serveur) est décrit dans `infra/runbooks/sauvegarde-restauration.md`, section 9. **Sans lui, la recette se déploie comme avant, sans sauvegarde**, et le déploiement l'écrit : ligne « SAUVEGARDE : NON ACTIVÉE » dans le journal du job « Recette », annotation d'avertissement et section « Sauvegardes de la base » du résumé de l'exécution. Avec lui, `deployer.sh` crée la stanza sur la base déjà initialisée (étape 5b, `postgres/sauvegarde.sh initialiser`, sans effet si elle existe, rejouée à chaque déploiement) et contrôle l'archivage ; un échec est annoncé sans arrêter la mise en ligne. Une sauvegarde complète par nuit : minuterie systemd de `sauvegarde/` installée par un humain avec l'heure décidée (`sauvegarde/installer-minuterie.sh HH:MM`, runbook section 6). Premier test de restauration sur le serveur : geste humain, runbook section 8. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée. Le journal du serveur PostgreSQL en fait partie : ses 30 jours (`docs/conception/anonymisation-courses.md` §2.4) ne sont pas encore garantis (voir « PostgreSQL »). Restent à venir : les alertes, Grafana et Loki (Prometheus reçoit les seules mesures du cœur, voir « Collecte des mesures »), dont l'alerte « sauvegarde manquante ».
 - Option A de C34, avec R43 (voir « Risque accepté pour la recette ») : avant la production, ou avant des données réelles en recette.
 - Fond de carte : sprites auto-hébergés si un écran a besoin des icônes ; mise à jour périodique du build Protomaps (données OSM plus récentes, repères locaux ajoutés à OpenStreetMap), par pull request.
