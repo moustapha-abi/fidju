@@ -105,6 +105,16 @@ void main() {
       await pumpOrderApp(tester, backend: OrderBackend(), textScale: scale);
       await applyCode(tester, 'BIENVENUE');
       await _shoot(tester, name);
+      // Le pied défile avec le contenu : rappel du montant et « Commander ».
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey<String>('price-order-bar'), skipOffstage: false)),
+        alignment: 1,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (_capture) {
+        await expectLater(find.byKey(captureFrameKey), matchesGoldenFile('$_folder/$name-bas.png'));
+      }
     });
   }
 }

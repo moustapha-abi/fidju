@@ -11,4 +11,4 @@ Captures de l'app (golden tests, `mobile/passager/test/features/ride/price/promo
 | `06-non-valable` à `08-deja-utilise` | Refus du cœur |
 | `09-sans-reseau`, `10-pas-de-reponse` | Code non vérifié, aucune réduction |
 | `11-refus-a-la-commande` | Code refusé au moment de commander |
-| `12-*`, `13-*` | Texte à 130 % et 200 % |
+| `12-*`, `13-*` | Texte à 130 % et 200 % ; `-bas` : même écran défilé jusqu'au bouton |

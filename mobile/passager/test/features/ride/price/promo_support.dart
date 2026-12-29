@@ -6,7 +6,18 @@ import 'support.dart';
 /// Ouvre la saisie du code (si besoin) et écrit [code], sans le vérifier.
 Future<void> typeCode(WidgetTester tester, String code) async {
   final Finder add = find.text('Ajouter un code promo');
-  if (add.evaluate().isNotEmpty) {
+  if (find.byType(TextField).evaluate().isEmpty) {
+    // Avec un grand texte, la ligne est sous la partie construite de la liste.
+    await tester.scrollUntilVisible(
+      add,
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey<String>('price-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tapVisible(tester, add);
     await tester.pumpAndSettle();
   }
