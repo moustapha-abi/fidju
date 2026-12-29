@@ -131,8 +131,8 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V67__promo_code_redemptions.sql` (L1-PRC-02, partie 2, issue #818) | `promo_code_redemptions`, `price_estimates` (colonne `promo_code_id`) | code porté par l'estimation (montant dû d'au moins 1 XOF avec un code) ; journal des usages, un par course (`promo_code_redemptions_ride_uk`), `APPLIED` ou `RELEASED` ; passager désigné par son compte (app) ou par le numéro du client (opérateur) |
 | `V68__account_deletion_back_office.sql` (L1-ACC-03, partie 2, issue #93) | `account_deletion_requests`, `account_deletion_events` | référence, date de réception et auteur des demandes reçues par courriel ; référence au journal |
 | `V69__ride_promo_code.sql` (L1-PRC-02, partie 3, issue #818) | `rides` (colonne `promo_code`) | code appliqué à la création, figé sur la course ; jamais sur une course hélée, montant dû d'au moins 1 XOF avec un code (`rides_promo_code_ck`) |
-| `V75__promo_code_attempts.sql` (L1-PRC-02, partie 4, issue #818) | `promo_code_attempts` | essais de code promotionnel : compte et heure, pour la limite par compte ; droits réduits par `afterMigrate.sql` |
 | `V70__driver_settings.sql` (issue #838) | `driver_settings`, `driver_settings_changes` | paramètres du module chauffeurs, une seule ligne, aucune valeur par défaut, préavis d'au moins 1 jour et tolérance d'au moins 0 minute ; journal des modifications **en ajout seul** pour `fidju_app` (`afterMigrate.sql`), durée de conservation non fixée |
+| `V75__promo_code_attempts.sql` (L1-PRC-02, partie 4, issue #818) | `promo_code_attempts` | essais de code promotionnel : compte et heure, pour la limite par compte ; droits réduits par `afterMigrate.sql` |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
