@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -37,8 +38,9 @@ class DriverSettingsAdministrationTests {
     private static final DriverSettings SECOND = new DriverSettings(20, 7);
 
     private final DriverSettingsStore store = mock(DriverSettingsStore.class);
+    private final DriverLicenses licenses = mock(DriverLicenses.class);
     private final DriverSettingsAdministration administration =
-            new DriverSettingsAdministration(store, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC));
+            new DriverSettingsAdministration(store, licenses, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void signedInAsAdmin() {
@@ -90,6 +92,26 @@ class DriverSettingsAdministrationTests {
         order.verify(store).replace(SECOND, ADMIN, NOW_MS);
         order.verify(store).journal(any(UUID.class), eq(FIRST), eq(SECOND), eq(ADMIN), eq(NOW_MS));
         verify(store, never()).insert(any(), any(), any());
+    }
+
+    @Test
+    void aNewOrChangedNoticeReevaluatesTheLicenses() {
+        when(store.find()).thenReturn(Optional.empty(), Optional.of(FIRST));
+
+        administration.replace(FIRST);
+        administration.replace(SECOND);
+
+        verify(licenses, times(2)).noticeChanged();
+    }
+
+    @Test
+    void anUnchangedNoticeDoesNotReevaluateTheLicenses() {
+        when(store.find()).thenReturn(Optional.of(FIRST));
+
+        administration.replace(FIRST);
+        administration.replace(new DriverSettings(FIRST.licenseExpiryNoticeDays(), 7));
+
+        verify(licenses, never()).noticeChanged();
     }
 
     @Test

@@ -42,6 +42,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -72,6 +73,7 @@ import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.driver.DriverLicenseExpiryChanged;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
@@ -92,8 +94,9 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
  * les tests) et {@code ALERT_UPDATED} à son accusé de réception ({@code acknowledgeAlert}) puis à sa fermeture
  * automatique au retour des positions ({@code submitPositions}), chaque fois égal à la vue de {@code getAlert} ;
  * {@code ALERT_RAISED} et {@code ALERT_UPDATED} de l'alerte « entretien dû » (écouteur asynchrone du module Flotte) ;
- * rien pour une création sans effet, un rejeu, les types réservés ({@code DRIVER_LICENSE_EXPIRING},
- * {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT}), ni quand la transaction est annulée ; ni coordonnée, ni nom, ni
+ * alerte de permis sur la seule destination du dossier chauffeur ; rien sur {@code /topic/alerts} pour les types
+ * réservés ({@code DRIVER_LICENSE_EXPIRING}, {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT}), rien pour une
+ * création sans effet, un rejeu, ni quand la transaction est annulée ; ni coordonnée, ni nom, ni
  * numéro, ni commentaire dans les journaux en {@code DEBUG} ; rien au registre de publications.
  *
  * <p>« Aucun message » se vérifie par un message témoin publié ensuite sur la destination : le canal du courtier est
@@ -173,6 +176,9 @@ class AlertsWebSocketIntegrationTests {
     private PlatformTransactionManager transactionManager;
 
     @Autowired
+    private ApplicationEventPublisher events;
+
+    @Autowired
     private LoggingSystem loggingSystem;
 
     @Autowired
@@ -249,6 +255,7 @@ class AlertsWebSocketIntegrationTests {
         TestTrackingSettings.clear();
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ? OR driver_id = ?", V1, DRIVER);
+        jdbc.update("DELETE FROM fidju.driver_documents WHERE driver_id = ?", DRIVER);
         // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
         // ce test n'en suppose aucune.
         jdbc.update("DELETE FROM fidju.zones");
@@ -306,10 +313,11 @@ class AlertsWebSocketIntegrationTests {
         assertThat(connection.connected).isNotCompleted();
     }
 
-    /** Section 3.7 : destination réservée pas encore servie, refusée même au gestionnaire de flotte. */
-    @Test
-    void theDriverRecordsDestinationIsNotServedYet() throws Exception {
-        Connection connection = connect(TestTokens.tokenFor("FLEET_MANAGER").bearer());
+    /** Section 3.7 : alertes du dossier chauffeur, {@code FLEET_MANAGER} et {@code ADMIN} seulement. */
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "SUPPORT", "PASSENGER", "DRIVER"})
+    void theOtherRolesCannotSubscribeToDriverRecords(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
         StompSession session = connection.session();
 
         session.subscribe("/topic/alerts/driver-records", new Inbox());
@@ -650,6 +658,48 @@ class AlertsWebSocketIntegrationTests {
         assertNothingElse(inbox);
     }
 
+    // ---------------------------------------------------------------- dossier chauffeur (section 3.7)
+
+    /**
+     * Permis expiré, préavis jamais saisi : {@code ALERT_RAISED} sur la seule destination du dossier chauffeur, égal à la
+     * vue de {@code getAlert}, avec le chauffeur, la pièce et la date d'expiration, sans véhicule, position ni course.
+     */
+    @Test
+    void theExpiredLicenseAlertIsPushedToTheManagerAndTheAdminOnly() throws Exception {
+        Inbox others = subscribedInbox("OPERATOR");
+        List<Inbox> records = new ArrayList<>();
+        for (String role : List.of("FLEET_MANAGER", "ADMIN")) {
+            Inbox inbox = new Inbox();
+            connect(TestTokens.tokenFor(role).bearer()).session().subscribe("/topic/alerts/driver-records", inbox);
+            awaitSubscribed(inbox);
+            records.add(inbox);
+        }
+        UUID document = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.driver_documents (id, driver_id, type, status, expires_on, content_type,"
+                        + " size_bytes, uploaded_by_user_id, uploaded_by_role, uploaded_at) VALUES (?, ?,"
+                        + " 'DRIVING_LICENSE', 'CURRENT', DATE '2020-01-31', 'application/pdf', 1, ?, 'ADMIN', now())",
+                document,
+                DRIVER,
+                DRIVER);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                events.publishEvent(new DriverLicenseExpiryChanged(DRIVER, document, true, now)));
+
+        for (Inbox inbox : records) {
+            JsonNode alert = alertOf(inbox.next(ALERT_RAISED));
+            assertThat(alert.get("type").asText()).isEqualTo("DRIVER_LICENSE_EXPIRING");
+            assertThat(alert.get("driver").get("id").asText()).isEqualTo(DRIVER.toString());
+            assertThat(alert.get("driverDocumentId").asText()).isEqualTo(document.toString());
+            assertThat(alert.get("dueDate").asText()).isEqualTo("2020-01-31");
+            assertThat(alert.path("vehicle").isNull() || alert.path("vehicle").isMissingNode()).isTrue();
+            assertThat(alert.path("position").isNull() || alert.path("position").isMissingNode()).isTrue();
+            assertThat(alert).isEqualTo(getAlert("FLEET_MANAGER", alert.get("id").asText()));
+        }
+        assertNothingElse(others);
+        jdbc.update("DELETE FROM fidju.driver_documents WHERE driver_id = ?", DRIVER);
+    }
+
     // ---------------------------------------------------------------- types réservés (sections 3.7 et 3.8)
 
     /**
@@ -667,8 +717,9 @@ class AlertsWebSocketIntegrationTests {
             boolean withPosition = "OFF_DUTY_MOVEMENT".equals(type);
             jdbc.update(
                     "INSERT INTO fidju.alerts (id, type, status, vehicle_id, driver_id, position,"
-                            + " position_recorded_at, created_at) VALUES (?, ?, 'OPEN', ?, ?,"
-                            + " ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?::timestamptz, ?::timestamptz)",
+                            + " position_recorded_at, created_at, driver_document_id, due_date) VALUES (?, ?, 'OPEN',"
+                            + " ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?::timestamptz,"
+                            + " ?::timestamptz, ?::uuid, ?::date)",
                     id,
                     type,
                     withVehicle ? V1 : null,
@@ -676,7 +727,9 @@ class AlertsWebSocketIntegrationTests {
                     withPosition ? LNG : null,
                     withPosition ? LAT : null,
                     withPosition ? now.minusSeconds(120).toString() : null,
-                    now.minusSeconds(60).toString());
+                    now.minusSeconds(60).toString(),
+                    withVehicle ? null : UUID.randomUUID().toString(),
+                    withVehicle ? null : "2026-12-01");
             restricted.add(id.toString());
         }
 
