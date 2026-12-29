@@ -183,7 +183,9 @@ class RideShareLinkApiIntegrationTests {
         String first = create(passenger, ride, key, withPhone(RECIPIENT))
                 .andReturn().getResponse().getContentAsString();
         // Un refus mémorisé de la même opération, sans échéance : la passe le laisse tel quel.
-        create(passenger, insertRide(passenger, "TERMINEE"), UUID.randomUUID(), null)
+        // Autre passager : une course terminée compte comme ouverte (rides_open_passenger_uk).
+        UUID other = UUID.randomUUID();
+        create(other, insertRide(other, "TERMINEE"), UUID.randomUUID(), null)
                 .andExpect(status().isConflict());
         String token = JsonPath.read(first, "$.token");
         String url = JsonPath.read(first, "$.url");
