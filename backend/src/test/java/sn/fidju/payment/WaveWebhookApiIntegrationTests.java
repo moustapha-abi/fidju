@@ -224,6 +224,23 @@ class WaveWebhookApiIntegrationTests {
     }
 
     @Test
+    void aSignedDeliveryCarryingATokenIsForbiddenAndProcessesNothing() throws Exception {
+        UUID ride = pendingRide();
+        String body = success("EV_" + ride, ride, "500", "XOF");
+
+        mvc.perform(post(WEBHOOK)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(passenger))
+                        .header("Wave-Signature", sign(body, SECRET, Instant.now()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+
+        assertThat(paymentsOf(ride)).containsExactly("WAVE:PENDING:1:false");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.payment_wave_webhook_events", Integer.class))
+                .isZero();
+    }
+
+    @Test
     void aSignedUnreadableBodyIsRefused() throws Exception {
         deliver("pas du json")
                 .andExpect(status().isBadRequest())
