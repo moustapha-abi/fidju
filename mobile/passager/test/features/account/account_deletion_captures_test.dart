@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -189,6 +190,16 @@ void main() {
     );
     await _shoot(tester, '06-reponse-non-recue-100');
   });
+
+  for (final (double s, String x) in <(double, String)>[(1, '100'), (2, '200')]) {
+    testWidgets('capture : connexion, compte désactivé, $x %', (WidgetTester tester) async {
+      final AccountRig rig = AccountRig();
+      await pumpAccountApp(tester, rig, textScale: s);
+      await rig.endSession(SessionEndReason.accountDisabled);
+      await frames(tester);
+      await _shoot(tester, '11-connexion-compte-desactive-$x');
+    });
+  }
 
   testWidgets('capture : retour à la connexion', (WidgetTester tester) async {
     await confirmation(tester, 1, sends: 1);

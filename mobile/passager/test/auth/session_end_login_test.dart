@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 import 'package:passager/app.dart';
 import 'package:passager/app_router.dart';
 import 'package:passager/core/router_locations.dart';
+import 'package:passager/features/alert/alert_gateway.dart';
+import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/auth/login_controller.dart';
 import 'package:passager/features/auth/login_screen.dart';
 import 'package:passager/features/auth/return_location.dart';
@@ -20,11 +22,13 @@ import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/price_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../features/alert/alert_fakes.dart' show FakeAlertGateway, openAlert, tapInDialog;
 import '../features/ride/destination/support.dart'
     show clientReturning, overridesFor, sampleLandmarks, usePhoneSurface;
 import '../features/ride/order/support.dart'
     show OrderBackend, listedRide, pumpFrames, ridePage, testEstimateKeys, testKeys;
 import '../features/ride/price/support.dart' show GotCall, chooseTrip, problem, tapVisible;
+import '../features/ride/tracking/support.dart' show driverJson, trackedRideJson, vehicleJson;
 import '../support/auth_fakes.dart' show FakeAuthApi;
 import '../support/session_rig.dart';
 
@@ -56,6 +60,7 @@ Future<App> launch(
   Duration accessLeft = const Duration(minutes: 4),
   Duration refreshLeft = const Duration(days: 20),
   OrderBackend? backend,
+  List<Override> extra = const <Override>[],
 }) async {
   usePhoneSurface(tester);
   final OrderBackend core =
@@ -77,6 +82,7 @@ Future<App> launch(
       estimateKeyGeneratorProvider.overrideWithValue(() => testEstimateKeys.first),
       passengerAuthApiProvider.overrideWithValue(auth),
       ...overridesFor(clientReturning(sampleLandmarks)),
+      ...extra,
     ],
   );
   addTearDown(rig.dispose);
@@ -406,7 +412,7 @@ void main() {
       expect(find.byType(LoginScreen), findsNothing);
     });
 
-    testWidgets('compte désactivé : l\'écran du numéro s\'ouvre, sans bandeau de fin de session', (
+    testWidgets('compte désactivé : l\'écran du numéro s\'ouvre et le dit', (
       WidgetTester tester,
     ) async {
       final OrderBackend backend = OrderBackend()
@@ -421,6 +427,50 @@ void main() {
       expect(app.paths, <String>['/suivi', loginLocation]);
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(banner, findsNothing);
+      expect(find.text(fr.loginErrorAccountDisabled), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('compte désactivé pendant l\'envoi d\'une alerte : son échec reste à l\'écran, '
+        'puis l\'écran du numéro', (WidgetTester tester) async {
+      final Map<String, Object?> listed = listedRide(status: 'ACCEPTEE');
+      final OrderBackend backend = OrderBackend()
+        ..listScript.addAll(<Object>[
+          ridePage(<Map<String, Object?>>[listed]),
+          ApiResponse(
+            status: 200,
+            headers: const <String, String>{},
+            json: trackedRideJson(
+              id: listed['id']! as String,
+              driver: driverJson(),
+              vehicle: vehicleJson(),
+            ),
+          ),
+        ]);
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..gate = Completer<void>()
+        ..answer = () => const AlertRefused(AlertFailure.accountDisabled);
+      final App app = await launch(
+        tester,
+        backend: backend,
+        extra: <Override>[alertGatewayProvider.overrideWithValue(gateway)],
+      );
+      await openAlert(tester);
+      await tapInDialog(tester, 'alert-send');
+
+      await app.rig.controller.endBecause(SessionEndReason.accountDisabled);
+      await pumpFrames(tester);
+      expect(find.byType(LoginScreen), findsNothing);
+
+      gateway.gate!.complete();
+      await pumpFrames(tester);
+      expect(find.text(fr.alertFailureAccountDisabled), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+
+      await tapInDialog(tester, 'alert-cancel');
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text(fr.alertFailureAccountDisabled), findsOneWidget);
+      expect(find.text(fr.loginErrorAccountDisabled), findsOneWidget);
       await unmount(tester);
     });
   });

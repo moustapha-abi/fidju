@@ -129,6 +129,7 @@ Accueil, « Compte » (passager connecté), « Supprimer mon compte », confirma
 - `requestMyAccountDeletion` en appel direct, jamais en file locale (question 111, option A). Clé d'idempotence gardée en mémoire et réutilisée au renvoi.
 - « Compte supprimé » seulement sur `202`. Jetons, dernier compte connu et file locale du compte sont alors effacés.
 - `403 ACCOUNT_DISABLED` à la demande (premier envoi compris) ou à tout autre appel (autre installation) : retour à l'écran du numéro, sans « Compte supprimé ».
+- Compte désactivé : l'écran du numéro le dit (`loginErrorAccountDisabled`). Il ne s'ouvre qu'après la fermeture de la fenêtre d'alerte si celle-ci dit que l'alerte n'est pas partie.
 - Réponse non reçue puis fin de session : mêmes effacements, retour à l'écran du numéro, sans « Compte supprimé ».
 
 Captures des golden tests : `docs/design/captures/2026-12-29-passager-suppression-compte-app/` (360 × 800 dp, densité 2).

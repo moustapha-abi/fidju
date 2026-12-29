@@ -17,6 +17,7 @@ Golden tests de l'app passager, 360 × 800 dp, densité 2, police Outfit, donné
 | `08-refus-course-non-payee-*.png` | Refus, course à payer |
 | `09-compte-supprime-*.png` | « Compte supprimé » |
 | `10-retour-connexion-100.png` | Retour à l'écran du numéro |
+| `11-connexion-compte-desactive-*.png` | Écran du numéro quand la session a pris fin parce que le compte est désactivé (autre installation) |
 
 Suffixes : `-100`, `-130`, `-200` (taille de texte) ; `-bas` : même écran défilé jusqu'en bas.
 
