@@ -39,6 +39,12 @@ export interface Config {
    * y chercher un jeton, un code ou un numéro. Absent : cette partie du critère 5 n'est pas jouée et le rapport le dit.
    */
   journalCoeur: string | undefined;
+  /**
+   * Secret d'essai de la notification serveur de Wave (`FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET`, même variable et même
+   * valeur que le cœur), pour signer les notifications d'essai. La CI le tire à chaque exécution. Aucune valeur par
+   * défaut : absent, le scénario ne peut rien signer et le cœur refuse toute notification. Jamais affiché ni joint.
+   */
+  waveWebhookSecret: string | undefined;
 }
 
 function sansBarreFinale(valeur: string): string {
@@ -77,5 +83,6 @@ export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
     silentTabletCheckSeconds: entierPositif(env['FIDJU_E2E_SILENT_CHECK_SECONDS'], 30),
     smsBouchonPort: entierPositif(env['FIDJU_E2E_SMS_STUB_PORT'], 18090),
     journalCoeur: env['FIDJU_E2E_JOURNAL_COEUR'] || undefined,
+    waveWebhookSecret: env['FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET'] || undefined,
   };
 }
