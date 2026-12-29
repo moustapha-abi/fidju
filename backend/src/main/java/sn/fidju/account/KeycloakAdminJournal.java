@@ -180,6 +180,17 @@ class KeycloakAdminJournal {
         record(actorId, Action.LOGOUT_USER, userId, null, null);
     }
 
+    /** {@link KeycloakAdmin#deleteUser}, journalisé ({@code DELETE_USER}) : effacement d'un compte passager. */
+    void deleteUser(UUID actorId, UUID userId) {
+        try {
+            keycloak.deleteUser(userId);
+        } catch (RuntimeException e) {
+            record(actorId, Action.DELETE_USER, userId, null, e);
+            throw e;
+        }
+        record(actorId, Action.DELETE_USER, userId, null, null);
+    }
+
     /**
      * Compensation : suppression d'un compte créé dans Keycloak par une opération annulée ensuite. Ne lève jamais
      * d'exception (appelée après la fin de la transaction) : un échec est journalisé en {@code ERROR}, avec

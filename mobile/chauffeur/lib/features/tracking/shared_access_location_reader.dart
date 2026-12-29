@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:fidju_shared/fidju_shared.dart';
 
+import 'location_updates.dart';
+
 /// Lecteur de position qui n'ouvre jamais deux dialogues d'autorisation à la fois.
 ///
 /// Le suivi du service et la course hélée partagent le même lecteur (`main.dart`) et
@@ -9,12 +11,23 @@ import 'package:fidju_shared/fidju_shared.dart';
 /// la seconde échouerait. Ici, une demande lancée pendant qu'une autre attend reçoit la
 /// réponse de la première. Le reste (lecture, état de l'autorisation, réglages) passe tel
 /// quel : deux lectures de la position en même temps sont permises.
-class SharedAccessLocationReader implements LocationReader {
+class SharedAccessLocationReader implements LocationReader, LocationUpdates {
   /// Enveloppe [inner].
   SharedAccessLocationReader(this._inner);
 
   final LocationReader _inner;
   Future<LocationAccess>? _pendingRequest;
+
+  /// Suivi continu, si le lecteur enveloppé le permet ; sans effet sinon.
+  @override
+  void startUpdates() {
+    if (_inner case final LocationUpdates updates) updates.startUpdates();
+  }
+
+  @override
+  void stopUpdates() {
+    if (_inner case final LocationUpdates updates) updates.stopUpdates();
+  }
 
   @override
   Future<LocationAccess> checkAccess() => _inner.checkAccess();

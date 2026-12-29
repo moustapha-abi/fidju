@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.37.0
+  version: 3.38.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -3985,6 +3985,10 @@ paths:
         - `HELD_DRIVER_ACTIONS` (actions gardées sur un téléphone pour un chauffeur déconnecté,
           depuis 3.28.0) : `FLEET_MANAGER` seulement, que l'ADR 0014 (arbitrage 3) charge de la
           régularisation, comme `closeShiftByManager` et `validateCashHandover`.
+        - `REFUND_UNCONFIRMED` (remboursement Wave resté « à vérifier » après le dernier renvoi,
+          depuis 3.38.0) : `SUPPORT` seulement, qui vérifie auprès de Wave et note l'issue
+          (`recordRefundOutcome` ; réponse du titulaire à la question 145, point (d), reprise dans
+          l'issue #813).
 
         L'alerte `HELD_SAFETY_ALERT` (alerte de sécurité gardée sur le téléphone, depuis 3.29.0,
         ADR 0093 acceptée, question 107, option A) a la visibilité de `SAFETY`, par une seule
@@ -4047,7 +4051,8 @@ paths:
         Mêmes restrictions que `listAlerts` : une alerte `DRIVER_LICENSE_EXPIRING` n'est visible que
         des rôles `FLEET_MANAGER` et `ADMIN` ; une alerte `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` ou
         `HELD_DRIVER_ACTIONS` n'est visible que du rôle `FLEET_MANAGER` (ADR 0011 ; ADR 0014,
-        arbitrage 3). Pour les autres rôles :
+        arbitrage 3) ; une alerte `REFUND_UNCONFIRMED` n'est visible que du rôle `SUPPORT`
+        (depuis 3.38.0). Pour les autres rôles :
         `404 RESOURCE_NOT_FOUND`, pour ne pas révéler son existence.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
@@ -4076,7 +4081,10 @@ paths:
         `409 ALERT_ALREADY_ACKNOWLEDGED`. Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
         par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et
         `HELD_DRIVER_ACTIONS` que par `FLEET_MANAGER` ; pour les autres rôles,
-        `404 RESOURCE_NOT_FOUND` (comme `getAlert`).
+        `404 RESOURCE_NOT_FOUND` (comme `getAlert`). Une alerte `REFUND_UNCONFIRMED` (depuis
+        3.38.0), visible de `SUPPORT` seul, n'est accusée par personne : `404
+        RESOURCE_NOT_FOUND` pour tous les rôles de cette opération ; elle se ferme
+        d'elle-même quand le remboursement sort de `UNCONFIRMED`.
 
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
@@ -4085,7 +4093,8 @@ paths:
         le téléphone ne garde plus aucune action du chauffeur, si aucune n'a été supprimée à
         72 heures ou si l'alerte est déjà accusée (question 101, option B, voir `AlertType`) ;
         `HELD_SAFETY_ALERT` (depuis 3.29.0) à l'arrivée de l'alerte `SAFETY` réelle seulement, que
-        l'alerte soit accusée ou non (voir `AlertType`). Aucune escalade par SMS ne suit une alerte
+        l'alerte soit accusée ou non (voir `AlertType`) ; `REFUND_UNCONFIRMED` (depuis 3.38.0)
+        à la sortie du remboursement de `UNCONFIRMED`. Aucune escalade par SMS ne suit une alerte
         `HELD_SAFETY_ALERT`.
 
         **Exception, `HELD_DRIVER_ACTIONS`** (question 101 de `docs/api/README.md`, option B) :
@@ -6212,9 +6221,12 @@ paths:
         remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.37.0) passe `SUCCEEDED` et
         son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
         refusé passe `FAILED` et libère sa réservation (`pendingRefundAmountXof` diminue) ; dans
-        les deux cas la `revision` du paiement avance. C'est l'une des deux voies de sortie d'un
-        remboursement `UNCONFIRMED`, l'autre étant le renvoi de la même demande par le cœur (voir
-        `createRefund`, « Demande restée sans réponse »).
+        les deux cas la `revision` du paiement avance. C'est l'une des trois voies de sortie d'un
+        remboursement `UNCONFIRMED`, les autres étant le renvoi de la même demande par le cœur et,
+        après le dernier renvoi sans réponse, l'issue notée par le support (`recordRefundOutcome`,
+        depuis 3.38.0) ; voir `createRefund`, « Demande restée sans réponse ». Une notification
+        reçue après la saisie du support ne change pas le remboursement et est seulement
+        journalisée.
       security:
         - waveSignature: []
       x-roles: []
@@ -6541,24 +6553,28 @@ paths:
         gardée. Sa cause est rendue dans `Refund.unconfirmedReason` (valeurs de
         `RefundUnconfirmedReason` : `PROVIDER_TIMEOUT`, `CONNECTION_LOST`,
         `PROVIDER_SERVER_ERROR`, `UNREADABLE_RESPONSE`, `CALL_INTERRUPTED`) et mise à jour à chaque
-        renvoi resté sans réponse ; `failureReason` reste `null`. Tant qu'il l'est, toute nouvelle demande sur ce paiement, `PROVIDER` comme
-        `MANUAL`, est refusée par `409 REFUND_PENDING` ; un remboursement en espèces ne peut donc
-        pas s'ajouter à un remboursement Wave peut-être fait. Il n'en sort que par une réponse du
-        fournisseur, par l'une des deux voies suivantes (choix 139 B du product owner titulaire,
-        29 décembre 2026, PR #860 ; depuis 3.37.0). Aucun délai ne le fait passer `FAILED` de
-        lui-même, et aucun humain ne saisit son issue.
+        renvoi resté sans réponse ; `failureReason` reste `null`. Tant qu'il est `UNCONFIRMED`,
+        toute nouvelle demande sur ce paiement, `PROVIDER` comme `MANUAL`, est refusée par
+        `409 REFUND_PENDING` ; un remboursement en espèces ne peut donc pas s'ajouter à un
+        remboursement Wave peut-être fait. Il en sort par une réponse du fournisseur, par l'une des
+        deux premières voies suivantes (choix 139 B du product owner titulaire, 29 décembre 2026,
+        PR #860 ; depuis 3.37.0), ou, après le dernier renvoi resté sans réponse, par l'issue que
+        le support note après vérification auprès de Wave (troisième voie ; réponse du titulaire à
+        la question 145, point (d), 29 décembre 2026, reprise dans l'issue #813 ; depuis 3.38.0). Aucun délai ne
+        le fait passer `FAILED` de lui-même.
         - **Notification de Wave** (`receiveWaveWebhook`), qui le fait passer `SUCCEEDED` ou
           `FAILED`, si Wave en envoie une. Fait relevé le 29 décembre 2026 (PR #860, issue #12) :
           la documentation de Wave ne décrit aucune notification pour le remboursement d'une
           session Checkout ; cette voie est gardée pour le cas où l'essai en recette en montrerait
           une.
         - **Renvoi de la même demande par le cœur.** Tant que le remboursement est `UNCONFIRMED`,
-          le cœur renvoie de lui-même à Wave la même demande : un premier renvoi après le passage à
-          `UNCONFIRMED` (y compris celui d'un `PENDING` à la reprise), puis d'autres jusqu'à une
-          réponse qui établit le résultat. Délai avant le premier renvoi, intervalle et nombre
-          maximal de renvois : à fixer (question 145 de `docs/api/README.md`) ; aucune valeur
-          n'est posée par ce contrat. Le renvoi s'arrête dès que le remboursement sort de
-          `UNCONFIRMED`, quelle que soit la voie. Réponse du renvoi : confirmation de Wave
+          le cœur renvoie de lui-même à Wave la même demande. Cadence fixée par le product owner
+          titulaire le 29 décembre 2026 (question 145, points (a) à (c), reprise dans l'issue #813 ; depuis
+          3.38.0) : un premier renvoi **5 minutes** après le passage à `UNCONFIRMED` (y compris
+          celui d'un `PENDING` à la reprise), puis **15 minutes** entre deux renvois, et **3
+          renvois** au plus. Durées et nombre en configuration du cœur, réglés sur ces valeurs. Le
+          renvoi s'arrête dès que le remboursement sort de `UNCONFIRMED`, quelle que soit la voie.
+          Réponse du renvoi : confirmation de Wave
           (`200`) : `SUCCEEDED`, avec sa référence quand Wave en donne une, et le montant passe de
           `pendingRefundAmountXof` à `refundedAmountXof` ; refus explicite : `FAILED`, avec la
           cause, réservation libérée (jamais pour une réponse « session déjà remboursée », voir
@@ -6570,6 +6586,18 @@ paths:
           `UNCONFIRMED` avec sa cause, valeur de `RefundUnconfirmedReason`). L'entrée ne contient jamais le corps brut de la réponse de Wave, ni
           l'en-tête d'autorisation, ni la clé d'API, ni le numéro du passager.
           `Payment.revision` n'avance qu'au changement de statut.
+        - **Issue notée par le support**, après le dernier renvoi resté sans réponse (réponse du
+          titulaire à la question 145, point (d), reprise dans l'issue #813 ; depuis 3.38.0). Quand le troisième renvoi
+          laisse le remboursement `UNCONFIRMED`, le cœur ne renvoie plus rien : le remboursement
+          reste `UNCONFIRMED`, sa réservation reste gardée, et toute nouvelle demande sur le
+          paiement reste refusée par `409 REFUND_PENDING`. Le cœur renseigne
+          `Refund.supportCheckRequiredAt` et lève une alerte `REFUND_UNCONFIRMED` au support, au
+          back-office (`AlertType` ; `websocket.md`, section 3.9). L'alerte porte le
+          remboursement et la course seulement : jamais le numéro du passager, ni une donnée de
+          son compte Wave, ni un montant, ni le motif. Le support vérifie auprès de Wave, hors
+          plateforme, puis note l'issue par `recordRefundOutcome` (`SUCCEEDED` avec la référence
+          Wave, ou `FAILED`, commentaire obligatoire). Jusqu'à cette saisie, ou jusqu'à une
+          réponse tardive de Wave, `409 REFUND_PENDING` est maintenu.
 
         **Un seul remboursement, même après des renvois.** Un renvoi n'est jamais une seconde
         demande indépendante : il ne crée ni remboursement (`Refund`) ni réservation, garde le même
@@ -6580,7 +6608,11 @@ paths:
         session ne crée aucune transaction et rend `200`. Une réponse de Wave et une notification
         concurrentes ne font passer le remboursement qu'une fois : la sortie de `UNCONFIRMED` se
         fait sous le verrou du paiement, et la réponse arrivée la seconde est seulement
-        journalisée. `RefundSucceeded` n'est publié qu'une fois (voir « SMS au passager »).
+        journalisée. Il en va de même entre une réponse de Wave et la saisie du support
+        (`recordRefundOutcome`) : la première qui arrive fait sortir le remboursement de
+        `UNCONFIRMED`, la seconde est refusée (saisie : `409 REFUND_OUTCOME_NOT_ALLOWED`) ou
+        seulement journalisée (réponse de Wave). `RefundSucceeded` n'est publié qu'une fois (voir
+        « SMS au passager »).
 
         **À confirmer par un essai en recette** (environnement de test Wave, L0-H3) avant
         l'ouverture du mode `PROVIDER` : (1) un renvoi sur une session déjà remboursée rend `200`
@@ -6595,7 +6627,8 @@ paths:
         titulaire (option C de la question 139, levée par le support).
 
         **SMS au passager** (R3 B ; depuis 3.37.0). Quand un remboursement passe `SUCCEEDED`
-        (confirmation ou notification du fournisseur, ou saisie `MANUAL`), le module `payment`
+        (confirmation ou notification du fournisseur, saisie `MANUAL`, ou, depuis 3.38.0, issue
+        `SUCCEEDED` notée par le support par `recordRefundOutcome`), le module `payment`
         publie l'événement `RefundSucceeded`, et le module `notification` envoie un SMS au numéro
         de la course (compte du passager, ou numéro saisi par l'opérateur), seulement s'il est
         connu (aucun pour une course hélée sans numéro ni pour une course anonymisée). Jamais pour
@@ -6695,6 +6728,109 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/refunds/{refundId}/outcome:
+    parameters:
+      - $ref: '#/components/parameters/RefundId'
+    post:
+      tags: [payment]
+      operationId: recordRefundOutcome
+      summary: Noter l'issue d'un remboursement Wave resté « à vérifier »
+      description: |
+        Depuis 3.38.0 (L1-PAY-03 ; réponse du product owner titulaire à la question 145,
+        point (d), écrite en session le 29 décembre 2026, reprise dans l'issue #813 : après le
+        dernier renvoi sans réponse, une alerte part au support au back-office, qui vérifie
+        auprès de Wave et note l'issue). Le support note l'issue qu'il a constatée auprès de Wave, hors plateforme,
+        pour un remboursement `PROVIDER` resté `UNCONFIRMED` après le dernier renvoi par le cœur
+        (`createRefund`, « Demande restée sans réponse », troisième voie).
+
+        **Conditions.** Le remboursement doit être `UNCONFIRMED` et le dernier renvoi doit être
+        resté sans réponse (`Refund.supportCheckRequiredAt` renseigné, alerte
+        `REFUND_UNCONFIRMED` levée). Sinon `409 REFUND_OUTCOME_NOT_ALLOWED` : remboursement
+        `PENDING`, `SUCCEEDED` ou `FAILED` (y compris sorti de `UNCONFIRMED` par une réponse de
+        Wave arrivée avant la saisie), remboursement `MANUAL`, ou renvois pas encore épuisés.
+        Tant que la saisie n'est pas faite, le remboursement reste `UNCONFIRMED`, sa réservation
+        reste gardée, et toute nouvelle demande sur le paiement reste refusée par
+        `409 REFUND_PENDING` (`createRefund`).
+
+        **Corps** (`RefundOutcomeRecord`) :
+        - `outcome` : `SUCCEEDED` (Wave a remboursé) ou `FAILED` (Wave n'a pas remboursé) ;
+        - `comment` : obligatoire, 1 000 caractères au plus (`400 VALIDATION_ERROR` sinon) :
+          comment la vérification a été faite ;
+        - `providerReference` : référence du remboursement chez Wave, obligatoire avec
+          `SUCCEEDED` (`422 REFUND_PROVIDER_REFERENCE_REQUIRED`), absente ou `null` avec `FAILED`
+          (`400 VALIDATION_ERROR` sinon).
+
+        **Ordre des contrôles** : `400 VALIDATION_ERROR` (forme du corps), `404
+        RESOURCE_NOT_FOUND` (remboursement inconnu), `409 REFUND_OUTCOME_NOT_ALLOWED`, puis
+        `422 REFUND_PROVIDER_REFERENCE_REQUIRED`. Aucun refus ne change le remboursement, sa
+        réservation ni l'alerte.
+
+        **Effet**, en une seule opération atomique sous le verrou du paiement (comme la sortie de
+        `UNCONFIRMED` par une réponse de Wave) :
+        - `SUCCEEDED` : le remboursement passe `SUCCEEDED`, `providerReference` prend la
+          référence saisie, le montant passe de `Payment.pendingRefundAmountXof` à
+          `Payment.refundedAmountXof` ; `RefundSucceeded` est publié et le SMS au passager part
+          (`createRefund`, « SMS au passager »), avec la date de la saisie (`completedAt`) ;
+        - `FAILED` : le remboursement passe `FAILED`, la réservation est libérée et une nouvelle
+          demande du montant total redevient possible (`PROVIDER` ou `MANUAL`) ; `failureReason`
+          prend une cause normalisée par le cœur qui dit que l'échec a été constaté par le
+          support (valeur fixée avec les autres valeurs de `failureReason`, question 149 de
+          `docs/api/README.md`), jamais le commentaire saisi.
+        Dans les deux cas : `unconfirmedReason` passe à `null`, `completedAt`,
+        `outcomeRecordedBy` et `outcomeComment` sont renseignés, `Payment.revision` avance,
+        l'alerte `REFUND_UNCONFIRMED` du remboursement passe `RESOLVED` (`ALERT_UPDATED`), et
+        aucun appel n'est fait à Wave.
+
+        **Journal d'audit** : une entrée, avec l'auteur (utilisateur et rôle), l'heure UTC,
+        l'identifiant du remboursement (`Refund.id`), du paiement et de la course, l'issue notée,
+        la référence Wave pour `SUCCEEDED`, le commentaire, et la dernière cause « à vérifier »
+        (`unconfirmedReason` avant la saisie). Le commentaire et l'entrée ne contiennent jamais le
+        numéro de téléphone du passager, ni une donnée de son compte Wave ou Orange Money, ni une
+        information sur sa vie privée ; seule la référence de l'opération chez Wave est admise
+        comme identifiant (même règle que `Refund.reason`, registre T5).
+
+        **Réponse tardive de Wave après la saisie** (notification, ou réponse au dernier renvoi
+        arrivée après la fin de son délai d'attente) : elle ne change pas le remboursement et est seulement journalisée, comme une
+        réponse concurrente (`createRefund`, « Un seul remboursement, même après des renvois »).
+        Une réponse qui contredit l'issue notée n'a pas de traitement fixé par ce contrat
+        (question 148 de `docs/api/README.md`).
+
+        Une requête rejouée avec la même clé d'idempotence rend la même réponse, sans nouvelle
+        saisie ; l'écran du back-office envoie toujours la clé. Sans clé, une seconde saisie sur
+        le même remboursement reçoit `409 REFUND_OUTCOME_NOT_ALLOWED`.
+
+        **Rôle** : `SUPPORT` seul, celui que nomme la réponse du titulaire ; ouverture à `ADMIN`,
+        double validation et délai maximal de saisie : non fixés, questions 146 et 147 de
+        `docs/api/README.md` (le contrat applique l'option la plus restreinte : un seul rôle,
+        une seule saisie, sans délai).
+      x-roles: [SUPPORT]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundOutcomeRecord'
+      responses:
+        '200':
+          description: Issue notée ; remboursement dans son nouvel état.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/rides/{rideId}/receipt:
     parameters:
       - $ref: '#/components/parameters/RideId'
@@ -6742,7 +6878,7 @@ paths:
       operationId: sendRideReceiptSms
       summary: Recevoir le reçu par SMS
       description: |
-        Envoie le reçu par SMS, dans la langue du passager, au numéro de la course uniquement (compte
+        Envoie le reçu par SMS, en français (ADR 0057 : français seul, aucune bascule de langue), au numéro de la course uniquement (compte
         du passager ou numéro du client saisi par l'opérateur) : aucun autre destinataire. Le reçu
         d'une course commandée par l'opérateur part automatiquement par SMS au passage à `PAYEE` ;
         cette route sert au renvoi. Course non `PAYEE` : `409 RIDE_NOT_PAID` ; course sans numéro
@@ -7617,10 +7753,12 @@ components:
         | `REFUND_NOT_ALLOWED` | 409 | Paiement non réussi, rien à rembourser |
         | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis ; plus rendu par `createRefund` depuis 3.37.0 (remboursement total seulement : `REFUND_PARTIAL_NOT_ALLOWED` ou `REFUND_ALREADY_REFUNDED`) |
         | `REFUND_ALREADY_REFUNDED` | 409 | Paiement déjà remboursé (un remboursement réussi) ; depuis 3.37.0 |
-        | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur (`PENDING`) ou resté sans réponse, à vérifier (`UNCONFIRMED`, depuis 3.37.0), réserve déjà le montant ; nouvelle demande possible seulement s'il passe `FAILED` |
+        | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur (`PENDING`) ou resté sans réponse, à vérifier (`UNCONFIRMED`, depuis 3.37.0), réserve déjà le montant ; nouvelle demande possible seulement s'il passe `FAILED` (réponse de Wave, ou issue notée par le support par `recordRefundOutcome`, depuis 3.38.0) |
         | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Montant différent du montant payé : remboursement total seulement (choix R1 A du product owner titulaire, 28 décembre 2026, L1-PAY-03) |
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement (adaptateur sans remboursement, ou paiement déclaré par le QR fixe du marchand, sans référence de transaction : `MANUAL` seul, depuis 3.21.0) |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
+        | `REFUND_OUTCOME_NOT_ALLOWED` | 409 | Issue d'un remboursement non saisissable : remboursement pas `UNCONFIRMED` (déjà sorti de cet état, ou `PENDING`), `MANUAL`, ou renvois par le cœur pas encore épuisés (`recordRefundOutcome`, depuis 3.38.0) |
+        | `REFUND_PROVIDER_REFERENCE_REQUIRED` | 422 | Issue `SUCCEEDED` notée sans la référence du remboursement chez Wave (`recordRefundOutcome`, depuis 3.38.0) |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
         | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
         | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération) |
@@ -7714,6 +7852,8 @@ components:
         - REFUND_PARTIAL_NOT_ALLOWED
         - REFUND_PROVIDER_NOT_SUPPORTED
         - REFUND_DETAILS_REQUIRED
+        - REFUND_OUTCOME_NOT_ALLOWED
+        - REFUND_PROVIDER_REFERENCE_REQUIRED
         - RATING_ALREADY_SUBMITTED
         - PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT
         - RATE_LIMITED
@@ -9931,7 +10071,8 @@ components:
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement. Tolérance jamais saisie (`404 DRIVER_SETTINGS_NOT_SET`) : effet non décidé, question ouverte 120 du README du contrat (`openShift`) | `driver` |
         | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Une `SAFETY_ALERT` comptée dans `heldActions` ouvre en plus une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) ; la règle de fermeture de l'une ne change pas celle de l'autre | `tracking` |
         | `HELD_SAFETY_ALERT` | Alerte de sécurité gardée sur le téléphone d'un tricycle pour un chauffeur déconnecté (depuis 3.29.0 ; ADR 0093, acceptée le 27 décembre 2026 ; issue #783), signalée par `reportHeldDriverActions` ; visibilité de `SAFETY`, par une seule règle (question 107, option A) : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN`, diffusée sur `/topic/alerts`. Une alerte est **en cours** tant qu'elle n'est pas résolue et que `heldSafetyOutcome` vaut `null` ; elle est **en attente d'accusé** quand elle a l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` sans être résolue. Au plus une alerte en cours par téléphone et par chauffeur (les alertes en attente d'accusé n'entrent pas dans cette limite) : créée (`OPEN`) par le premier signalement appliqué dont `heldActions` compte au moins une `SAFETY_ALERT` pour ce chauffeur, quand aucune alerte en cours n'existe pour ce couple ; mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ce nombre ou `oldestHeldSafetyAlertAt`. Un signalement plus ancien que le dernier appliqué pour ce téléphone ne l'ouvre ni ne la change. Porte `driver`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions` réduit à l'entrée `SAFETY_ALERT`, `heldSince` (d'après `oldestHeldSafetyAlertAt`, `null` si le téléphone ne l'a pas envoyé), `heldExpiresAt` (`heldSince` plus 72 heures, ou `null`) et, une fois son issue connue, `heldSafetyOutcome` et `safetyAlertId` ; `tabletId`, `shiftId`, `rideId`, `position`, `positionRecordedAt`, `passenger`, `raisedBy`, `expiredActions` et `escalatedBySmsAt` valent `null`. Jamais de contenu, de course, de position, de donnée du passager ni d'autre type d'action. À l'ouverture, le cœur ne cherche pas si une `SAFETY_ALERT` comptée correspond à une alerte `SAFETY` déjà reçue (le signalement ne porte rien qui les relie) : une alerte gardée qui double une alerte déjà reçue, après une réponse perdue, est ouverte puis fermée par le rejeu (cas 2). **Issue d'une alerte en cours**, au premier des cas suivants. **Alerte réelle arrivée, fermeture automatique** (`RESOLVED`, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; seule issue qui ferme d'elle-même) : (1) création d'une alerte `SAFETY` déclenchée par ce chauffeur (`raisedBy.role` `DRIVER`) depuis ce téléphone (règle « Tablette appelante »), après l'ouverture de l'alerte gardée : issue `SAFETY_ALERT_RECEIVED`, `safetyAlertId` renseigné, `ALERT_RAISED` de l'alerte `SAFETY` publié avant l'`ALERT_UPDATED` de la fermeture ; (2) rejeu idempotent de `triggerSafetyAlert` par ce chauffeur depuis ce téléphone, dont la clé a déjà reçu un succès (`201`) : aucune alerte `SAFETY` n'est créée, l'alerte gardée en cours pour ce couple est fermée avant l'envoi de la réponse rejouée, quelle que soit l'heure de création de l'alerte rendue, avec l'issue `SAFETY_ALERT_RECEIVED` et `safetyAlertId` de l'alerte rendue (réponse perdue : le téléphone la comptait encore comme gardée) ; le rejeu d'un refus mémorisé ne ferme rien. **Alerte perdue, accusé exigé** (question 104 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B ; même mécanique que l'option B de la question 101 pour `HELD_DRIVER_ACTIONS`) : (3) signalement appliqué qui ne compte plus de `SAFETY_ALERT` gardée pour ce chauffeur (chauffeur absent ou sans cette entrée) : issue `EXPIRED_ON_PHONE` si ce signalement compte une suppression nouvelle de `SAFETY_ALERT` (excédent de `expiredActionTotals`), `NO_LONGER_HELD` sinon. L'alerte ne se ferme pas : elle passe en attente d'accusé (`ALERT_UPDATED`), et `heldActions`, `heldSince` et `heldExpiresAt` gardent leurs dernières valeurs (ce qui a été perdu). Alerte `OPEN` : elle reste `OPEN`, et l'accusé de réception (`acknowledgeAlert`) la passe directement à `RESOLVED`. Alerte déjà `ACKNOWLEDGED` (accusée pendant qu'elle était gardée, donc sans que la perte ait été vue) : elle passe à `RESOLVED` avec cette issue, et le cœur crée une nouvelle alerte `OPEN` en attente d'accusé, avec le même chauffeur, le même véhicule, les mêmes `heldActions`, `heldSince` et `heldExpiresAt` et la même issue ; l'`ALERT_RAISED` de la nouvelle part avant l'`ALERT_UPDATED` de l'ancienne, et l'accusé de la nouvelle la passe directement à `RESOLVED`. Le téléphone ne retire une action qu'après la réponse du cœur : après un rejeu, le signalement qui ne compte plus l'alerte ne trouve aucune alerte gardée en cours, et l'issue reste `SAFETY_ALERT_RECEIVED`. **Alerte en attente d'accusé** : son issue est acquise, seul l'accusé la change. L'arrivée ensuite d'une alerte `SAFETY` réelle de ce chauffeur depuis ce téléphone (création ou rejeu réussi) ne la ferme pas et ne change pas son issue : rien ne relie l'alerte réelle à l'alerte perdue, qui peut en être une autre ; elle n'agit que sur l'alerte en cours du couple, s'il y en a une. Un signalement qui compte de nouveau une `SAFETY_ALERT` gardée ouvre une nouvelle alerte en cours et ne touche pas à l'alerte en attente : plusieurs alertes en attente d'accusé peuvent exister pour un même couple, chacune à accuser. Chaque issue et chaque fermeture sont journalisées, avec le cœur, le téléphone ou l'auteur de l'accusé. L'accusé d'une alerte en cours la passe à `ACKNOWLEDGED` et n'est pas exigé pour sa fermeture par l'alerte réelle ; aucune escalade par SMS. Une alerte `RESOLVED` n'est jamais rouverte : un signalement qui compte de nouveau une `SAFETY_ALERT` gardée crée une nouvelle alerte (par exemple, deux alertes gardées dont une seule est arrivée). Ni la fermeture du service, ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Renvoi refusé après la course, escalade, téléphone révoqué et doublure d'une alerte déjà reçue : questions 105, 106, 108 et 109 de `docs/api/README.md` | `tracking` |
-      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS, HELD_SAFETY_ALERT]
+        | `REFUND_UNCONFIRMED` | Remboursement Wave resté « à vérifier » (`UNCONFIRMED`) après le dernier renvoi par le cœur (L1-PAY-03 ; réponse du product owner titulaire à la question 145, point (d), 29 décembre 2026, reprise dans l'issue #813 ; depuis 3.38.0). Visible de `SUPPORT` seulement (question 146), diffusée sur `/topic/alerts/refunds` seulement (`websocket.md`, section 3.9), jamais sur `/topic/alerts`. Une alerte par remboursement, créée (`OPEN`) quand le cœur renseigne `Refund.supportCheckRequiredAt`. Porte `refundId` et `rideId` ; `vehicle`, `driver`, `shiftId`, `position`, `positionRecordedAt`, `raisedBy`, `passenger` et tous les champs propres aux autres types valent `null`. Jamais le numéro du passager, ni une donnée de son compte Wave, ni un montant, ni le motif du remboursement. **Fermeture automatique** (`RESOLVED`, `ALERT_UPDATED`) dès que le remboursement sort de `UNCONFIRMED` : issue notée par le support (`recordRefundOutcome`), ou réponse tardive de Wave ; journalisée avec son auteur (agent du support ou cœur). Jamais rouverte. Aucun accusé de réception : `acknowledgeAlert` n'est pas ouvert à `SUPPORT`, et les rôles qui l'appellent ne voient pas cette alerte (`404 RESOURCE_NOT_FOUND`). Aucune escalade par SMS | `payment` |
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS, HELD_SAFETY_ALERT, REFUND_UNCONFIRMED]
     HeldSafetyAlertOutcome:
       type: string
       description: |
@@ -9973,6 +10114,10 @@ components:
         rideId:
           type: [string, 'null']
           format: uuid
+        refundId:
+          type: [string, 'null']
+          format: uuid
+          description: Remboursement à vérifier, pour une alerte `REFUND_UNCONFIRMED` (`getRefund`) ; `null` pour les autres types (depuis 3.38.0).
         shiftId:
           type: [string, 'null']
           format: uuid
@@ -11613,11 +11758,13 @@ components:
         établisse le résultat, « à vérifier », avec sa cause (`Refund.unconfirmedReason`) ; le
         fournisseur a pu rembourser, le montant reste
         réservé et toute nouvelle demande sur le paiement est refusée (`409 REFUND_PENDING`)
-        jusqu'à une réponse du fournisseur qui le fait passer `SUCCEEDED` ou `FAILED` :
-        notification de Wave, ou réponse au renvoi de la même demande par le cœur (même
-        `Refund.id`, même session Wave, même clé d'idempotence ; jamais une seconde demande
-        indépendante ; depuis 3.37.0, choix 139 B ; cadence et nombre de renvois à fixer,
-        question 145 de `docs/api/README.md` ; comportement de Wave à confirmer en recette).
+        jusqu'à ce qu'il passe `SUCCEEDED` ou `FAILED` : notification de Wave, réponse au renvoi
+        de la même demande par le cœur (même `Refund.id`, même session Wave, même clé
+        d'idempotence ; jamais une seconde demande indépendante ; depuis 3.37.0, choix 139 B ;
+        premier renvoi à 5 minutes, puis toutes les 15 minutes, 3 renvois au plus, question 145
+        tranchée, reprise dans l'issue #813, depuis 3.38.0 ; comportement de Wave à confirmer en recette), ou, après le
+        dernier renvoi sans réponse, issue notée par le support après vérification auprès de
+        Wave (`recordRefundOutcome`, alerte `REFUND_UNCONFIRMED`, depuis 3.38.0).
         Voir `createRefund`, « Demande restée sans réponse ».
       enum: [PENDING, SUCCEEDED, FAILED, UNCONFIRMED]
     RefundUnconfirmedReason:
@@ -11674,10 +11821,10 @@ components:
           description: Description de l'opération manuelle (comment, par qui, référence éventuelle). Lue par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
         providerReference:
           type: [string, 'null']
-          description: Référence du remboursement chez le fournisseur.
+          description: Référence du remboursement chez le fournisseur, donnée par sa réponse ou, depuis 3.38.0, relevée par le support avec l'issue `SUCCEEDED` (`recordRefundOutcome`).
         failureReason:
           type: [string, 'null']
-          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie) ; `null` sinon, y compris pour `UNCONFIRMED`, dont la cause est dans `unconfirmedReason`. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
+          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie, ou, depuis 3.38.0, échec constaté par le support, `recordRefundOutcome`) ; `null` sinon, y compris pour `UNCONFIRMED`, dont la cause est dans `unconfirmedReason`. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
         unconfirmedReason:
           oneOf:
             - $ref: '#/components/schemas/RefundUnconfirmedReason'
@@ -11688,10 +11835,37 @@ components:
             issue de la dernière demande envoyée au fournisseur, demande d'origine ou dernier
             renvoi par le cœur, normalisée par le cœur. Toujours renseignée quand `status` est
             `UNCONFIRMED` ; `null` pour tout autre statut, y compris après la sortie de
-            `UNCONFIRMED` (l'historique des causes reste au journal d'audit, une entrée par
-            renvoi). Valeur technique seulement : jamais le corps brut de la réponse du
+            `UNCONFIRMED` (l'historique des causes reste au journal d'audit, une entrée pour la
+            demande d'origine et une par renvoi). Valeur technique seulement : jamais le corps brut de la réponse du
             fournisseur, ni un en-tête, ni une clé, ni un numéro de téléphone. Le back-office en
             affiche le libellé depuis ses fichiers de traduction.
+        supportCheckRequiredAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Depuis 3.38.0. Heure UTC à laquelle le dernier renvoi par le cœur est resté sans
+            réponse (question 145, point (d), reprise dans l'issue #813) : le cœur ne renvoie plus rien, l'alerte
+            `REFUND_UNCONFIRMED` est levée au support, et l'issue peut être notée
+            (`recordRefundOutcome`). `null` tant que des renvois restent à faire, et pour un
+            remboursement qui n'est jamais resté `UNCONFIRMED` jusqu'au dernier renvoi. Gardée
+            après la sortie de `UNCONFIRMED`, pour l'historique.
+        outcomeRecordedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+          description: |
+            Depuis 3.38.0. Agent du support qui a noté l'issue (`recordRefundOutcome`) ; `null`
+            si l'issue n'a pas été notée par le support (réponse de Wave, remboursement `MANUAL`,
+            ou encore `PENDING` ou `UNCONFIRMED`).
+        outcomeComment:
+          type: [string, 'null']
+          maxLength: 1000
+          description: |
+            Depuis 3.38.0. Commentaire saisi avec l'issue (`RefundOutcomeRecord.comment`) ; `null`
+            avec `outcomeRecordedBy`. Lu par le support et l'administrateur seulement ; jamais sur
+            le reçu ni dans le SMS. Ni numéro de téléphone du passager, ni données de compte Wave
+            ou Orange Money, ni information sur sa vie privée (registre, T5) ; seule la référence
+            de l'opération est admise comme identifiant.
         requestedBy:
           $ref: '#/components/schemas/Actor'
         createdAt:
@@ -11701,7 +11875,8 @@ components:
           type: [string, 'null']
           format: date-time
           description: |
-            Heure du passage à `SUCCEEDED` ou `FAILED`, en UTC ; `null` tant que le remboursement
+            Heure du passage à `SUCCEEDED` ou `FAILED`, en UTC (pour une issue notée par le
+            support, heure de la saisie, depuis 3.38.0) ; `null` tant que le remboursement
             est `PENDING` ou `UNCONFIRMED`. Pour un remboursement `SUCCEEDED`, c'est la date du
             remboursement montrée sur le reçu (`ReceiptRefund.refundedAt`) et dans le SMS.
     RefundCreate:
@@ -11729,6 +11904,30 @@ components:
           minLength: 1
           maxLength: 1000
           description: Obligatoire pour `MANUAL` (`422 REFUND_DETAILS_REQUIRED`), 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà). Moyen, personne et référence de l'opération. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
+    RefundRecordedOutcome:
+      type: string
+      description: |
+        Depuis 3.38.0. Issue notée par le support pour un remboursement `UNCONFIRMED`, après
+        vérification auprès de Wave (`recordRefundOutcome`) : `SUCCEEDED`, Wave a remboursé ;
+        `FAILED`, Wave n'a pas remboursé.
+      enum: [SUCCEEDED, FAILED]
+    RefundOutcomeRecord:
+      type: object
+      description: Depuis 3.38.0. Issue d'un remboursement « à vérifier », notée par le support (`recordRefundOutcome`).
+      required: [outcome, comment]
+      properties:
+        outcome:
+          $ref: '#/components/schemas/RefundRecordedOutcome'
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obligatoire, 1 000 caractères au plus (`400 VALIDATION_ERROR` sinon). Comment l'issue a été vérifiée auprès de Wave. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (registre, T5) ; seule la référence de l'opération est admise comme identifiant.
+        providerReference:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 100
+          description: Référence du remboursement chez Wave, relevée par le support. Obligatoire avec `SUCCEEDED` (`422 REFUND_PROVIDER_REFERENCE_REQUIRED`) ; absente ou `null` avec `FAILED` (`400 VALIDATION_ERROR` sinon). Jamais un numéro de téléphone ni un identifiant de compte Wave.
     RefundPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'

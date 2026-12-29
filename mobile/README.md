@@ -28,7 +28,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
-| chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service de premier plan `GeolocatorLocationService` retiré du manifeste fusionné ; activité `WebViewActivity` de `url_launcher_android` retirée du manifeste fusionné (mode kiosque) ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
+| chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service `GeolocatorLocationService` gardé pour le flux de positions, sans son type de premier plan `location` (issue #884) ; activité `WebViewActivity` de `url_launcher_android` retirée du manifeste fusionné (mode kiosque) ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
 | passager | `android/app/src/main/AndroidManifest.xml` | permission `POST_NOTIFICATIONS` ; `firebase_messaging_auto_init_enabled` = `false` (jeton push créé seulement à la demande de l'app, L1-NOT-01) |
 | passager | `ios/Runner/Info.plist` | `FirebaseMessagingAutoInitEnabled` = `NO` |
@@ -527,15 +527,16 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 
 La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec un repli sur Roboto puis la police du système ; les fichiers de la police ne sont pas encore embarqués.
 
-## Passager : reçu de paiement (L1-PAY-04, partie 1)
+## Passager : reçu de paiement (L1-PAY-04)
 
 `passager/lib/features/receipt/`. L'écran « Course payée » porte le lien « Voir mon reçu » ; le reçu s'ouvre par-dessus, la note en cours reste en place.
 
 - **Lecture** : `getRideReceipt`, appel direct, sans file locale. Le dernier reçu lu reste en mémoire tant que l'app tourne et que le même compte est connecté (consultable sans réseau) ; il n'est jamais écrit sur l'appareil. `receiptSessionGuardProvider`, regardé par `app.dart`, l'efface à la déconnexion, à la fin de session ou au changement de compte.
 - **Montant dû** : prix annoncé moins réduction, affiché seulement pour un paiement en espèces dont le montant payé diffère (ADR 0023).
 - **Référence** : paiement mobile seulement, quand le cœur la sert (aucune pour le QR fixe).
-- **Pas encore fait** : envoi par SMS, accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
-- **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, par l'action `captures-tests`.
+- **Envoi par SMS** (partie 2) : « Recevoir le reçu par SMS », sous le reçu. `sendRideReceiptSms` sans corps : aucun destinataire saisi. Avec la base locale, la demande passe par la file (`OutboxReceiptSmsSender`), avec sa clé d'idempotence ; sans base, envoi direct avec la clé gardée en mémoire. Un `429` est définitif (`OutboxConfig.finalOnRateLimit`) : la demande quitte la file et le bouton revient ; le nouvel essai du passager est une nouvelle action (choix 1 A du titulaire sur la PR #865). Une demande acceptée reste « envoyée » pour sa course tant que la session dure. Action ordinaire de la file : elle ne retarde pas l'alerte de sécurité ; gardée sur une coupure ou un 5xx, elle retient les demandes de reçu suivantes.
+- **Pas encore fait** : accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
+- **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, et `receipt_sms_captures_test.dart` vers `docs/design/captures/2026-12-29-passager-recu-sms-app/`, par l'action `captures-tests`.
 
 ## Chauffeur connecté sur l'accueil « Hors service » (L1-DRV-04, issue #837)
 

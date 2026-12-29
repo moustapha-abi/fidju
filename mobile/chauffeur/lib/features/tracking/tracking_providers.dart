@@ -11,6 +11,7 @@ import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
 import '../service/open_shift.dart';
 import '../service/service_controller.dart';
+import 'continuous_location_reader.dart';
 import 'geolocator_location_reader.dart';
 import 'position_store.dart';
 import 'position_tracker.dart';
@@ -23,9 +24,19 @@ import 'tracking_models.dart';
 /// Un seul pour toute l'app : le suivi et, quand les positions sont allumées, la course
 /// hélée (`hailedLocationReaderProvider`, branché dans `chauffeurAppOverrides`) le lisent.
 /// Les demandes d'autorisation simultanées n'en font qu'une ([SharedAccessLocationReader]).
+/// Pendant un service, le suivi garde le GPS actif ([ContinuousLocationReader], issue #884).
 /// Tant que les positions sont éteintes (`DriverPositionConfig`), personne ne le lit.
 final Provider<LocationReader> trackingLocationReaderProvider = Provider<LocationReader>(
-  (Ref ref) => SharedAccessLocationReader(const GeolocatorLocationReader()),
+  (Ref ref) {
+    const GeolocatorLocationReader device = GeolocatorLocationReader();
+    final ContinuousLocationReader reader = ContinuousLocationReader(
+      inner: device,
+      openUpdates: device.updates,
+      serviceEnabled: device.serviceEnabled,
+    );
+    ref.onDispose(reader.stopUpdates);
+    return SharedAccessLocationReader(reader);
+  },
 );
 
 /// Horloge du suivi (heure de la mesure), remplaçable en test.
@@ -264,15 +275,48 @@ Future<void> _clearPositionQueue(Ref ref) async {
 
 /// Place le suivi dans l'arbre de l'app (`main.dart`) : le lanceur vit tant que l'app.
 /// Absent des tests des écrans, qui n'ont donc ni minuteur ni écoute du réseau.
-class TrackingHost extends ConsumerWidget {
+///
+/// Dit aussi au suivi quand l'app quitte ou retrouve le premier plan : rien n'est mesuré
+/// en arrière-plan.
+class TrackingHost extends ConsumerStatefulWidget {
   const TrackingHost({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TrackingHost> createState() => _TrackingHostState();
+}
+
+class _TrackingHostState extends ConsumerState<TrackingHost> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    final PositionTracker? tracker = ref.read(optionalPositionTrackerProvider);
+    switch (state) {
+      // « inactive » : app encore visible (volet de notifications, dialogue d'autorisation).
+      case AppLifecycleState.resumed || AppLifecycleState.inactive:
+        tracker?.onForeground();
+      case AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached:
+        tracker?.onBackground();
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.watch(trackingRunnerProvider);
     ref.watch(positionQueueCleanupProvider);
-    return child;
+    return widget.child;
   }
 }

@@ -77,6 +77,11 @@ export interface Scene {
    * en service en même temps. Son service est fermé en fin de test.
    */
   secondChauffeur: () => Promise<SceneChauffeur>;
+  /**
+   * Chauffeur de la fiche donnée (`outils/flotte.ts`), préparé et mis en service comme le premier : la flotte entière en
+   * service (G2-5.2). Son service est fermé en fin de test.
+   */
+  chauffeurDeFlotte: (fiche: FicheChauffeur) => Promise<SceneChauffeur>;
   /** Session STOMP au nom du second chauffeur de test. */
   ouvrirStompSecondChauffeur: () => Promise<SessionStomp>;
   /** Second passager de test (`outils/second-passager.ts`), à côté de `passager-test`. */
@@ -214,6 +219,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       },
       chauffeur: () => mettreEnService(CHAUFFEUR_DE_TEST),
       secondChauffeur: () => mettreEnService(SECOND_CHAUFFEUR_DE_TEST),
+      chauffeurDeFlotte: (fiche) => mettreEnService(fiche),
       ouvrirStompSecondChauffeur: () => stompChauffeur(SECOND_CHAUFFEUR_DE_TEST, 'second chauffeur'),
       secondPassager: async () => {
         await preparerSecondPassagerUneFois(config);
@@ -283,8 +289,13 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       });
     }
     for (const [matricule, { api, preparation }] of chauffeurs) {
-      // Le nom des pièces du premier chauffeur ne change pas ; le second porte son nom.
-      const suffixe = matricule === SECOND_CHAUFFEUR_DE_TEST.matricule ? 'second chauffeur' : undefined;
+      // Le nom des pièces du premier chauffeur ne change pas ; le second porte son nom, les autres leur matricule.
+      const suffixe =
+        matricule === CHAUFFEUR_DE_TEST.matricule
+          ? undefined
+          : matricule === SECOND_CHAUFFEUR_DE_TEST.matricule
+            ? 'second chauffeur'
+            : matricule;
       await testInfo.attach(`JRN-API (${suffixe ?? 'chauffeur'})`, {
         body: JSON.stringify(api.journal, null, 2),
         contentType: 'application/json',
