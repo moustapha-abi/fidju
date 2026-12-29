@@ -57,8 +57,28 @@
     }
     @case ('loaded') {
       @let loaded = state();
-      @if (loaded.kind === 'loaded') {
+      @if (loaded.kind === 'loaded' && refunding(); as target) {
+        <!-- La saisie d'un remboursement remplace le détail ; le volet reste le même. -->
+        <fj-refund-form
+          [payment]="target"
+          [store]="refunds"
+          (back)="endRefund()"
+          (saved)="endRefund($event)"
+          (busy)="busy.emit($event)"
+        />
+      } @else if (loaded.kind === 'loaded') {
         @let current = loaded.ride;
+
+        @if (outcome(); as refund) {
+          <p
+            class="alert"
+            [class.alert-success]="refund.status === 'SUCCEEDED'"
+            [class.alert-info]="refund.status !== 'SUCCEEDED'"
+            data-testid="ride-refund-outcome"
+          >
+            {{ refundOutcome(refund) | translate }}
+          </p>
+        }
 
         <!-- Mode des mises à jour : en direct, connexion en cours, ou relecture sans direct. -->
         <p class="page-mode detail-mode" data-testid="ride-detail-mode" [attr.data-mode]="mode()">
@@ -309,7 +329,23 @@
         </section>
 
         <!-- Lus après la course : un échec des paiements reste dans sa section. -->
-        <fj-ride-payments [rideId]="rideId()" [feed]="paymentsFeed" />
+        <fj-ride-payments
+          [rideId]="rideId()"
+          [feed]="paymentsFeed"
+          [refundOffer]="refundOffer()"
+          (refundRequested)="startRefund($event)"
+          (read)="paymentsRead.set($event)"
+        />
+
+        @if (refundable()) {
+          <fj-ride-refunds
+            [store]="refunds"
+            [payments]="paymentsFeed.items()"
+            [paymentsRead]="paymentsRead()"
+            (refundRequested)="startRefund($event)"
+            (refreshRequested)="refreshRefunds()"
+          />
+        }
 
         <section class="section" aria-labelledby="ride-detail-steps">
           <h3 class="section-title" id="ride-detail-steps">

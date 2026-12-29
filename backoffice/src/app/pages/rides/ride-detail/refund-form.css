@@ -1,0 +1,98 @@
+/* Saisie d'un remboursement dans le volet de la course. */
+.refund {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.refund-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.refund p {
+  margin: 0;
+}
+
+.refund-label {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.refund-amount {
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Choix du mode : toute la carte est cliquable, sans présélection. */
+.refund-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--fj-border-strong);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.refund-option:has(input:checked) {
+  border-color: var(--fj-black);
+  box-shadow: inset 0 0 0 1px var(--fj-black);
+}
+
+.refund-option input {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--fj-black);
+}
+
+.refund-option small {
+  display: block;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+}
+
+.refund-question {
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.refund-question:focus {
+  outline: none;
+}
+
+.refund-text {
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.refund-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px 12px 32px;
+  border-radius: 14px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  line-height: 1.4;
+}
+
+.refund-advice {
+  line-height: 1.45;
+}
+
+.refund-refusal-actions {
+  flex-wrap: wrap;
+}

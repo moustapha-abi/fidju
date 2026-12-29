@@ -9,8 +9,8 @@
  * l'opérateur et le support, et traité comme `null` quand il manque. Seul le détail d'une course
  * l'affiche ; la liste « Courses non payées » ne le montre à aucun rôle, par minimisation.
  *
- * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`,
- * `expiresAt` et `pendingRefundAmountXof`, inutiles au suivi des paiements d'une course.
+ * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`
+ * et `expiresAt`, inutiles au suivi des paiements d'une course.
  * `recordedBy`, `vehicle` et `declaredAt` ne sont lus que pour une déclaration « payé par Wave »
  * par le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`, L1-RID-03) ; `recordedBy` est
  * réduit au rôle et au nom affiché, jamais à l'identifiant de compte : le flux réduit `recordedBy` de
@@ -61,6 +61,8 @@ export interface Payment {
   /** Montant dû de la course (prix annoncé moins la réduction), pour comparaison. */
   amountDueXof?: number | null;
   refundedAmountXof: number;
+  /** Total des remboursements `PENDING` ou `UNCONFIRMED` ; facultatif au contrat. */
+  pendingRefundAmountXof?: number;
   /** Motif d'écart saisi par le chauffeur ; absent pour l'opérateur et le support. */
   discrepancyReason?: string | null;
   /**

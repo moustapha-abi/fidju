@@ -21,7 +21,7 @@ import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment}, {@code declareWaveQrPayment},
- * {@code initiateMobileMoneyPayment}, {@code listUnpaidRides}, {@code getPayment}, {@code listRidePayments} et {@code getRideReceipt}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
+ * {@code initiateMobileMoneyPayment}, {@code listUnpaidRides}, {@code getPayment}, {@code listRidePayments} {@code getRideReceipt} et {@code sendRideReceiptSms}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
  * par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}), après les contrôles
  * d'entrée des jetons {@code DRIVER} (tablette identifiée et non révoquée). Les erreurs de lecture de la requête sont
  * rendues par {@link PaymentProblemHandler} ; les refus métier de l'encaissement sont rendus, et mémorisés avec la clé
@@ -57,6 +57,8 @@ class PaymentController {
     private final PaymentConsultationService consultation;
     private final PaymentReceiptService receipts;
 
+    private final PaymentReceiptSmsService receiptSms;
+
     /** {@code x-roles} de {@code initiateMobileMoneyPayment}. */
     static final String PASSENGER_ROLE = "hasRole('PASSENGER')";
 
@@ -68,7 +70,9 @@ class PaymentController {
             PaymentIdempotency idempotency,
             UnpaidRideService unpaidRides,
             PaymentConsultationService consultation,
-            PaymentReceiptService receipts) {
+            PaymentReceiptService receipts,
+            PaymentReceiptSmsService receiptSms) {
+        this.receiptSms = receiptSms;
         this.mobileMoney = mobileMoney;
         this.payments = payments;
         this.idempotency = idempotency;
@@ -86,6 +90,28 @@ class PaymentController {
     @PreAuthorize(RECEIPT_ROLES)
     public PaymentReceiptView getRideReceipt(@PathVariable("rideId") UUID rideId) {
         return receipts.get(PaymentCaller.currentReader(), rideId);
+    }
+
+    /**
+     * {@code sendRideReceiptSms} : 202 et le numéro masqué. {@code Idempotency-Key} obligatoire ; aucun corps : le
+     * destinataire est toujours le numéro de la course.
+     */
+    @PostMapping("/api/v1/rides/{rideId}/receipt/sms")
+    @PreAuthorize(RECEIPT_ROLES)
+    public ResponseEntity<JsonNode> sendRideReceiptSms(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            HttpServletRequest http) {
+        PaymentReader reader = PaymentCaller.currentReader();
+        return idempotency.execute(
+                new PaymentIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "sendRideReceiptSms",
+                        rideId.toString(),
+                        HttpStatus.ACCEPTED.value(),
+                        http.getRequestURI()),
+                () -> receiptSms.request(reader, rideId));
     }
 
     /**

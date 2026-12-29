@@ -1,0 +1,171 @@
+@let current = state();
+<section
+  class="section"
+  aria-labelledby="ride-refunds-title"
+  data-testid="ride-refunds"
+  [attr.aria-busy]="current.kind === 'loading' || current.refreshing"
+>
+  <h3 class="section-title" id="ride-refunds-title">
+    {{ 'rides.detail.refunds.title' | translate }}
+  </h3>
+
+  @if (current.kind === 'loading') {
+    <div class="state" role="status" data-testid="ride-refunds-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'rides.detail.refunds.loading' | translate }}</p>
+    </div>
+  }
+  @if (current.error; as failure) {
+    <div class="payments-error" data-testid="ride-refunds-error">
+      <fj-error-alert
+        [error]="failure"
+        [messageOverride]="failure.status === 403 ? null : 'rides.detail.refunds.readFailed'"
+        [focusTarget]="false"
+      />
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (canRetryRead(failure)) {
+        <button
+          type="button"
+          class="btn btn-secondary btn-small"
+          data-testid="ride-refunds-retry"
+          (click)="refreshRequested.emit()"
+        >
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else if (failure.status === 403) {
+        <fj-back-home [small]="true" />
+      }
+    </div>
+  }
+
+  @if (current.kind === 'loaded' && cards().length === 0) {
+    <p class="payments-empty" data-testid="ride-refunds-empty">
+      {{ 'rides.detail.refunds.empty' | translate }}
+    </p>
+  }
+  @if (cards().length > 0) {
+    <ul class="payments" [attr.aria-label]="'rides.detail.refunds.listLabel' | translate">
+      @for (card of cards(); track card.refund.id) {
+        @let refund = card.refund;
+        @let amount = xof(refund.amountXof);
+        <li class="payment" data-testid="ride-refund">
+          <div class="payment-head">
+            <p class="payment-method" data-testid="ride-refund-amount">
+              @if (amount !== null) {
+                {{ 'rides.amount' | translate: { amount: (amount | fjInteger) } }}
+              } @else {
+                {{ 'rides.amountUnavailable' | translate }}
+              }
+            </p>
+            <span
+              [class]="'badge ' + statusClass(refund.status)"
+              data-testid="ride-refund-status"
+              >{{ statusKey(refund.status) | translate }}</span
+            >
+          </div>
+
+          @if (refund.status === 'UNCONFIRMED') {
+            <div class="refund-check" data-testid="ride-refund-unconfirmed">
+              <p class="refund-check-title">
+                {{ unconfirmedKey(refund.unconfirmedReason) | translate }}
+              </p>
+              <p>{{ 'rides.detail.refunds.unconfirmedHelp' | translate }}</p>
+            </div>
+          }
+
+          <dl class="payment-amounts refund-rows">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.payment' | translate }}</dt>
+              <dd data-testid="ride-refund-payment">{{ methodKey(card) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.modeLabel' | translate }}</dt>
+              <dd data-testid="ride-refund-mode">{{ modeKey(refund.mode) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.requestedAt' | translate }}</dt>
+              <dd>{{ refund.createdAt | fjDateTime }}</dd>
+            </div>
+            @if (refund.completedAt) {
+              <div class="recap-item">
+                <dt>
+                  {{
+                    (refund.status === 'FAILED'
+                      ? 'rides.detail.refunds.failedAt'
+                      : 'rides.detail.refunds.succeededAt'
+                    ) | translate
+                  }}
+                </dt>
+                <dd data-testid="ride-refund-completed">{{ refund.completedAt | fjDateTime }}</dd>
+              </div>
+            }
+            @if (refund.providerReference) {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.refunds.reference' | translate }}</dt>
+                <dd data-testid="ride-refund-reference">{{ refund.providerReference }}</dd>
+              </div>
+            }
+            @if (refund.status === 'FAILED') {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.refunds.failureReason' | translate }}</dt>
+                <dd data-testid="ride-refund-failure">
+                  {{ refund.failureReason || ('rides.detail.refunds.failureUnknown' | translate) }}
+                </dd>
+              </div>
+            }
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.by' | translate }}</dt>
+              <dd data-testid="ride-refund-by">
+                {{
+                  refund.requestedBy.displayName || (roleKey(refund.requestedBy.role) | translate)
+                }}
+              </dd>
+            </div>
+          </dl>
+          <div class="payment-reason">
+            <p class="payment-reason-label">{{ 'rides.detail.refunds.reason' | translate }}</p>
+            <p
+              class="payment-reason-text"
+              data-testid="ride-refund-reason"
+              [textContent]="refund.reason"
+            ></p>
+          </div>
+          @if (refund.manualDetails) {
+            <div class="payment-reason">
+              <p class="payment-reason-label">{{ 'rides.detail.refunds.details' | translate }}</p>
+              <p
+                class="payment-reason-text"
+                data-testid="ride-refund-details"
+                [textContent]="refund.manualDetails"
+              ></p>
+            </div>
+          }
+          @if (card.retry; as payment) {
+            <button
+              type="button"
+              class="btn btn-primary btn-small refund-action"
+              data-testid="ride-refund-again"
+              (click)="refundRequested.emit(payment)"
+            >
+              {{ 'rides.detail.refunds.again' | translate }}
+            </button>
+          }
+          @if (awaiting(refund)) {
+            <button
+              type="button"
+              class="btn btn-secondary btn-small refund-action"
+              data-testid="ride-refund-refresh"
+              [fjBusy]="current.refreshing"
+              (click)="refreshRequested.emit()"
+            >
+              {{ 'rides.detail.refunds.refresh' | translate }}
+            </button>
+          }
+        </li>
+      }
+    </ul>
+  }
+</section>

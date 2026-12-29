@@ -262,6 +262,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/receipt',
   );
 
+  /// Envoie le reçu par SMS au numéro de la course, sans autre destinataire (L1-PAY-04).
+  /// Chemin à paramètre : `rideId`. Sans corps ; porte `Idempotency-Key`, obligatoire.
+  static const ApiOperation sendRideReceiptSms = ApiOperation(
+    operationId: 'sendRideReceiptSms',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/receipt/sms',
+  );
+
   /// Lance le paiement Wave en ligne d'une course `TERMINEE` par son passager (L1-PAY-02). La
   /// course est dans le corps (`rideId`). Porte `Idempotency-Key`, obligatoire. L'app passager
   /// l'envoie en appel direct, jamais en file locale : la réponse porte une adresse à ouvrir
@@ -346,6 +354,7 @@ class ApiOperation {
     registerPushDevice,
     unregisterPushDevice,
     getRideReceipt,
+    sendRideReceiptSms,
     initiateMobileMoneyPayment,
     listRidePayments,
     changeRidePaymentMethod,

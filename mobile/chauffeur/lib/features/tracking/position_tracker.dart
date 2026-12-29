@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
 
+import 'location_updates.dart';
 import 'position_store.dart';
 import 'tracking_gateway.dart';
 import 'tracking_models.dart';
@@ -31,6 +32,10 @@ class TrackingInputs {
 ///   lot n'est jamais inventée (`reportingIntervals` et `maxBatchSize` absents ou
 ///   `null` tant que les paramètres n'ont jamais été saisis) ;
 /// - mesure à la cadence « en service » au repos et « en course » pendant une course ;
+/// - entre deux mesures, le GPS reste actif ([LocationUpdates]) **seulement** pendant un
+///   service ouvert, avec une cadence, l'app au premier plan ; il est arrêté au plus tard au
+///   pas qui suit la fin de l'une de ces conditions (issue #884) ;
+/// - **aucune mesure en arrière-plan** ([onBackground]) ; les envois en attente continuent ;
 /// - chaque point est gardé dans la file locale ([PositionStore]) puis envoyé en
 ///   lots d'au plus `maxBatchSize` points, chacun sous sa `Idempotency-Key` ; le même
 ///   lot renvoyé garde sa clé, un lot redécoupé en prend de nouvelles ;
@@ -101,6 +106,7 @@ class PositionTracker {
   String? _shiftId;
   String? _purgedFor;
   bool _revoked = false;
+  bool _background = false;
   bool _askedAccess = false;
   bool _measuring = false;
   bool _networking = false;
@@ -137,8 +143,45 @@ class PositionTracker {
     await tick();
   }
 
-  /// Arrête la diffusion des changements d'état.
-  Future<void> dispose() => _statusChanges.close();
+  /// Suivi continu du lecteur, `null` s'il ne sait lire que ponctuellement.
+  LocationUpdates? get _updates => switch (_location) {
+    final LocationUpdates updates => updates,
+    _ => null,
+  };
+
+  /// L'app quitte le premier plan (autre app, appel, écran éteint) : le GPS est arrêté tout
+  /// de suite et plus rien n'est mesuré jusqu'à [onForeground].
+  void onBackground() {
+    _background = true;
+    _updates?.stopUpdates();
+  }
+
+  /// L'app revient au premier plan : la mesure reprend au prochain pas, à sa cadence.
+  void onForeground() => _background = false;
+
+  /// Vrai si une mesure est permise maintenant : le GPS ne reste actif que dans ce cas.
+  bool _mayMeasure() {
+    if (_background || _revoked || _config?.intervals == null) return false;
+    final TrackingInputs input = _inputs();
+    return input.userId != null && input.userId == _userId && input.shiftId != null;
+  }
+
+  /// Arrête le suivi continu dès qu'une mesure n'est plus permise, même pendant une lecture.
+  void _stopUpdatesIfIdle() {
+    bool allowed = false;
+    try {
+      allowed = _mayMeasure();
+    } on Object {
+      // Entrées illisibles : dans le doute, le GPS est arrêté.
+    }
+    if (!allowed) _updates?.stopUpdates();
+  }
+
+  /// Arrête le suivi continu et la diffusion des changements d'état.
+  Future<void> dispose() {
+    _updates?.stopUpdates();
+    return _statusChanges.close();
+  }
 
   /// Dernière configuration lue, `null` tant qu'aucune lecture n'a abouti.
   TrackingConfig? get config => _config;
@@ -151,6 +194,7 @@ class PositionTracker {
   /// réseau (lecture de configuration et envoi) tient le temps de l'appel. Un envoi lent
   /// continue donc sans empêcher les mesures suivantes, et n'est jamais doublé.
   Future<void> tick() async {
+    _stopUpdatesIfIdle();
     if (_measuring) return;
     _measuring = true;
     String? userId;
@@ -297,6 +341,7 @@ class PositionTracker {
     if (_status == TrackingStatus.noShift || _status == TrackingStatus.noIntervals || _status == TrackingStatus.noSession) {
       _status = TrackingStatus.measuring;
     }
+    if (_background) return;
     final DateTime now = _now();
     final DateTime? last = _lastMeasureAt;
     final Duration interval = input.onRide ? intervals.onRide : intervals.idle;
@@ -310,15 +355,19 @@ class PositionTracker {
       access = await _location.requestAccess();
     }
     if (access != LocationAccess.granted) {
+      _updates?.stopUpdates();
       _status = TrackingStatus.locationDenied;
       return;
     }
     // Les attentes ci-dessus ont pu durer : plus de lecture si le service est fermé ou le compte changé.
-    if (!_sameService(userId, shiftId)) return;
+    if (!_mayKeep(userId, shiftId)) return;
     final LocationFix fix;
     try {
+      _updates?.startUpdates();
       fix = await _location.read(timeLimit: positionTimeLimit);
     } on LocationReadException catch (error) {
+      // Lecture interrompue (service fermé, révocation, arrière-plan…) : pas un problème de GPS.
+      if (!_mayKeep(userId, shiftId)) return;
       _status = switch (error.failure) {
         LocationFailure.denied => TrackingStatus.locationDenied,
         LocationFailure.serviceDisabled => TrackingStatus.locationServiceDisabled,
@@ -327,7 +376,7 @@ class PositionTracker {
       return;
     }
     // Le service a pu se fermer pendant la lecture : aucun point n'est gardé hors service ouvert.
-    if (!_sameService(userId, shiftId)) return;
+    if (!_mayKeep(userId, shiftId)) return;
     // Heure de la mesure : à la milliseconde, strictement croissante (un point par `recordedAt`).
     // Heure de la mesure GPS si le lecteur la donne (jamais dans le futur), sinon l'horloge.
     final int nowMs = _now().millisecondsSinceEpoch;
@@ -347,6 +396,10 @@ class PositionTracker {
     );
     _status = TrackingStatus.measuring;
   }
+
+  /// Vrai si la mesure commencée pour ce chauffeur et ce service est encore permise : rien n'est lu
+  /// ni gardé après une révocation, une cadence effacée ou un passage en arrière-plan.
+  bool _mayKeep(String userId, String shiftId) => _mayMeasure() && _sameService(userId, shiftId);
 
   /// Vrai si les entrées actuelles sont encore celles de la mesure : même chauffeur, même service ouvert.
   bool _sameService(String userId, String shiftId) {

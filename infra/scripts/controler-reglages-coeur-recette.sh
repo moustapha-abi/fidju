@@ -5,6 +5,8 @@
 #   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m   (ADR 0090)
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
 #   FIDJU_PRICING_ESTIMATE_VALIDITY=10m                       (décision du titulaire du 28 décembre 2026, #117)
+#   FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE=1 et les textes FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE et _CASH
+#                                             (décision du titulaire du 29 décembre 2026, L1-PAY-04, #865)
 # et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) est décidée par le seul
 # infra/recette/coeur/demarrer.sh, d'après des fichiers montés (clé de signature, interrupteur, secret fidju-backend) :
 #   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable), et l'interrupteur
@@ -60,6 +62,10 @@ exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT 60 "ADR 0090"
 exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW 15m "ADR 0090"
 exige FIDJU_PAYMENT_WAVE_QR_ENABLED false "ADR 0089"
 exige FIDJU_PRICING_ESTIMATE_VALIDITY 10m "décision du 28 décembre 2026, #117"
+decision_recu="décision du 29 décembre 2026, #865"
+exige FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE 1 "$decision_recu"
+exige FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE "Recu {receiptNumber} du {date} {time} : {amountXof} FCFA paye par Wave. Merci d'avoir voyage avec FIDJU." "$decision_recu"
+exige FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH "Recu {receiptNumber} du {date} {time} : {amountXof} FCFA paye en especes. Merci d'avoir voyage avec FIDJU." "$decision_recu"
 
 # Connexion du passager : décidée par demarrer.sh seul (clé, interrupteur et client fidju-backend lus dans des fichiers montés).
 trouvees="$(jq -r '.services.coeur.environment | keys[] | select(test("^FIDJU_ANONYMOUS_REQUEST_OTP_|^FIDJU_ACCOUNT_OTP_|PASSENGER_?TICKET_?(PRIVATE|SERVER)"; "i"))' "$rendu")"

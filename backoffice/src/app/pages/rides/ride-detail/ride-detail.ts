@@ -11,6 +11,7 @@ import {
   Injector,
   input,
   OnInit,
+  output,
   Signal,
   signal,
   untracked,
@@ -20,7 +21,10 @@ import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
+import { PaymentApi } from '../../../api/payment-api.service';
+import { Payment } from '../../../api/payment.models';
 import { ApiError, toApiError } from '../../../api/problem';
+import { Refund } from '../../../api/refund.models';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
@@ -46,13 +50,19 @@ import {
   ridePaymentStatusClass,
   ridePaymentStatusKey,
   RIDE_PAYMENT_ROLES,
+  RIDE_REFUND_ROLES,
+  isRefundablePayment,
   isRideAnonymized,
+  ridePaymentRefundBlock,
   ridePlaceLabel,
   rideStatusKey,
 } from '../ride-format';
+import { RefundForm } from './refund-form';
 import { RideHistory } from './ride-history';
-import { RidePayments } from './ride-payments';
+import { RefundOffer, RidePayments } from './ride-payments';
 import { PaymentChange, paymentFromMessage, RidePaymentsFeed } from './ride-payments-feed';
+import { RideRefundList } from './ride-refunds';
+import { RideRefunds } from './ride-refunds-store';
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -107,6 +117,11 @@ const STEPS = [
  * Sous le récapitulatif du paiement, la section « Paiements » (`RidePayments`) liste les tentatives
  * de paiement de la course (`listRidePayments`) ; son échec reste dans sa section.
  *
+ * Remboursement (L1-PAY-03), course `PAYEE`, pour le support et l'administrateur : « Rembourser »
+ * sous chaque paiement réussi et section « Remboursements » (`RideRefundList`). La saisie
+ * (`RefundForm`) prend la place du détail ; au retour, les paiements et les remboursements sont
+ * relus, et aucune nouvelle demande n'est offerte avant ces deux lectures.
+ *
  * Sous les étapes, la section « Historique » (`RideHistory`) liste les transitions de la course
  * (`listRideEvents`), lues une fois la course affichée ; son échec reste dans sa section. Elle est
  * relue quand la `version` de la course avance.
@@ -141,6 +156,8 @@ const STEPS = [
     IntegerPipe,
     RidePayments,
     RideHistory,
+    RefundForm,
+    RideRefundList,
   ],
   templateUrl: './ride-detail.html',
   styleUrl: './ride-detail.css',
@@ -149,6 +166,10 @@ const STEPS = [
 export class RideDetail implements OnInit {
   /** Identifiant de la course ouverte depuis la liste (lu à l'ouverture : un volet, une course). */
   readonly rideId = input.required<string>();
+  /** Envoi d'un remboursement en cours : le volet ne se ferme pas. */
+  readonly busy = output<boolean>();
+  /** Annonce du volet à la fin d'un envoi réussi (`Drawer.doneAnnouncement`). */
+  readonly outcomeKey = output<string | null>();
 
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
@@ -178,6 +199,44 @@ export class RideDetail implements OnInit {
    * même si la course affichée est déjà à jour (le message ne la modifie pas, section 3.4).
    */
   private readonly timedOut = signal(false);
+  /** Remboursements de la course (support et administrateur), en mémoire du volet. */
+  protected readonly refunds = new RideRefunds(inject(PaymentApi), () => this.rideId());
+  private readonly paymentsSection = viewChild(RidePayments);
+  /** Paiement en cours de remboursement : la saisie remplace alors le détail. */
+  protected readonly refunding = signal<Payment | null>(null);
+  /** Remboursement qui vient d'être enregistré, dit en tête du détail jusqu'à la relecture. */
+  protected readonly outcome = signal<Refund | null>(null);
+  /** Les paiements affichés viennent d'être lus. */
+  protected readonly paymentsRead = signal(false);
+  protected readonly refundable = computed(() => {
+    const state = this.state();
+    return (
+      state.kind === 'loaded' &&
+      state.ride.status === 'PAYEE' &&
+      this.auth.hasAnyRole(RIDE_REFUND_ROLES)
+    );
+  });
+  /**
+   * « Rembourser » sous un paiement réussi, ou la raison de son absence. Rien n'est offert tant que
+   * les paiements et les remboursements ne sont pas lus : ni second remboursement ni demande à
+   * l'aveugle.
+   */
+  protected readonly refundOffer = computed(() => {
+    if (!this.refundable()) {
+      return null;
+    }
+    const read = this.paymentsRead() && this.refunds.readable();
+    const items = this.refunds.state().items;
+    return (payment: Payment): RefundOffer | null => {
+      if (!read || !isRefundablePayment(payment)) {
+        return null;
+      }
+      const block = ridePaymentRefundBlock(payment, items);
+      return block === null
+        ? { kind: 'offer' }
+        : { kind: 'blocked', messageKey: `rides.detail.refunds.blocked.${block}` };
+    };
+  });
   /** Heure de la dernière vérification de l'échéance (minuteur du volet et messages). */
   private readonly now = signal(Date.now());
   /** Abonnement au direct (messages et sessions) : `undefined` tant qu'il est fermé. */
@@ -255,6 +314,7 @@ export class RideDetail implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       this.closeLive();
+      this.refunds.close();
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.request?.unsubscribe();
@@ -278,6 +338,32 @@ export class RideDetail implements OnInit {
 
   protected reconnect(): void {
     this.auth.login(this.router.url);
+  }
+
+  protected startRefund(payment: Payment): void {
+    this.outcome.set(null);
+    this.outcomeKey.emit(null);
+    this.paymentsRead.set(false);
+    this.refunding.set(payment);
+  }
+
+  /** Retour au détail : les sections sont recréées et relisent paiements et remboursements. */
+  protected endRefund(refund: Refund | null = null): void {
+    this.refunding.set(null);
+    this.outcome.set(refund);
+    this.outcomeKey.emit(refund ? refundOutcomeKey(refund) : null);
+    afterNextRender(() => this.panel().nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected refundOutcome(refund: Refund): string {
+    return refundOutcomeKey(refund);
+  }
+
+  /** « Actualiser » : relit les paiements et les remboursements, l'annonce précédente retirée. */
+  protected refreshRefunds(): void {
+    this.outcome.set(null);
+    this.paymentsSection()?.load();
+    this.refunds.load();
   }
 
   /** Message de l'échec : une course introuvable a son propre message. */
@@ -443,6 +529,10 @@ export class RideDetail implements OnInit {
   private showError(error: ApiError): void {
     if (isAccessRefusal(error)) {
       this.closeLive();
+      this.refunds.close();
+      this.refunding.set(null);
+      this.outcome.set(null);
+      this.busy.emit(false);
     }
     this.state.set({ kind: 'error', error });
     // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
@@ -523,4 +613,12 @@ export class RideDetail implements OnInit {
       this.refresh();
     }
   }
+}
+
+/** Phrase qui dit l'issue d'un remboursement enregistré, selon son statut. */
+function refundOutcomeKey(refund: Refund): string {
+  const status: string = refund.status;
+  return ['PENDING', 'SUCCEEDED', 'FAILED', 'UNCONFIRMED'].includes(status)
+    ? `rides.detail.refunds.outcome.${status}`
+    : 'rides.detail.refunds.outcome.unknown';
 }

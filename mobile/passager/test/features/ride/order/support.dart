@@ -75,6 +75,20 @@ Map<String, Object?> listedRide({
   'createdAt': '2026-12-01T10:00:00Z',
 };
 
+/// Vrai pour la recherche de la course terminée et pas encore payée.
+bool isUnpaidLookup(GotCall call) =>
+    call.path == ApiOperation.listRides.path && call.query?['status'] == 'TERMINEE';
+
+/// Réponse suivante d'un script de recherche de course impayée ; vide : page sans
+/// course. Un `Completer` retient la réponse.
+FutureOr<ApiResponse> answerUnpaidLookup(List<Object> script) {
+  if (script.isEmpty) return ridePage(<Map<String, Object?>>[]);
+  final Object next = script.length > 1 ? script.removeAt(0) : script.first;
+  if (next is Completer<ApiResponse>) return next.future;
+  if (next is ApiResponse) return next;
+  throw next;
+}
+
 /// Réponse `200` de `listRides` : page de courses, de la plus récente à la plus ancienne.
 ApiResponse ridePage(List<Map<String, Object?>> items) => ApiResponse(
   status: 200,
@@ -136,12 +150,18 @@ class OrderBackend {
   /// lecture en échec. Le dernier élément se répète.
   final List<Object> listScript = <Object>[];
 
-  /// Appels `listRides` reçus.
-  List<GotCall> get listCalls => client.gets;
+  /// Appels `listRides` reçus, hors recherche de la course impayée.
+  List<GotCall> get listCalls =>
+      client.gets.where((GotCall c) => !isUnpaidLookup(c)).toList();
+
+  /// Réponses successives de la recherche de la course impayée
+  /// (`status=TERMINEE`) ; par défaut, aucune. La dernière se répète.
+  final List<Object> unpaidScript = <Object>[];
 
   late final FakePriceClient client = FakePriceClient(
     _handle,
     getHandler: (GotCall call) async {
+      if (isUnpaidLookup(call)) return answerUnpaidLookup(unpaidScript);
       if (listScript.isEmpty) throw StateError('Appel interdit : GET ${call.path}');
       final Object next = listScript.length > 1 ? listScript.removeAt(0) : listScript.first;
       if (next is Completer<ApiResponse>) return next.future;

@@ -121,9 +121,20 @@ class TrackingBackend {
   /// Appels `listRides` reçus.
   final List<GotCall> listCalls = <GotCall>[];
 
+  /// Réponses successives de la recherche de la course impayée
+  /// (`status=TERMINEE`) ; par défaut, aucune. La dernière se répète.
+  final List<Object> unpaidScript = <Object>[];
+
+  /// Recherches de la course impayée reçues.
+  final List<GotCall> unpaidCalls = <GotCall>[];
+
   late final FakePriceClient client = FakePriceClient(
     (PostedCall call) async => throw StateError('POST interdit : ${call.path}'),
     getHandler: (GotCall call) async {
+      if (isUnpaidLookup(call)) {
+        unpaidCalls.add(call);
+        return answerUnpaidLookup(unpaidScript);
+      }
       if (call.path == ApiOperation.listRides.path) {
         listCalls.add(call);
         if (listScript.isEmpty) throw const NetworkUnavailable(NetworkFailure.unreachable);

@@ -97,6 +97,7 @@ Récapitulatif :
 | `/user/queue/dispatch/offers` | Chauffeur destinataire | `DISPATCH_OFFER`, `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED` |
 | `/topic/alerts/driver-records` | Gestionnaire de flotte, administrateur | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `DRIVER_LICENSE_EXPIRING`) |
 | `/topic/alerts/driver-activity` | Gestionnaire de flotte seulement | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et `HELD_DRIVER_ACTIONS`) |
+| `/topic/alerts/refunds` | Support seulement (contrat 3.38.0) | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `REFUND_UNCONFIRMED`) |
 
 Rôles du back-office : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 
@@ -206,7 +207,7 @@ Un `RIDE_UPDATED` ne change pas `version` (aucune transition de statut) mais fai
 
 - **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 - **Émission** : création d'une alerte (`ALERT_RAISED`) et tout changement de statut, de position ou d'escalade (`ALERT_UPDATED` : accusé de réception, fermeture automatique, SMS d'escalade envoyé).
-- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE` et, depuis le contrat 3.29.0, `HELD_SAFETY_ALERT` (alerte de sécurité gardée sur le téléphone, ADR 0093 acceptée). Les alertes réservées à certains rôles ne passent jamais par cette destination : `DRIVER_LICENSE_EXPIRING`, qui touche au dossier chauffeur, passe uniquement par `/topic/alerts/driver-records` (section 3.7) ; `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et `HELD_DRIVER_ACTIONS` (contrat 3.28.0), qui touchent au contrôle de l'activité des chauffeurs salariés, passent uniquement par `/topic/alerts/driver-activity` (section 3.8).
+- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE` et, depuis le contrat 3.29.0, `HELD_SAFETY_ALERT` (alerte de sécurité gardée sur le téléphone, ADR 0093 acceptée). Les alertes réservées à certains rôles ne passent jamais par cette destination : `DRIVER_LICENSE_EXPIRING`, qui touche au dossier chauffeur, passe uniquement par `/topic/alerts/driver-records` (section 3.7) ; `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et `HELD_DRIVER_ACTIONS` (contrat 3.28.0), qui touchent au contrôle de l'activité des chauffeurs salariés, passent uniquement par `/topic/alerts/driver-activity` (section 3.8) ; `REFUND_UNCONFIRMED` (contrat 3.38.0), remboursement Wave à vérifier par le support, passe uniquement par `/topic/alerts/refunds` (section 3.9).
 - **Usage** : bandeau d'alertes et signal sonore ou visuel du back-office. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, qui ne renvoie à chaque rôle que les alertes qu'il peut voir.
 - Une alerte de sécurité (`SAFETY`) doit être accusée par `POST /api/v1/alerts/{alertId}/acknowledge` ; la réception du message WebSocket ne vaut pas accusé de réception. Il en va de même d'une alerte de sécurité gardée perdue (`HELD_SAFETY_ALERT` en attente d'accusé, ci-dessous).
 
@@ -506,8 +507,8 @@ Type `PAYMENT_STATUS_CHANGED` :
 | --- | --- | --- |
 | Confirmation tardive par le fournisseur d'un paiement Wave `CANCELLED` (le chauffeur a encaissé en espèces ou déclaré un paiement par le QR fixe du marchand entre-temps) ou `EXPIRED` | Passe à `SUCCEEDED`, mis en rapprochement pour le support (L1-PAY-02) | `PAYMENT_STATUS_CHANGED`, avec `data.payment` à jour |
 | Demande de remboursement fournisseur créée (`PENDING`, L1-PAY-03) | `pendingRefundAmountXof` augmenté du montant réservé, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1 : l'état se relit par `getPayment` ou `listRidePayments`, fusionné par la règle 4 |
-| Demande de remboursement fournisseur restée sans réponse (`UNCONFIRMED`, « à vérifier », contrat 3.37.0) | Aucun : la réservation reste dans `pendingRefundAmountXof`, `revision` inchangée | Aucun message au lot 1, même relecture |
-| Remboursement fournisseur abouti ou échoué (depuis `PENDING` ou `UNCONFIRMED`, par la réponse de Wave à la demande, à un renvoi de la même demande par le cœur ou par sa notification ; contrat 3.37.0) | Réussi : montant réservé transféré de `pendingRefundAmountXof` vers `refundedAmountXof` ; échoué (refus explicite du fournisseur, ou demande dont il est certain qu'elle n'est pas partie) : réservation libérée | Aucun message au lot 1, même relecture |
+| Demande de remboursement fournisseur restée sans réponse (`UNCONFIRMED`, « à vérifier », contrat 3.37.0), y compris après le dernier renvoi par le cœur, quand l'alerte `REFUND_UNCONFIRMED` est levée au support (contrat 3.38.0, section 3.9) | Aucun : la réservation reste dans `pendingRefundAmountXof`, `revision` inchangée | Aucun message au lot 1, même relecture |
+| Remboursement fournisseur abouti ou échoué (depuis `PENDING` ou `UNCONFIRMED`, par la réponse de Wave à la demande, à un renvoi de la même demande par le cœur ou par sa notification ; contrat 3.37.0 ; ou, depuis 3.38.0, par l'issue notée par le support, `recordRefundOutcome`) | Réussi : montant réservé transféré de `pendingRefundAmountXof` vers `refundedAmountXof` ; échoué (refus explicite du fournisseur, ou demande dont il est certain qu'elle n'est pas partie) : réservation libérée | Aucun message au lot 1, même relecture |
 | Remboursement manuel (immédiatement réussi) | `refundedAmountXof` mis à jour, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1, même relecture |
 
 Exemple, pour une autre course payée en espèces pendant que le paiement Wave était en attente : le paiement Wave est créé `PENDING` (révision 1), puis annulé par l'encaissement en espèces (`CANCELLED`, révision 2) ; la confirmation tardive de Wave le passe `SUCCEEDED` (révision 3), et le remboursement manuel saisi par le support porte `refundedAmountXof` à 500 (révision 4). Un client qui connaît la révision 2 applique la 3 puis la 4 ; une réponse REST en retard qui porte encore la révision 2 ou 3 est ignorée. Le dernier paiement de la course reste l'encaissement en espèces : la confirmation tardive ne modifie pas la course, `data.revision` est sa révision courante et `data.ride` est ignoré par la règle 3, tandis que `data.payment` est appliqué par la règle 4.
@@ -692,6 +693,16 @@ Type `RIDE_ASSIGNED` :
 
 Les valeurs de l'exemple (positions, heures) sont fictives.
 
+### 3.9 `/topic/alerts/refunds` — remboursements à vérifier pour le support
+
+Depuis le contrat 3.38.0 (L1-PAY-03 ; réponse du product owner titulaire à la question 145, point (d), 29 décembre 2026, issue #813).
+
+- **Abonnés autorisés** : `SUPPORT` seulement (question 146 de `README.md` : ouverture à `ADMIN` non décidée).
+- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `REFUND_UNCONFIRMED`, même format qu'en section 3.3. `ALERT_RAISED` quand le dernier renvoi d'un remboursement Wave par le cœur reste sans réponse (`Refund.supportCheckRequiredAt` renseigné ; le remboursement reste `UNCONFIRMED`, sa réservation gardée, `409 REFUND_PENDING` maintenu) ; `ALERT_UPDATED` à la fermeture (`RESOLVED`), quand le remboursement sort de `UNCONFIRMED` : issue notée par le support (`recordRefundOutcome`) ou réponse tardive de Wave. Ces alertes ne sont publiées sur aucune autre destination, jamais sur `/topic/alerts`.
+- **Contenu** : `refundId` et `rideId` seuls ; `vehicle`, `driver`, `shiftId`, `position`, `raisedBy`, `passenger` et les champs des autres types valent `null`. Jamais le numéro du passager, ni une donnée de son compte Wave, ni un montant, ni le motif du remboursement. Le support relit le remboursement par `getRefund`.
+- **Usage** : bandeau d'alertes du support. L'état initial se charge par `GET /api/v1/alerts?status=OPEN`, qui ne renvoie ces alertes qu'au rôle `SUPPORT` (`listAlerts` et `getAlert` les filtrent pour les autres rôles). Aucun accusé de réception : l'alerte se ferme d'elle-même.
+- **Pourquoi une destination à part** : le courtier en mémoire ne filtre pas un même sujet selon le rôle de l'abonné ; le rapprochement d'un remboursement avec Wave revient au support, et les autres rôles du back-office n'ont pas à recevoir ces alertes.
+
 ## 4. Règles d'autorisation
 
 | Destination | `PASSENGER` | `DRIVER` | `OPERATOR` | `FLEET_MANAGER` | `SUPPORT` | `ADMIN` |
@@ -701,6 +712,7 @@ Les valeurs de l'exemple (positions, heures) sont fictives.
 | `/topic/alerts` | non | non | oui | oui | oui | oui |
 | `/topic/alerts/driver-records` | non | non | non | oui | non | oui |
 | `/topic/alerts/driver-activity` | non | non | non | oui | non | non |
+| `/topic/alerts/refunds` | non | non | non | non | oui | non |
 | `/topic/rides/{rideId}/status` | sa course | course attribuée | oui | oui | oui | non |
 | `/topic/rides/{rideId}/driver-position` | sa course, de `ACCEPTEE` à `EN_COURSE` | non | oui | oui | oui | non |
 | `/user/queue/dispatch/offers` | non | sa file | non | non | non | non |

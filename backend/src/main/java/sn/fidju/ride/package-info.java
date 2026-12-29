@@ -98,6 +98,11 @@
  * le calcul de {@code listDrivers}), {@code null} sous le seuil. {@code null} pour le chauffeur, pour une course sans
  * chauffeur, pour un chauffeur inconnu de l'annuaire et, pour le passager, dans tout autre statut.
  *
+ * <p>Partage du trajet (L1-RID-04, partie 1 ; issue #822) : {@code POST /api/v1/rides/{rideId}/share-links}
+ * ({@code createRideShareLink}, table {@code ride_share_links}, V72). Le SMS au proche passe par la SPI
+ * {@link sn.fidju.ride.RideShareLinkSms}, que {@code notification} implémente. Pas encore : {@code getSharedRide}, arrêt
+ * 15 minutes après la fin de la course, arrêt à la suppression du compte.
+ *
  * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur

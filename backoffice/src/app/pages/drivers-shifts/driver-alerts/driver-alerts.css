@@ -1,0 +1,38 @@
+/* Alertes chauffeurs : cartes de « Entretiens dus » ; ici seulement ce que la page n'a pas. */
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.count {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fj-black);
+  color: var(--fj-on-black);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* Lien présenté en bouton : libellé centré, sans soulignement. */
+.file-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* Avis « pas encore créées » détaché de la liste ou du bandeau vide. */
+.block > .alert {
+  margin: 0 0 16px;
+}
+
+/*
+ * Liste vide neutre tant que le cœur ne crée pas ces alertes : le vert dirait « tout va bien ».
+ * À retirer avec l'avis, par la pull request du cœur.
+ */
+.state-empty {
+  background: var(--fj-surface);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}

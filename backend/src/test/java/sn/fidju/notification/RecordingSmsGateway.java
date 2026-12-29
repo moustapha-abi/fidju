@@ -25,7 +25,7 @@ import sn.fidju.shared.PhoneNumber;
  */
 public final class RecordingSmsGateway implements SmsGateway {
 
-    /** SMS d'escalade remis à la passerelle. */
+    /** SMS d'escalade ou de reçu remis à la passerelle. */
     public record Sent(String recipient, String text) {
 
         @Override
@@ -42,6 +42,21 @@ public final class RecordingSmsGateway implements SmsGateway {
     private final AtomicBoolean armed = new AtomicBoolean();
     private volatile CountDownLatch entered = new CountDownLatch(1);
 
+    private final List<Sent> shareLinks = new CopyOnWriteArrayList<>();
+
+    /** SMS de partage du trajet remis, dans l'ordre. */
+    public List<Sent> shareLinks() {
+        return List.copyOf(shareLinks);
+    }
+
+    @Override
+    public void sendRideShareLink(PhoneNumber recipient, String text) {
+        if (failing.contains(recipient.value())) {
+            throw new SmsDeliveryException();
+        }
+        shareLinks.add(new Sent(recipient.value(), text));
+    }
+
     /** SMS d'escalade remis, dans l'ordre. */
     public List<Sent> sent() {
         return List.copyOf(sent);
@@ -50,6 +65,7 @@ public final class RecordingSmsGateway implements SmsGateway {
     /** Vide les envois, les échecs programmés et l'éventuel blocage. */
     public void reset() {
         sent.clear();
+        shareLinks.clear();
         failing.clear();
         armed.set(false);
         releaseBlockedSend();
@@ -97,6 +113,14 @@ public final class RecordingSmsGateway implements SmsGateway {
     @Override
     public void sendRideStep(PhoneNumber recipient, String text) {
         // Pas de SMS de course dans ces tests.
+    }
+
+    @Override
+    public void sendReceipt(PhoneNumber recipient, String text) {
+        if (failing.contains(recipient.value())) {
+            throw new SmsDeliveryException();
+        }
+        sent.add(new Sent(recipient.value(), text));
     }
 
     @Override
