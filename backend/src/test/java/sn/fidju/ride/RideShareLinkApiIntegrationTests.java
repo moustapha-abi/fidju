@@ -1,7 +1,10 @@
 package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -9,8 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -33,6 +38,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -76,6 +82,9 @@ class RideShareLinkApiIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private NamedParameterJdbcTemplate namedJdbc;
 
     @Autowired
     private RecordingSmsGateway sms;
@@ -165,6 +174,51 @@ class RideShareLinkApiIntegrationTests {
         create(passenger, ride, key, null)
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @Test
+    void onceTheLinkHasExpiredNoMemorisedResponseKeepsTheTokenNorTheUrl(CapturedOutput output) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        UUID key = UUID.randomUUID();
+        String first = create(passenger, ride, key, withPhone(RECIPIENT))
+                .andReturn().getResponse().getContentAsString();
+        // Un refus mémorisé de la même opération, sans échéance : la passe le laisse tel quel.
+        create(passenger, insertRide(passenger, "TERMINEE"), UUID.randomUUID(), null)
+                .andExpect(status().isConflict());
+        String token = JsonPath.read(first, "$.token");
+        String url = JsonPath.read(first, "$.url");
+        Instant expiresAt = Instant.parse(JsonPath.read(first, "$.expiresAt"));
+
+        assertThat(erasureAt(expiresAt.minusMillis(1)).erase()).isZero();
+        String replayedBefore = create(passenger, ride, key, withPhone(RECIPIENT))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replayedBefore).isEqualTo(first);
+        assertThat(memorised()).contains(token, url);
+
+        assertThat(erasureAt(expiresAt).erase()).isEqualTo(1);
+        assertThat(erasureAt(expiresAt).erase()).isZero();
+
+        assertThat(memorised()).doesNotContain(token).doesNotContain(url).contains("RIDE_NOT_ACTIVE");
+        assertReplayWithoutToken(ride, key, first);
+        assertThat(output.getAll()).doesNotContain(token);
+    }
+
+    /** Lien expiré mais réponse pas encore réécrite : le rejeu ne rend déjà plus le jeton. */
+    @Test
+    void aReplayAfterExpiryHidesTheTokenBeforeTheErasureRuns() throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        UUID key = UUID.randomUUID();
+        String first = create(passenger, ride, key, withPhone(RECIPIENT))
+                .andReturn().getResponse().getContentAsString();
+        String past = Instant.now().minusSeconds(1).toString();
+        jdbc.update(
+                "UPDATE fidju.ride_idempotent_requests SET response_body = CAST(jsonb_set("
+                        + "CAST(response_body AS jsonb), '{expiresAt}', to_jsonb(CAST(? AS text))) AS text)",
+                past);
+
+        String expired = JsonPath.parse(first).set("$.expiresAt", past).jsonString();
+        assertReplayWithoutToken(ride, key, expired);
     }
 
     @ParameterizedTest
@@ -320,6 +374,31 @@ class RideShareLinkApiIntegrationTests {
     }
 
     // ---------------------------------------------------------------- outils
+
+    /** Rejeu d'un lien expiré : mêmes code, échéance et {@code smsSent}, jeton remplacé, ni second lien ni second SMS. */
+    private void assertReplayWithoutToken(UUID ride, UUID key, String first) throws Exception {
+        String token = JsonPath.read(first, "$.token");
+        create(passenger, ride, key, withPhone(RECIPIENT))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(jsonPath("$.token").value(RideShareLinkResponseErasure.ERASED_TOKEN))
+                .andExpect(jsonPath("$.url")
+                        .value("https://suivi.example.test/" + RideShareLinkResponseErasure.ERASED_TOKEN))
+                .andExpect(jsonPath("$.expiresAt").value((String) JsonPath.read(first, "$.expiresAt")))
+                .andExpect(jsonPath("$.smsSent").value(true))
+                .andExpect(content().string(not(containsString(token))));
+        assertLinks(1);
+        assertThat(sms.shareLinks()).hasSize(1);
+    }
+
+    private RideShareLinkResponseErasure erasureAt(Instant now) {
+        return new RideShareLinkResponseErasure(namedJdbc, Clock.fixed(now, ZoneOffset.UTC));
+    }
+
+    /** Toutes les lignes mémorisées, toutes colonnes. */
+    private String memorised() {
+        return jdbc.queryForList("SELECT * FROM fidju.ride_idempotent_requests").toString();
+    }
 
     /**
      * Lance une création pendant qu'une autre transaction détient un verrou : {@code lock} le prend, puis, une fois la

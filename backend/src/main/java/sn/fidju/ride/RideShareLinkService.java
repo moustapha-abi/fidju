@@ -23,8 +23,10 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * Création d'un lien de partage du trajet ({@code createRideShareLink}, L1-RID-04, issue #822).
  *
- * <p>Jeton : 256 bits tirés de {@link SecureRandom}, en base64url (ADR 0015) ; la base n'en garde que le condensat
- * SHA-256. Échéance : création plus la durée de validité, fixée ici et jamais modifiée. L'arrêt anticipé, après la fin de
+ * <p>Jeton : 256 bits tirés de {@link SecureRandom}, en base64url (ADR 0015). La table des liens
+ * ({@code ride_share_links}) n'en garde que le condensat SHA-256. Une copie en clair, jeton et {@code url}, est dans la
+ * réponse mémorisée pour l'idempotence ({@code ride_idempotent_requests}) jusqu'à l'échéance, puis en est retirée
+ * ({@link RideShareLinkResponseErasure}, une passe par minute). Échéance : création plus la durée de validité, fixée ici et jamais modifiée. L'arrêt anticipé, après la fin de
  * la course, relève de la lecture ({@code getSharedRide}, pas encore réalisée).
  *
  * <p>Le SMS part pendant la requête (choix 135 A), après l'écriture du lien et avant la validation de la transaction : si
