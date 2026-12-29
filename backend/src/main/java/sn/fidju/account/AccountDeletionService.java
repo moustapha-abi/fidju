@@ -11,7 +11,9 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,6 +54,23 @@ class AccountDeletionService implements DeletionReplayAccess {
         this.properties = properties;
         this.events = events;
         this.clock = clock;
+    }
+
+    /**
+     * Au démarrage, une fois le délai de traitement réglé : les demandes enregistrées avant le réglage reçoivent leur
+     * échéance, comptée depuis {@code requestedAt} ({@code AccountDeletionRequest.erasureDueAt}).
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void completeErasureDueDates() {
+        if (properties.processingDelayDays() == null) {
+            return;
+        }
+        int completed = deletions.completeErasureDueDates(properties.processingDelayDays());
+        if (completed > 0) {
+            log.info("Échéance d'effacement fixée pour {} demande(s) enregistrée(s) avant le réglage du délai.",
+                    completed);
+        }
     }
 
     /** {@code getAccountDeletionTerms}. */

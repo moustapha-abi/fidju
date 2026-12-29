@@ -98,6 +98,9 @@ class AccountDeletionBackOfficeApiIntegrationTests {
     @Autowired
     private MutableClock clock;
 
+    @Autowired
+    private AccountDeletionService service;
+
     private final List<UUID> passengers = new ArrayList<>();
     private final List<UUID> rides = new ArrayList<>();
     private final UUID support = UUID.randomUUID();
@@ -291,6 +294,23 @@ class AccountDeletionBackOfficeApiIntegrationTests {
         clock.set(START.plus(Duration.ofDays(10)).plusSeconds(1));
         only(get(PATH).param("overdue", "true"), older);
         only(get(PATH).param("overdue", "false"), newer);
+    }
+
+    /** Demande enregistrée sans délai (échéance vide), puis cœur redémarré avec un délai de 10 jours. */
+    @Test
+    void aRequestRegisteredBeforeTheDelayWasSetGetsItsDueDate() throws Exception {
+        String request = id(as("SUPPORT", support, create(passenger, "REF-1", START)));
+        awaitDeliveries(passenger);
+        jdbc.update("UPDATE fidju.account_deletion_requests SET erasure_due_at = NULL");
+        clock.set(START.plus(Duration.ofDays(10)).plusSeconds(1));
+        as("SUPPORT", support, get(PATH).param("overdue", "true")).andExpect(jsonPath("$.items.length()").value(0));
+
+        service.completeErasureDueDates();
+
+        as("SUPPORT", support, get(PATH + "/{id}", request))
+                .andExpect(jsonPath("$.erasureDueAt").value("2027-01-07T10:15:00Z"))
+                .andExpect(jsonPath("$.overdue").value(true));
+        only(get(PATH).param("overdue", "true"), request);
     }
 
     @Test

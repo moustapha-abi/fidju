@@ -100,6 +100,17 @@ class AccountDeletionRepository {
         return id;
     }
 
+    /**
+     * Donne leur échéance, {@code requestedAt} plus {@code delayDays} jours, aux demandes non effacées qui n'en ont pas,
+     * et rend leur nombre. Une échéance déjà fixée ne change pas.
+     */
+    int completeErasureDueDates(int delayDays) {
+        return jdbc.update("UPDATE fidju.account_deletion_requests"
+                        + " SET erasure_due_at = requested_at + :days * INTERVAL '24 hours'"
+                        + " WHERE erasure_due_at IS NULL AND status <> 'DATA_ERASED'",
+                new MapSqlParameterSource("days", delayDays));
+    }
+
     /** Demande de cet identifiant, pour le suivi. */
     Optional<Tracked> find(UUID id) {
         return jdbc.query(TRACKED + " WHERE r.id = :id", new MapSqlParameterSource("id", id),
