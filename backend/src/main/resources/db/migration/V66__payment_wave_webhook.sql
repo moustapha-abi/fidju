@@ -40,4 +40,4 @@ CREATE INDEX payments_reconciliation_idx ON payments (reconciliation_required_at
 
 COMMENT ON COLUMN payments.failure_reason IS 'Code d''échec donné par le fournisseur (Payment.failureReason).';
 COMMENT ON COLUMN payments.reconciliation_required_at IS
-    'Paiement à rapprocher par le support (succès reçu hors de l''attente), heure de la mise en rapprochement.';
+    'Paiement à rapprocher par le support (succès reçu hors de l''attente ou d''un autre montant), heure de la mise en rapprochement.';

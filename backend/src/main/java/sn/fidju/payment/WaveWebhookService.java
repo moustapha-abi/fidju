@@ -72,11 +72,13 @@ class WaveWebhookService {
         if (event.amountXof() != payment.amountXof() || !CURRENCY.equals(event.currency())) {
             log.warn(
                     "Événement Wave {} : montant ou devise différents du paiement {} ({} annoncés, {} XOF attendus) ;"
-                            + " rien n'est appliqué.",
+                            + " rien n'est appliqué, à rapprocher par le support.",
                     event.id(),
                     payment.id(),
                     event.amountXof(),
                     payment.amountXof());
+            // Un succès signé signale un débit possible.
+            payments.requireReconciliation(payment.id(), now);
             return Outcome.AMOUNT_MISMATCH;
         }
         if (payment.status() == PaymentStatus.SUCCEEDED) {

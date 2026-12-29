@@ -1094,12 +1094,12 @@ Le format de la charge utile est **supposé** (compte marchand non ouvert, L0-H3
 - Un identifiant d'événement déjà reçu : `200` avec `duplicate: true`, rien n'est refait
   (`payment_wave_webhook_events`, suite donnée dans `outcome`).
 - Succès au montant du paiement et en XOF : paiement `SUCCEEDED`, course `PAYEE`, messages `PAYMENT_STATUS_CHANGED`,
-  `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED`. Montant ou devise différents : rien n'est appliqué (`AMOUNT_MISMATCH`).
+  `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED`. Montant ou devise différents : rien n'est appliqué (`AMOUNT_MISMATCH`), mais le paiement est mis en rapprochement (un débit est possible).
 - Succès d'un paiement `CANCELLED`, `EXPIRED` ou `FAILED` : paiement `SUCCEEDED`, mis en rapprochement
   (`payments.reconciliation_required_at`, aucune route ne le montre encore).
 - Échec : paiement `FAILED` avec son code dans `failureReason`, la course reste `TERMINEE`.
 
-À rapprocher à la main : événements `AMOUNT_MISMATCH` et `UNKNOWN_SESSION`, paiements marqués.
+À rapprocher à la main : paiements marqués et événements `UNKNOWN_SESSION`.
 
 ### Réglage du paiement Wave par QR fixe (L1-RID-03, issue #634 ; ADR 0089 ; contrat 3.26.0)
 
@@ -1366,7 +1366,7 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | Test | Vérifie |
 | --- | --- |
 | `payment.WaveSignatureVerifierTests`, `payment.WaveWebhookEventTests` | signature `Wave-Signature` (secret, corps, tolérance, en-tête absent ou mal formé, sans secret) et lecture de la charge utile supposée ; sans base |
-| `payment.WaveWebhookApiIntegrationTests` | `receiveWaveWebhook` sur la vraie base : succès et doublon, signature fausse, absente ou trop ancienne, montant ou devise différents, succès après un encaissement ou une session expirée, échec puis succès, session ou type inconnus |
+| `payment.WaveWebhookApiIntegrationTests` | `receiveWaveWebhook` sur la vraie base : succès et doublon, signature fausse, absente ou trop ancienne, montant ou devise différents, deux livraisons simultanées, succès après un encaissement ou une session expirée, échec puis succès, session ou type inconnus |
 | `FidjuApplicationTests` | le contexte Spring démarre sur la base de test : migrations appliquées, schéma validé par Hibernate |
 | `shared.IdGeneratorTests` | UUID version 7, variante RFC, heure de création incluse, strictement croissants (même dans une milliseconde), uniques entre fils d'exécution |
 | `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat, caractères de contrôle refusés), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; révocation (heure du cœur, association gardée, date de la première révocation gardée, `404`), association d'une tablette révoquée refusée avant les autres règles, dissociation admise ; sans base ; relevé initial écrit à la création (valeur, auteur `FLEET_MANAGER` ou `ADMIN`, heure de création, 0 km), rien d'écrit sans auteur identifié, sur une immatriculation prise ou un champ invalide |

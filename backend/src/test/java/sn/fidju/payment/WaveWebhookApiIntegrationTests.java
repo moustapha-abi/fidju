@@ -2,6 +2,8 @@ package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mockingDetails;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,10 +11,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
@@ -27,12 +37,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.shared.RealtimeMessage;
 
 /**
  * {@code receiveWaveWebhook} de bout en bout (L1-PAY-02) : sécurité réelle, vraie base PostgreSQL (Testcontainers), faux
@@ -61,6 +74,9 @@ class WaveWebhookApiIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @MockitoSpyBean
+    private SimpMessagingTemplate broker;
 
     private UUID passenger;
     private UUID driver;
@@ -133,6 +149,59 @@ class WaveWebhookApiIntegrationTests {
     }
 
     @Test
+    void twoSimultaneousDeliveriesOfTheSameEventPayTheRideOnce() throws Exception {
+        UUID ride = pendingRide();
+        String body = success("EV_" + ride, ride, "500", "XOF");
+        clearInvocations(broker);
+        ExecutorService deliveries = Executors.newFixedThreadPool(2);
+        // La course est retenue par une autre transaction : la première livraison attend sur elle, la seconde sur
+        // l'identifiant d'événement de la première. Les deux sont alors en cours en même temps.
+        try (Connection lock = sn.fidju.TestDatabase.owner().getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (PreparedStatement statement =
+                    lock.prepareStatement("SELECT id FROM fidju.rides WHERE id = ? FOR UPDATE")) {
+                statement.setObject(1, ride);
+                statement.execute();
+            }
+            Future<String> first = deliveries.submit(() -> acknowledgement(body));
+            Future<String> second = deliveries.submit(() -> acknowledgement(body));
+            await().atMost(Duration.ofSeconds(10))
+                    .until(() -> sn.fidju.TestDatabase.owner()
+                                    .queryForObject(
+                                            "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted",
+                                            Integer.class)
+                            >= 2);
+            lock.rollback();
+
+            assertThat(List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(
+                            "{\"received\":true,\"duplicate\":false}", "{\"received\":true,\"duplicate\":true}");
+        } finally {
+            deliveries.shutdownNow();
+        }
+
+        assertThat(paymentsOf(ride)).containsExactly("WAVE:SUCCEEDED:2:false");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.ride_events WHERE ride_id = ? AND to_status = 'PAYEE'",
+                        Integer.class,
+                        ride))
+                .isEqualTo(1);
+        // Un message PAYMENT_RECEIVED, envoyé sous plusieurs vues avec le même identifiant.
+        assertThat(mockingDetails(broker).getInvocations().stream()
+                        .flatMap(invocation -> Arrays.stream(invocation.getArguments()))
+                        .filter(RealtimeMessage.class::isInstance)
+                        .map(RealtimeMessage.class::cast)
+                        .filter(message -> message.type().equals("PAYMENT_RECEIVED"))
+                        .map(RealtimeMessage::messageId)
+                        .distinct())
+                .hasSize(1);
+    }
+
+    private String acknowledgement(String body) throws Exception {
+        return deliver(body).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
     void aMissingWrongOrOldSignatureProcessesNothing() throws Exception {
         UUID ride = pendingRide();
         String body = success("EV_" + ride, ride, "500", "XOF");
@@ -168,7 +237,7 @@ class WaveWebhookApiIntegrationTests {
 
         deliver(success("EV_" + ride, ride, amount, currency)).andExpect(status().isOk());
 
-        assertThat(paymentsOf(ride)).containsExactly("WAVE:PENDING:1:false");
+        assertThat(paymentsOf(ride)).containsExactly("WAVE:PENDING:1:true");
         assertThat(rideStatus(ride)).isEqualTo("TERMINEE");
         assertThat(outcome("EV_" + ride)).isEqualTo("AMOUNT_MISMATCH");
     }

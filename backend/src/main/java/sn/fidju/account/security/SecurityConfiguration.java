@@ -464,7 +464,8 @@ class SecurityConfiguration {
 
     /**
      * Notification serveur de Wave ({@code receiveWaveWebhook}, {@code x-roles} vide) : sans jeton, en {@code POST} au
-     * chemin exact ; la signature du corps est vérifiée par le module {@code payment}.
+     * chemin exact ; la signature du corps est vérifiée par le module {@code payment}. Un appel portant un jeton, quel
+     * que soit son rôle, est refusé ({@code 403}).
      */
     static final String WAVE_WEBHOOK_PATH = "/api/v1/payments/webhooks/wave";
 
@@ -590,7 +591,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
                         .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
                         // Notification de Wave : Wave n'a pas de jeton, la signature HMAC fait foi.
-                        .requestMatchers(HttpMethod.POST, WAVE_WEBHOOK_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, WAVE_WEBHOOK_PATH).access(withoutTokenOnly())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -825,6 +826,14 @@ class SecurityConfiguration {
             boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
             return new AuthorizationDecision(withoutAccount
                     && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
+        };
+    }
+
+    /** Règle d'une route appelée par un serveur sans compte : tout appel authentifié est refusé. */
+    static AuthorizationManager<RequestAuthorizationContext> withoutTokenOnly() {
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
         };
     }
 
