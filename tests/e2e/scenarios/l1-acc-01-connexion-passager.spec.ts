@@ -246,8 +246,8 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     // Session hors ligne (ADR 0086) : le jeton de renouvellement est un jeton « Offline ».
     expect(revendicationsDuJeton(jetons.refreshToken)['typ'], 'type du jeton de renouvellement').toBe('Offline');
 
-    // Lecture authentifiée du cœur avec ce jeton : listRides (« Mes courses »). getMyProfile n'est pas servi par le
-    // cœur : voir le test « getMyProfile » plus bas (écart n° 2 de README, section 6.16).
+    // Lecture authentifiée du cœur avec ce jeton : listRides (« Mes courses »). getMyProfile refuse encore le passager
+    // (403) : voir le test « getMyProfile » plus bas (écart n° 2 de README, section 6.16).
     const courses = await client.lire<PageDeCourses>('/api/v1/rides', jetons.accessToken);
     expect(courses.statut, `listRides : ${detail(courses)}`).toBe(200);
     exiger(Array.isArray(courses.corps.items) && courses.corps.items.length === 0, 'un passager neuf n\'a aucune course');
@@ -315,15 +315,16 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     expect(await admin.compterUtilisateursDuRole('PASSENGER'), 'aucun compte PASSENGER de plus côté Keycloak').toBe(comptes);
   });
 
-  test('getMyProfile (contrat) — ÉCART CONNU : la route n\'est pas servie par le cœur, réponse attendue 404', async () => {
-    // `GET /api/v1/me` est au contrat (`getMyProfile`, rôles dont PASSENGER) mais le cœur ne le sert pas encore (Spring
-    // répond 404 `Not Found`). Le test attend EXPLICITEMENT ce 404 : le jour où la route existe il devient rouge, et il
-    // faut le remplacer par les attentes du contrat (200, id = userId, rôle PASSENGER seul, numéro du passager).
-    // README, section 6.16, écart n° 2.
+  test('getMyProfile (contrat) — ÉCART CONNU : la route est servie, mais refusée au passager, réponse attendue 403', async () => {
+    // `GET /api/v1/me` est au contrat (`getMyProfile`, rôles dont PASSENGER). Le cœur la sert depuis la PR #881 pour les
+    // rôles du personnel, mais refuse encore le passager (403) tant que la question 92 de docs/api/README.md (langue d'un
+    // passager sans langue) et la note du passager ne sont pas tranchées (choix ME1 de la PR #881). Le test attend
+    // EXPLICITEMENT ce 403 : le jour où le passager est servi il devient rouge, et il faut le remplacer par les attentes
+    // du contrat (200, id = userId, rôle PASSENGER seul, numéro du passager). README, section 6.16, écart n° 2.
     exiger(premiere !== undefined, 'dépend du critère 1');
     const depart = premiere as Jetons;
     const profil = await client.lire<Profil>('/api/v1/me', depart.accessToken);
-    expect(profil.statut, 'GET /api/v1/me : 404 attendu tant que le cœur ne sert pas la route (écart n° 2) ; si la route est servie, remplacer ce test par les attentes du contrat').toBe(404);
+    expect(profil.statut, 'GET /api/v1/me : 403 attendu tant que le passager n\'est pas servi (écart n° 2, choix ME1 de #881) ; si le passager est servi, remplacer ce test par les attentes du contrat').toBe(403);
   });
 
   test('critère 4a — refus : code faux, code inconnu ou mal formé, code déjà consommé', async () => {
