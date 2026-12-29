@@ -21,6 +21,7 @@
     "paymentSettings": "Paramètres de paiement",
     "safetySettings": "Paramètres d'escalade des alertes",
     "trackingSettings": "Paramètres de suivi",
+    "driverSettings": "Paramètres des chauffeurs",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -775,6 +776,44 @@
     "notice": {
       "saved": "Paramètres enregistrés. Ils s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine mise à jour de la configuration.",
       "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
+  "driverSettings": {
+    "intro": "Le préavis d'expiration du permis des chauffeurs et la tolérance de prise de service par rapport au planning. Seul l'administrateur les saisit\u00a0; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des paramètres…",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "licenseNotice": "Préavis d'expiration du permis",
+      "shiftTolerance": "Tolérance de prise de service",
+      "days": "{{value}}\u00a0j",
+      "minutes": "{{value}}\u00a0min"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Ni le préavis d'expiration du permis ni la tolérance de prise de service n'ont encore été saisis. FIDJU ne propose aucune valeur par défaut.",
+      "readOnly": "Seul l'administrateur saisit ces paramètres."
+    },
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "licenseNotice": "Préavis du permis, en jours",
+      "licenseNoticeHelp": "Nombre de jours avant l'expiration du permis à partir duquel une alerte est créée. 1\u00a0jour au moins.",
+      "shiftTolerance": "Tolérance, en minutes",
+      "shiftToleranceHelp": "Écart admis entre l'ouverture du service et le créneau du planning avant que la prise de service soit hors planning. 0\u00a0minute au moins.",
+      "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
+      "effect": "La tolérance vaut pour les prises de service reçues après l'enregistrement\u00a0; un service déjà ouvert n'est pas réévalué.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez les deux valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus\u00a0: vérifiez-les ci-dessous."
     },
     "errors": {
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."

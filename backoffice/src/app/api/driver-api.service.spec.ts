@@ -459,4 +459,42 @@ describe('DriverApi', () => {
       expect((await result).shift.vehicle.plateNumber).toBe('DEMO-ZG-01');
     });
   });
+
+  describe('paramètres du module chauffeurs', () => {
+    const URL = '/api/v1/admin/driver/settings';
+    // Valeurs d'exemple : aucune n'est décidée ni recommandée.
+    const SAMPLE = { licenseExpiryNoticeDays: 11, plannedShiftToleranceMinutes: 22 };
+
+    it('lit les paramètres (getDriverSettings)', async () => {
+      const result = firstValueFrom(api.getDriverSettings());
+
+      const request = http.expectOne(URL);
+      expect(request.request.method).toBe('GET');
+      request.flush(SAMPLE);
+
+      expect(await result).toEqual(SAMPLE);
+    });
+
+    it('envoie les deux valeurs avec la clé d’idempotence (updateDriverSettings)', async () => {
+      const result = firstValueFrom(api.updateDriverSettings(SAMPLE, 'cle-1'));
+
+      const request = http.expectOne(URL);
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual(SAMPLE);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+      request.flush(SAMPLE);
+
+      expect(await result).toEqual({ settings: SAMPLE, replayed: false });
+    });
+
+    it('signale une réponse rejouée et n’envoie pas d’en-tête sans clé', async () => {
+      const result = firstValueFrom(api.updateDriverSettings(SAMPLE));
+
+      const request = http.expectOne(URL);
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush(SAMPLE, { headers: { 'Idempotent-Replayed': 'true' } });
+
+      expect((await result).replayed).toBe(true);
+    });
+  });
 });
