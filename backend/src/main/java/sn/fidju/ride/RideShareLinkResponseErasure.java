@@ -3,15 +3,19 @@ package sn.fidju.ride;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 
 /**
  * Retrait du jeton et de l'{@code url} de la réponse mémorisée de {@code createRideShareLink}, une fois le lien expiré
@@ -22,11 +26,13 @@ import org.springframework.stereotype.Component;
  * restent. La ligne n'est pas supprimée : un renvoi avec la même clé reste un rejeu, sans second lien ni second SMS. Elle
  * part avec les autres réponses du module ({@link RideIdempotentResponsePurge}).
  *
- * <p>Deux passages : la base est réécrite une fois par minute, et un rejeu reçu après l'échéance ne rend plus le jeton,
- * même avant cette réécriture.
+ * <p>Deux passages : la base est réécrite à chaque pause ({@link RideShareLinkErasureScheduleProperties}, une minute par
+ * défaut), et un rejeu reçu après l'échéance ne rend plus le jeton, même avant cette réécriture.
  */
-@Component
-class RideShareLinkResponseErasure {
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+@EnableConfigurationProperties(RideShareLinkErasureScheduleProperties.class)
+class RideShareLinkResponseErasure implements SchedulingConfigurer {
 
     static final String OPERATION = "createRideShareLink";
 
@@ -56,15 +62,18 @@ class RideShareLinkResponseErasure {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
+    private final Duration interval;
 
-    RideShareLinkResponseErasure(NamedParameterJdbcTemplate jdbc, Clock clock) {
+    RideShareLinkResponseErasure(
+            NamedParameterJdbcTemplate jdbc, Clock clock, RideShareLinkErasureScheduleProperties properties) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.interval = properties.responseErasureInterval();
     }
 
-    @Scheduled(initialDelay = 1, fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
-    public void eraseOnSchedule() {
-        erase();
+    @Override
+    public void configureTasks(ScheduledTaskRegistrar registrar) {
+        registrar.addFixedDelayTask(new FixedDelayTask(this::erase, interval, interval));
     }
 
     /**

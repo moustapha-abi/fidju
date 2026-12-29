@@ -214,8 +214,11 @@ class RideShareLinkApiIntegrationTests {
         String past = Instant.now().minusSeconds(1).toString();
         jdbc.update(
                 "UPDATE fidju.ride_idempotent_requests SET response_body = CAST(jsonb_set("
-                        + "CAST(response_body AS jsonb), '{expiresAt}', to_jsonb(CAST(? AS text))) AS text)",
-                past);
+                        + "CAST(response_body AS jsonb), '{expiresAt}', to_jsonb(CAST(? AS text))) AS text)"
+                        + " WHERE caller_id = ? AND idempotency_key = ?",
+                past,
+                passenger,
+                key);
 
         String expired = JsonPath.parse(first).set("$.expiresAt", past).jsonString();
         assertReplayWithoutToken(ride, key, expired);
@@ -392,7 +395,10 @@ class RideShareLinkApiIntegrationTests {
     }
 
     private RideShareLinkResponseErasure erasureAt(Instant now) {
-        return new RideShareLinkResponseErasure(namedJdbc, Clock.fixed(now, ZoneOffset.UTC));
+        return new RideShareLinkResponseErasure(
+                namedJdbc,
+                Clock.fixed(now, ZoneOffset.UTC),
+                new RideShareLinkErasureScheduleProperties(Duration.ofMinutes(1)));
     }
 
     /** Toutes les lignes mémorisées, toutes colonnes. */
