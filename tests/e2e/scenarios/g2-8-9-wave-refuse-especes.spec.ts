@@ -5,6 +5,7 @@ import { fermerLeService } from '../outils/caisse';
 import { lireConfig } from '../outils/config';
 import { attribuerEtTerminer } from '../outils/course-passager';
 import { expect, test } from '../outils/fixtures';
+import { lireJournalDepuis, tailleJournal } from '../outils/journal-coeur';
 import { exigerPileLocale } from '../outils/positions';
 import { type MessageTempsReel, type SessionStomp } from '../outils/stomp';
 import { corpsEchecWave, envoyerNotificationWave, signatureWave, type EchangeWave } from '../outils/wave-webhook';
@@ -28,13 +29,15 @@ import { corpsEchecWave, envoyerNotificationWave, signatureWave, type EchangeWav
  * pas échoir pendant le test. Le délai d'avant est remis en fin d'essai ; jamais saisi, la valeur d'essai reste en base
  * de développement.
  *
+ * Le secret d'essai est cherché dans les pièces et dans la partie du journal du cœur écrite pendant le cas (exigé en CI).
+ *
  * Preuves : JRN-API (par compte), JRN-WAVE (notifications, sans signature), TRAMES (`/topic/rides/{rideId}/status`).
  */
 
 const DELAI_D_ESSAI_SECONDES = 600;
 const PARAMETRES = '/api/v1/admin/payment/settings';
 const PAUSE_ABSENCE_MS = 3_000;
-/** Code de la liste connue du cœur (`last_payment_error.code`). */
+/** Code de la liste connue du cœur (`last_payment_error.code`), envoyé dans la notification. */
 const CODE_DE_REFUS = 'insufficient-funds';
 
 interface ParametresPaiement {
@@ -100,6 +103,8 @@ test.describe('Critères 2 et 7 — paiement Wave refusé puis espèces', () => 
       scene,
     }, testInfo) => {
       test.setTimeout(120_000);
+      // Avant toute écriture : pile de développement seulement.
+      exigerPileLocale(lireConfig());
       const secret = secretDEssai();
       const { operateur, decor } = scene;
       const passager = scene.client('passager-test');
@@ -107,6 +112,14 @@ test.describe('Critères 2 et 7 — paiement Wave refusé puis espèces', () => 
       const gestionnaire = scene.client('gestionnaire-test');
       const { api, identite, service } = await scene.chauffeur();
       const notifications: EchangeWave[] = [];
+      const cheminJournal = lireConfig().journalCoeur;
+      if (process.env['CI']) {
+        expect(cheminJournal, 'FIDJU_E2E_JOURNAL_COEUR est exigé en CI').toBeTruthy();
+      }
+      if (!cheminJournal) {
+        testInfo.annotations.push({ type: 'non joué', description: 'journal du cœur absent : rien n\'y est vérifié' });
+      }
+      const debutJournal = cheminJournal ? tailleJournal(cheminJournal) : 0;
 
       const avant = await admin.get<ParametresPaiement>(PARAMETRES);
       expect(avant.statut, `getPaymentSettings : ${JSON.stringify(avant.corps)}`).toBe(200);
@@ -189,7 +202,9 @@ test.describe('Critères 2 et 7 — paiement Wave refusé puis espèces', () => 
           const lu = await passager.lirePaiement(wave.id);
           expect(lu.statut, JSON.stringify(lu.corps)).toBe(200);
           const echoue = lu.corps as PaiementEnLigne;
-          expect([echoue.status, echoue.failureReason, echoue.checkoutUrl ?? null]).toEqual(['FAILED', CODE_DE_REFUS, null]);
+          expect([echoue.status, echoue.checkoutUrl ?? null]).toEqual(['FAILED', null]);
+          // Valeur non figée : le contrat demande un « motif lisible » (écart noté au README, section 6.29).
+          expect(echoue.failureReason, 'motif d\'échec renseigné').toBeTruthy();
           expect(echoue.revision).toBe((wave.revision ?? 0) + 1);
           expect((await paiementsDe(passager, rideId)).map((p) => [p.id, p.status])).toEqual([[wave.id, 'FAILED']]);
 
@@ -293,6 +308,11 @@ test.describe('Critères 2 et 7 — paiement Wave refusé puis espèces', () => 
           notifications,
         ]);
         expect(rendu.includes(secret), 'secret dans les pièces').toBe(false);
+        if (cheminJournal) {
+          const lignes = lireJournalDepuis(cheminJournal, debutJournal);
+          expect(lignes.includes(evenement), 'témoin : la notification est au journal lu').toBe(true);
+          expect(lignes.includes(secret), 'secret au journal du cœur').toBe(false);
+        }
       } finally {
         await testInfo.attach('JRN-WAVE', {
           body: JSON.stringify(notifications, null, 2),

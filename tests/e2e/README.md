@@ -785,6 +785,8 @@ Section numérotée 6.19 : la 6.17 est prise par la tranche « plusieurs chauffe
 
 - **Fichiers.** `scenarios/g2-8-9-wave-refuse-especes.spec.ts`, trois cas : course prévue `WAVE` et course prévue en espèces payée en ligne (espèces, puis fermeture) ; course prévue `WAVE` fermée dès le refus, avant l'échéance, puis encaissée, remise encore à valider. `corpsEchecWave` dans `outils/wave-webhook.ts`.
 - **Faux fournisseur et secret d'essai** : ceux des sections 6.26 et 6.28. Notification `checkout.session.payment_failed`, code `insufficient-funds` : format **supposé par le cœur** (`backend/README.md`), non prouvé contre Wave réel (L0-H3, #12).
+- **Écart contrat et cœur, non tranché (suite hors PR).** Le contrat décrit `Payment.failureReason` comme un « motif lisible d'échec, sans donnée sensible » ; le cœur rend le code Wave brut (`insufficient-funds`, `backend/README.md`). Le scénario vérifie seulement que le motif est renseigné, sans figer sa valeur.
+- **Secret.** Cherché dans les pièces et dans la partie du journal du cœur écrite pendant chaque cas (journal exigé en CI ; absent en local, noté « non joué »).
 - **Ce que dit le contrat après le refus.** `FAILED` n'est plus en attente : `closeShift` est accepté, course encore non payée comprise ; la remise ne compte que les espèces, et un encaissement fait ensuite la recalcule tant qu'elle n'est pas validée.
 - **Comptes.** `passager-test`, le chauffeur du préalable P2, `gestionnaire-test`, `admin-test`. Aucun compte ni numéro ajouté.
 - **Délai d'essai : 600 s** (cas `WAVE`), sans règle métier ; la valeur réelle est à saisir par le titulaire (L1-PAY-02). Le délai d'avant est remis en fin d'essai.
