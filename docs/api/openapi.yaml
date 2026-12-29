@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.34.0
+  version: 3.35.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -533,12 +533,22 @@ tags:
 
       **Codes promotionnels** (L1-PRC-02, ADR 0013) : l'administrateur crée des codes (réduction en
       francs CFA entiers ou en pourcentage, période de validité, nombre d'usages total et par
-      passager). Le passager, ou l'opérateur pour le client qui appelle, saisit le code au moment de
-      l'estimation : la réduction s'affiche avant la commande. Le prix annoncé reste le tarif en
-      vigueur ; la réduction est portée à part.
+      passager, ces trois limites facultatives). Le passager, ou l'opérateur pour le client qui
+      appelle, saisit le code au moment de l'estimation : la réduction s'affiche avant la commande.
+      Le prix annoncé reste le tarif en vigueur ; la réduction est portée à part. Un code a de 6 à
+      30 lettres, chiffres ou tirets, enregistré en majuscules (question 126 de `docs/api/README.md`,
+      tranchée le 28 décembre 2026 ; depuis 3.35.0).
 
-      - `discountXof` : réduction, au plus égale au prix annoncé. Pour une réduction en pourcentage,
-        `prix annoncé × pourcentage / 100`, arrondi au franc inférieur.
+      - **Pas de course gratuite** (question 127 de `docs/api/README.md`, tranchée le 28 décembre
+        2026 par le product owner titulaire ; depuis 3.35.0) : la réduction appliquée est toujours
+        strictement inférieure au prix annoncé, et le passager paie au moins 1 FCFA, sans autre
+        minimum. À la création et à la modification d'un code, un pourcentage va de 1 à 99, et un
+        montant fixe égal ou supérieur au tarif en vigueur est refusé (`400 VALIDATION_ERROR`,
+        `createPromoCode`, `updatePromoCode`).
+      - `discountXof` : réduction, au plus égale au prix annoncé moins 1 FCFA. Pour une réduction en
+        pourcentage, `prix annoncé × pourcentage / 100`, arrondi au franc inférieur. Pour un montant
+        fixe, le montant du code, ramené au prix annoncé moins 1 FCFA si le tarif a baissé depuis la
+        création du code (le code n'est pas refusé pour autant).
       - `amountDueXof` : montant dû = `announcedPriceXof - discountXof`. C'est le montant demandé
         au paiement mobile, attendu à l'encaissement en espèces et compté dans la caisse attendue.
       - L'usage est enregistré à la création de la course (journal `listPromoCodeRedemptions`) et
@@ -625,8 +635,10 @@ tags:
       6. **Après paiement** : reçu (`getRideReceipt`, `sendRideReceiptSms`, L1-PAY-04) et, si
          besoin, remboursement par le support ou l'administrateur (`createRefund`, L1-PAY-03).
 
-      Si le montant dû est nul (réduction égale au prix annoncé), la course passe directement de
-      `TERMINEE` à `PAYEE` à la fin de la course, sans paiement.
+      Si le montant dû est nul, la course passe directement de `TERMINEE` à `PAYEE` à la fin de la
+      course, sans paiement. Depuis 3.35.0, un code promotionnel ne rend jamais le montant dû nul
+      (question 127 de `docs/api/README.md` : pas de course gratuite, montant dû d'au moins 1 FCFA) ;
+      la règle reste écrite pour toute course dont le montant dû serait nul.
 
       **Paiement Wave par le QR fixe du marchand** (ADR 0081, décision 1, qui complète l'ADR 0035,
       point 4 ; ADR 0082, décisions 1 et 2 ; L1-RID-03 ; depuis 3.21.0). Le QR fixe est un moyen
@@ -4403,7 +4415,10 @@ paths:
         peut saisir `promoCode`. Le code est vérifié (actif, dans sa période de validité, usages
         restants au total et pour ce passager) et l'estimation renvoie la réduction (`discountXof`)
         et le montant dû (`amountDueXof`), affichés avant la commande ; `priceXof` reste le tarif en
-        vigueur. Pour l'opérateur, `customerPhone` est alors obligatoire (limite par passager).
+        vigueur. La réduction reste strictement inférieure au prix : `amountDueXof` vaut au moins 1
+        avec un code (question 127 de `docs/api/README.md`, depuis 3.35.0 ; plafond décrit dans le
+        tag `pricing`). Un code de moins de 6 caractères n'existe pas et reçoit le refus d'un code
+        inconnu. Pour l'opérateur, `customerPhone` est alors obligatoire (limite par passager).
         Erreurs : `422 PROMO_CODE_INVALID` (inconnu, inactif ou hors période),
         `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
         hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
@@ -4578,8 +4593,21 @@ paths:
       summary: Créer un code promotionnel
       description: |
         Réduction en francs CFA entiers (`discountAmountXof`) ou en pourcentage (`discountPercent`),
-        l'un ou l'autre ; période de validité ; nombre d'usages total et par passager (absents :
-        sans limite). Les valeurs sont choisies par l'administrateur ; le contrat n'en fixe aucune.
+        l'un ou l'autre ; période de validité ; nombre d'usages total et par passager. Date de fin et
+        limites d'usage sont facultatives (absentes : sans date de fin, sans limite ; question 128
+        de `docs/api/README.md`, tranchée le 28 décembre 2026). Les valeurs sont choisies par
+        l'administrateur, dans ces bornes (depuis 3.35.0) :
+
+        - `code` : de 6 à 30 lettres, chiffres ou tirets, enregistré en majuscules (question 126) ;
+        - **pas de course gratuite** (question 127) : `discountPercent` de 1 à 99 ;
+          `discountAmountXof` strictement inférieur au tarif en vigueur (`Fare.priceXof`) au moment
+          de la requête, par exemple 499 FCFA au plus pour un tarif de 500 FCFA, sinon
+          `400 VALIDATION_ERROR` sur `discountAmountXof`. C'est la lecture de la maquette de la
+          proposition 74 de `docs/design/README.md` (« réduction sous le prix de la course (499 FCFA
+          ou 99 % au plus, au prix de 500 FCFA de l'ADR 0007), refusée sinon »). Si le tarif baisse
+          ensuite sous le montant du code, celui-ci reste valable et sa réduction est ramenée au prix
+          moins 1 FCFA à l'estimation (tag `pricing`).
+
         Code déjà utilisé par un autre code promotionnel : `409 PROMO_CODE_ALREADY_EXISTS`. Action
         journalisée.
       x-roles: [ADMIN]
@@ -4637,7 +4665,11 @@ paths:
         Seuls les champs présents sont modifiés. `active: false` désactive le code pour les
         estimations et commandes suivantes ; les courses déjà créées gardent leur réduction. La
         réduction (montant ou pourcentage) ne change plus après le premier usage
-        (`409 PROMO_CODE_NOT_EDITABLE`). Action journalisée.
+        (`409 PROMO_CODE_NOT_EDITABLE` ; question 129 de `docs/api/README.md`, tranchée le
+        28 décembre 2026). Avant ce premier usage, une nouvelle réduction suit les bornes de
+        `createPromoCode` (depuis 3.35.0, question 127) : `discountPercent` de 1 à 99,
+        `discountAmountXof` strictement inférieur au tarif en vigueur au moment de la requête,
+        sinon `400 VALIDATION_ERROR`. Action journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -10008,7 +10040,10 @@ components:
           type: string
           minLength: 1
           maxLength: 30
-          description: Code promotionnel saisi par le passager ou l'opérateur (insensible à la casse).
+          description: |
+            Code promotionnel saisi par le passager ou l'opérateur (insensible à la casse). Un code
+            de moins de 6 caractères est accepté en entrée et reçoit `422 PROMO_CODE_INVALID`, comme
+            un code inconnu.
         customerPhone:
           $ref: '#/components/schemas/PhoneNumber'
           description: Numéro du client qui appelle ; obligatoire pour l'opérateur quand `promoCode` est fourni.
@@ -10039,12 +10074,14 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Réduction du code promotionnel, au plus égale à `priceXof` ; 0 sans code.
+          description: |
+            Réduction du code promotionnel, strictement inférieure à `priceXof` (au plus
+            `priceXof - 1`, depuis 3.35.0) ; 0 sans code.
         amountDueXof:
           type: integer
           format: int64
           minimum: 0
-          description: Montant dû, `priceXof - discountXof`, affiché avant la commande.
+          description: Montant dû, `priceXof - discountXof`, affiché avant la commande ; au moins 1 avec un code promotionnel (depuis 3.35.0).
         pickup:
           $ref: '#/components/schemas/Point'
         dropoff:
@@ -10082,7 +10119,7 @@ components:
           format: uuid
         code:
           type: string
-          description: Code saisi par le passager, normalisé en majuscules.
+          description: Code saisi par le passager, normalisé en majuscules ; de 6 à 30 caractères depuis 3.35.0.
         description:
           type: [string, 'null']
           description: Libellé interne (campagne, partenaire).
@@ -10092,13 +10129,16 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 1
-          description: Réduction en francs CFA entiers, pour `FIXED_AMOUNT`.
+          description: |
+            Réduction en francs CFA entiers, pour `FIXED_AMOUNT`. Inférieure au tarif en vigueur à la
+            création ou à la dernière modification (depuis 3.35.0) ; à l'estimation, ramenée au prix
+            annoncé moins 1 FCFA si le tarif a baissé depuis.
         discountPercent:
           type: [integer, 'null']
           format: int32
           minimum: 1
-          maximum: 100
-          description: Pourcentage de réduction, pour `PERCENTAGE`.
+          maximum: 99
+          description: Pourcentage de réduction, pour `PERCENTAGE` ; 99 au plus depuis 3.35.0 (pas de course gratuite).
         validFrom:
           type: string
           format: date-time
@@ -10144,8 +10184,8 @@ components:
       properties:
         code:
           type: string
-          pattern: '^[A-Za-z0-9-]{1,30}$'
-          description: Lettres, chiffres et tirets ; enregistré en majuscules.
+          pattern: '^[A-Za-z0-9-]{6,30}$'
+          description: De 6 à 30 lettres, chiffres et tirets (depuis 3.35.0) ; enregistré en majuscules.
         description:
           type: string
           maxLength: 200
@@ -10155,11 +10195,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+          description: Strictement inférieur au tarif en vigueur au moment de la requête, sinon `400 VALIDATION_ERROR`.
         discountPercent:
           type: integer
           format: int32
           minimum: 1
-          maximum: 100
+          maximum: 99
         validFrom:
           type: string
           format: date-time
@@ -10189,12 +10230,14 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Modifiable tant que le code n'a jamais été utilisé.
+          description: |
+            Modifiable tant que le code n'a jamais été utilisé ; strictement inférieur au tarif en
+            vigueur au moment de la requête, sinon `400 VALIDATION_ERROR`.
         discountPercent:
           type: integer
           format: int32
           minimum: 1
-          maximum: 100
+          maximum: 99
           description: Modifiable tant que le code n'a jamais été utilisé.
         validFrom:
           type: string

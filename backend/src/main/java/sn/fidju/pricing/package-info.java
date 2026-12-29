@@ -1,6 +1,6 @@
 /**
  * Module Tarification : tarif unique de la course (L1-PRC-01, ADR 0007) et estimation du prix avant commande
- * (L1-RID-02, partie 1).
+ * (L1-RID-02, partie 1), et administration des codes promotionnels (L1-PRC-02, partie 1).
  *
  * <p>API publique, pour les modules {@code ride} et {@code dispatch} :
  *
@@ -22,7 +22,8 @@
  * ({@code PriceEstimatePurge}, {@code fidju.pricing.estimates.retention} ; ADR 0035, point 3), les réponses mémorisées
  * 24 heures après leur création ({@code PricingIdempotentResponsePurge}).
  *
- * <p>Pas encore : codes promotionnels (L1-PRC-02 : tout code saisi est refusé, {@code PROMO_CODE_INVALID}), distance,
+ * <p>Pas encore : usage d'un code promotionnel à la commande (L1-PRC-02 : tout code saisi est refusé,
+ * {@code PROMO_CODE_INVALID}), distance,
  * durée et tracé du trajet (OSRM) dans l'estimation.
  *
  * <p>Dépend du paquet technique partagé et de l'API publique du module {@code tracking}
