@@ -1,6 +1,8 @@
+import 'package:chauffeur/features/service/service_screen.dart' show pendingActionCountProvider;
 import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'service_captures_test.dart' show capture, loadFonts;
@@ -44,6 +46,8 @@ void main() {
       driver: FakeConnectedDriverGateway(label: 'Modou\u00a0D.'),
       boundaryKey: boundary,
       textScale: scale,
+      // File locale vide : la confirmation nominale, sans avertissement d'actions en attente.
+      extra: <Override>[pendingActionCountProvider.overrideWithValue(() async => 0)],
     );
 
     testWidgets('capture accueil ($scale)', (tester) async {
