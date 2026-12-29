@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../account/account_deletion_controller.dart';
+import '../account/account_deletion_state.dart';
 import '../alert/alert_status_strip.dart';
 import 'durations.dart';
 import 'login_controller.dart';
@@ -86,13 +88,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final bool offlineBanner =
         login.error == LoginError.offline && login.codeStatus == CodeStatus.usable;
     // Écran ouvert parce que la session a pris fin : il le dit, à l'étape du numéro seulement.
-    // Un compte désactivé garde son message ; un seul bandeau vif à la fois (« Pas de réseau »
+    // Un compte désactivé a son propre message ; un seul bandeau vif à la fois (« Pas de réseau »
     // passe devant, le texte revient avec lui).
     final bool sessionEndedBanner =
         !codeStep &&
         !offlineBanner &&
         session is SessionExpired &&
         session.reason != SessionEndReason.accountDisabled;
+    // La suppression du compte ferme la session pour effacer : elle transmet alors le motif.
+    final bool closedAsDisabled = ref.watch(
+      accountDeletionProvider.select((DeletionState s) => s.accountDisabled),
+    );
+    final bool accountDisabledBanner =
+        !codeStep &&
+        !offlineBanner &&
+        login.error != LoginError.accountDisabled &&
+        (closedAsDisabled ||
+            (session is SessionExpired && session.reason == SessionEndReason.accountDisabled));
 
     return PopScope(
       canPop: !codeStep,
@@ -121,6 +133,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     key: const ValueKey<String>('login-session-ended'),
                     message: l10n.loginSessionEndedBanner,
                     variant: StatusBannerVariant.warning,
+                  ),
+                  const SizedBox(height: FidjuSpacing.lg),
+                ] else if (accountDisabledBanner) ...<Widget>[
+                  StatusBanner(
+                    key: const ValueKey<String>('login-account-disabled'),
+                    message: l10n.loginErrorAccountDisabled,
+                    variant: StatusBannerVariant.error,
                   ),
                   const SizedBox(height: FidjuSpacing.lg),
                 ],

@@ -741,6 +741,36 @@ void main() {
     });
   });
 
+  group('suppression du compte : jamais en file', () {
+    test('requestMyAccountDeletion est refusée, même par son chemin ; rien n’est écrit', () async {
+      await expectLater(
+        h.repository.enqueue(operation: ApiOperation.requestMyAccountDeletion),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      await expectLater(
+        h.repository.enqueue(operation: collectPayment, path: '/api/v1/me/deletion-request'),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      expect(await rows(), isEmpty);
+      expect(h.requests, isEmpty);
+    });
+
+    test('purgeUser efface les actions du compte, isolées comprises, sans rien envoyer', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onSessionExpired('chauffeur-a');
+      h.requests.clear();
+      h.online();
+
+      await h.repository.purgeUser('chauffeur-b');
+      expect(await rows(), hasLength(1));
+      await h.repository.purgeUser('chauffeur-a');
+      await h.repository.process(force: true);
+
+      expect(await rows(), isEmpty);
+      expect(h.requests, isEmpty);
+    });
+  });
+
   group('authentification : jamais en file', () {
     test('requestOtp et verifyOtp sont refusés, même en cas de coupure ; rien n’est écrit', () async {
       for (final ApiOperation operation in <ApiOperation>[requestOtpOperation, verifyOtpOperation]) {
