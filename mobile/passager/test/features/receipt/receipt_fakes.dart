@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/receipt/receipt_gateway.dart';
 import 'package:passager/features/receipt/receipt_models.dart';
+import 'package:passager/features/receipt/receipt_sms_sender.dart';
 
 import '../rating/rate_fakes.dart';
 
@@ -31,6 +32,49 @@ class FakeReceiptGateway implements ReceiptGateway {
     if (held != null) await held.future;
     return result;
   }
+}
+
+/// Faux envoi du reçu par SMS : le test décide de chaque réponse et pilote la file.
+class FakeReceiptSmsSender implements ReceiptSmsSender {
+  /// Réponse de [send] ; par défaut, `202`.
+  ReceiptSmsResult answer = const ReceiptSmsSent('+221 77 *** ** 67');
+
+  /// Si posé, [send] attend ce signal : l'envoi en cours est visible.
+  Completer<void>? gate;
+
+  /// Courses pour lesquelles [send] a été appelé.
+  final List<String> sent = <String>[];
+
+  /// Demande déjà gardée, rendue à l'abonnement de [watch].
+  ReceiptSmsKept? stored;
+
+  /// Si posé, le premier événement de [watch] attend ce signal.
+  Completer<void>? watchGate;
+
+  final StreamController<ReceiptSmsKept?> kept = StreamController<ReceiptSmsKept?>.broadcast();
+  final StreamController<ReceiptSmsOutcome> results =
+      StreamController<ReceiptSmsOutcome>.broadcast();
+
+  @override
+  Future<ReceiptSmsResult> send(String rideId) async {
+    sent.add(rideId);
+    final ReceiptSmsResult result = answer;
+    final Completer<void>? held = gate;
+    if (held != null) await held.future;
+    return result;
+  }
+
+  @override
+  Stream<ReceiptSmsKept?> watch(String rideId) async* {
+    final ReceiptSmsKept? first = stored;
+    final Completer<void>? held = watchGate;
+    if (held != null) await held.future;
+    yield first;
+    yield* kept.stream;
+  }
+
+  @override
+  Stream<ReceiptSmsOutcome> get outcomes => results.stream;
 }
 
 /// Corps de `getRideReceipt`, tout fictif.
@@ -88,6 +132,8 @@ const Key openKey = ValueKey<String>('receipt-open');
 const Key retryKey = ValueKey<String>('receipt-retry');
 const Key receiptBackKey = ValueKey<String>('receipt-back');
 const Key cardKey = ValueKey<String>('receipt-card');
+const Key smsKey = ValueKey<String>('receipt-sms-send');
+const Key smsKeptKey = ValueKey<String>('receipt-sms-kept');
 
 /// La ligne [id] du reçu.
 Finder line(String id) => find.byKey(ValueKey<String>('receipt-line-$id'));
@@ -102,12 +148,16 @@ List<String> lineTexts(WidgetTester tester, String id) => tester
 Future<ProviderContainer> pumpPaid(
   WidgetTester tester, {
   required FakeReceiptGateway receipts,
+  FakeReceiptSmsSender? sms,
   double textScale = 1,
 }) => pumpRate(
   tester,
   gateway: FakeRateGateway(),
   textScale: textScale,
-  overrides: <Override>[receiptGatewayProvider.overrideWithValue(receipts)],
+  overrides: <Override>[
+    receiptGatewayProvider.overrideWithValue(receipts),
+    receiptSmsSenderProvider.overrideWithValue(sms ?? FakeReceiptSmsSender()),
+  ],
 );
 
 /// Touche « Voir mon reçu » et laisse la page s'ouvrir.

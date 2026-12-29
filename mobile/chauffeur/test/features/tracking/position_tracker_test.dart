@@ -652,6 +652,137 @@ void main() {
       expect(h.tracker.status, TrackingStatus.locationDenied);
     });
 
+    test('GPS gardé actif seulement pendant un service ouvert avec cadence', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.advance(Duration.zero);
+      expect(h.location.updating, isFalse, reason: 'aucun service ouvert');
+
+      h.input = const TrackingInputs(userId: demoUser, shiftId: demoShiftId);
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.updating, isTrue);
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.updating, isTrue, reason: 'actif entre deux mesures');
+
+      h.input = closedShift;
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.updating, isFalse, reason: 'service fermé');
+    });
+
+    test('GPS arrêté : session finie, téléphone révoqué, cadence effacée, autorisation retirée', () async {
+      Future<TrackerHarness> started() async {
+        final TrackerHarness h = TrackerHarness();
+        await h.advance(Duration.zero);
+        expect(h.location.updating, isTrue);
+        return h;
+      }
+
+      final TrackerHarness signedOut = await started();
+      signedOut.input = const TrackingInputs();
+      await signedOut.advance(const Duration(seconds: 1));
+      expect(signedOut.location.updating, isFalse);
+
+      final TrackerHarness revoked = await started();
+      revoked.gateway.fallback = const BatchRevoked();
+      await revoked.advance(const Duration(seconds: 15));
+      await revoked.advance(const Duration(seconds: 1));
+      expect(revoked.location.updating, isFalse);
+
+      final TrackerHarness cleared = await started();
+      cleared.gateway.config = const TrackingConfig(maxBatchSize: 100);
+      await cleared.advance(TrackerHarness.refresh);
+      await cleared.advance(const Duration(seconds: 1));
+      expect(cleared.location.updating, isFalse);
+
+      final TrackerHarness denied = await started();
+      denied.location.access = LocationAccess.deniedForever;
+      await denied.advance(const Duration(seconds: 15));
+      expect(denied.location.updating, isFalse);
+    });
+
+    test('service fermé pendant une lecture : GPS arrêté sans attendre, aucun point, aucun problème affiché', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.readGate = Completer<void>();
+      final Future<void> reading = h.advance(Duration.zero);
+      await pumpEventQueue();
+      expect(h.location.updating, isTrue);
+
+      h.input = closedShift;
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.updating, isFalse);
+
+      h.location.readError = const LocationReadException(LocationFailure.unknown);
+      h.location.readGate!.complete();
+      await reading;
+      expect(h.memory.rows, isEmpty);
+      expect(h.tracker.status, isNot(TrackingStatus.locationUnavailable));
+    });
+
+    test('révocation ou cadence effacée pendant une lecture : aucun point gardé, aucun problème affiché', () async {
+      final Map<String, PositionBatchOutcome> answers = <String, PositionBatchOutcome>{
+        'révocation': const BatchRevoked(),
+        'cadence effacée': const BatchAccepted(carriesIntervals: true),
+      };
+      for (final MapEntry<String, PositionBatchOutcome> answer in answers.entries) {
+        final TrackerHarness h = TrackerHarness();
+        // Premier envoi lent : sa réponse arrive pendant la lecture suivante.
+        h.gateway
+          ..submitGate = Completer<void>()
+          ..fallback = answer.value;
+        final Future<void> sending = h.advance(Duration.zero);
+        await pumpEventQueue();
+        final int stored = h.memory.rows.length;
+
+        h.location.readGate = Completer<void>();
+        final Future<void> reading = h.advance(const Duration(seconds: 15));
+        await pumpEventQueue();
+        expect(h.location.reads, 2, reason: answer.key);
+        h.gateway.submitGate!.complete();
+        await sending;
+
+        await h.advance(const Duration(seconds: 1));
+        expect(h.location.updating, isFalse, reason: answer.key);
+
+        h.location.readGate!.complete();
+        await reading;
+        expect(h.memory.rows.length, lessThanOrEqualTo(stored), reason: answer.key);
+        expect(
+          h.memory.rows.where((StoredPosition row) => row.recordedAt.isAfter(DateTime.utc(2026, 12, 6, 8, 0, 10))),
+          isEmpty,
+          reason: answer.key,
+        );
+        expect(h.tracker.status, isNot(TrackingStatus.locationUnavailable), reason: answer.key);
+      }
+    });
+
+    test('arrière-plan : GPS arrêté tout de suite, aucune mesure, les envois continuent ; reprise au retour', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+      await h.advance(Duration.zero);
+      expect(h.memory.rows, hasLength(1));
+
+      h.tracker.onBackground();
+      expect(h.location.updating, isFalse);
+      h.gateway.fallback = const BatchAccepted();
+      await h.advance(const Duration(seconds: 30));
+      expect(h.location.reads, 1);
+      expect(h.location.updating, isFalse);
+      expect(h.memory.rows, isEmpty, reason: 'le point en attente est parti');
+
+      h.tracker.onForeground();
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.reads, 2);
+      expect(h.location.updating, isTrue);
+    });
+
+    test('fin du suivi : GPS arrêté', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.advance(Duration.zero);
+
+      await h.tracker.dispose();
+
+      expect(h.location.updating, isFalse);
+    });
+
     test('refus définitif : aucune demande, rien n\'est mesuré', () async {
       final TrackerHarness h = TrackerHarness();
       h.location.access = LocationAccess.deniedForever;

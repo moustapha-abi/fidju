@@ -27,6 +27,7 @@ import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { LiveMessage } from '../../shared/live-message';
+import { DriverAlerts } from './driver-alerts/driver-alerts';
 import { DriversList } from './drivers/drivers-list';
 import { PlannedShifts } from './planning/planned-shifts';
 import { driverDisplayName, PLANNED_SHIFT_ROLES } from './planning/planning-format';
@@ -86,7 +87,11 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
  * son nom (`listDrivers`), à défaut par son identifiant (`driverId`). Seule action : le
  * gestionnaire de flotte ferme un service oublié, dans un volet (`ShiftClose`).
  *
- * Au-dessus, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
+ * En tête, les alertes chauffeurs (`DriverAlerts`, L1-DRV-03 et L1-DRV-04) : permis bientôt
+ * expiré pour le gestionnaire de flotte et l'administrateur, prise de service hors planning pour
+ * le seul gestionnaire de flotte.
+ *
+ * Au-dessus des services, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
  * l'administrateur (`x-roles` des créneaux planifiés) : l'opérateur ne voit que les services.
  *
  * En dessous, la liste des chauffeurs et de leur disponibilité (`DriversList`, L1-DSP-02), note
@@ -101,6 +106,7 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
     DakarDateTimePipe,
     IntegerPipe,
     ErrorAlert,
+    DriverAlerts,
     PlannedShifts,
     DriversList,
     Drawer,

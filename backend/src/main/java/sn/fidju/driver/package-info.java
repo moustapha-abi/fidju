@@ -30,7 +30,9 @@
  * au nombre et à la somme des notes que lui rend la SPI {@link sn.fidju.driver.DriverRatingProvider}, implémentée par
  * le module {@code safety}. Fenêtre et seuil : {@code fidju.driver.rating.*} ({@link sn.fidju.driver.DriverRatingPolicy}).
  * Ce calcul est aussi offert au module Courses par l'API publique {@link sn.fidju.driver.DriverRatings#averageAt}, pour la
- * note du chauffeur dans la vue du passager (L1-RID-04, issue #714).
+ * note du chauffeur dans la vue du passager (L1-RID-04, issue #714). Le chauffeur lit la sienne par
+ * {@code getMyProfile}, arrêtée au dernier passage de minuit : implémentation de la SPI
+ * {@link sn.fidju.account.DriverOwnRatingProvider} du module Comptes.
  *
  * <p>L1-DRV-02, partie 1 : remise de caisse créée par le système à la fermeture du service, dans la transaction de
  * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table

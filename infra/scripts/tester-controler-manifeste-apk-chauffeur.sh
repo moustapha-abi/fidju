@@ -10,6 +10,8 @@ travail="$(mktemp -d)"
 trap 'rm -rf -- "$travail"' EXIT
 echecs=0
 
+service_position='<service android:name="com.baseflow.geolocator.GeolocatorLocationService" android:enabled="true" android:exported="false" />'
+
 # manifeste <nom> [dans <application>] [dans <queries>] [paquet]
 manifeste() {
   cat >"$travail/$1.xml" <<XML
@@ -24,6 +26,7 @@ manifeste() {
             </intent-filter>
         </activity>
         ${2:-}
+        $service_position
     </application>
     <queries>
         <intent>
@@ -79,6 +82,21 @@ manifeste onglets-requete "" "<intent><action android:name=\"$onglets\" /></inte
 essayer refus "requête CustomTabsService" "onglets d'un navigateur" onglets-requete
 manifeste onglets-service "<service android:name=\".Onglets\"><intent-filter><action android:name=\"$onglets\" /></intent-filter></service>"
 essayer refus "service CustomTabsService" "onglets d'un navigateur" onglets-service
+
+# Position au premier plan seulement (issue #884) : variantes du manifeste conforme.
+varier() { # varier <nom> <expression sed>
+  sed "$2" "$travail/conforme.xml" >"$travail/$1.xml"
+}
+varier sans-service '/GeolocatorLocationService/d'
+essayer refus "service de position absent" "absent : le suivi" sans-service
+varier type-premier-plan 's/android:exported="false"/& android:foregroundServiceType="location"/'
+essayer refus "service avec type de premier plan" "avec un type de premier plan" type-premier-plan
+varier exporte 's/android:exported="false"/android:exported="true"/'
+essayer refus "service de position exporté" "exporté" exporte
+for permission in ACCESS_BACKGROUND_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION; do
+  varier "$permission" "s/android\\.permission\\.INTERNET/android.permission.$permission/"
+  essayer refus "autorisation $permission" "android.permission.$permission »" "$permission"
+done
 
 manifeste autre-paquet "" "" sn.fidju.passager
 essayer refus "manifeste d'une autre app" "pas le manifeste de l'app chauffeur" autre-paquet

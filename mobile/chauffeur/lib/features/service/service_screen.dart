@@ -24,10 +24,12 @@ import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
 import 'close_state.dart';
+import 'identity/connected_driver_controller.dart';
 import 'service_controller.dart';
 import 'service_format.dart';
 import 'service_state.dart';
 import 'shift_models.dart';
+import 'widgets/connected_driver_line.dart';
 import 'widgets/day_counters_view.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
@@ -320,6 +322,8 @@ Widget _offDuty(
   if (state.contextUnavailable) return _offDutyUnread(context, ref, controller, scaffold);
   // Sans véhicule associé (lecture réussie), le cœur refuserait l'ouverture.
   final bool noVehicle = state.context.tablet.vehicle == null;
+  // Session ouverte, dite au-dessus des boutons (issue #837) ; rien tant que le nom est inconnu.
+  final String? driver = ref.watch(connectedDriverProvider);
   return scaffold(
     // Le planning peut dépasser 360 × 800 dp : l'indice « il y a la suite » s'affiche alors.
     scrollHint: true,
@@ -354,9 +358,11 @@ Widget _offDuty(
         // La consigne « Touchez « Prendre mon service »… » est retirée : elle répétait le
         // bouton et cachait « Actualiser le planning » sans réseau (relecture design).
         const PlanningSection(),
+        const ConnectedDriverRefresh(),
       ],
     ),
     actions: <Widget>[
+      if (driver != null) ConnectedDriverLine(name: driver),
       if (noVehicle) ReasonLine(text: l10n.serviceStartDisabledNoVehicle),
       ServiceButton(
         label: l10n.serviceStart,
@@ -387,6 +393,7 @@ Widget _offDutyUnread(
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
+  final String? driver = ref.watch(connectedDriverProvider);
   return scaffold(
     offlineBanner: true,
     scrollHint: true,
@@ -424,9 +431,11 @@ Widget _offDutyUnread(
         // Le texte agrandi défile : la dernière ligne doit pouvoir finir au-dessus du
         // chevron de défilement (24 dp) posé au pied du corps.
         const SizedBox(height: FidjuSpacing.xxxl),
+        const ConnectedDriverRefresh(),
       ],
     ),
     actions: <Widget>[
+      if (driver != null) ConnectedDriverLine(name: driver),
       ServiceButton(label: l10n.serviceStart, onPressed: () => unawaited(_start(context, controller))),
       ServiceButton(
         label: l10n.serviceRefresh,
@@ -524,7 +533,9 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, {bool notMe = 
     pending = null;
   }
   if (!context.mounted) return;
-  final bool? confirmed = await _showSignOutConfirmation(context, pending, notMe: notMe);
+  // « Ce n'est pas moi » rappelle de qui est la session (issue #837).
+  final String? driver = notMe ? ref.read(connectedDriverProvider) : null;
+  final bool? confirmed = await _showSignOutConfirmation(context, pending, notMe: notMe, driver: driver);
   if (confirmed != true || !context.mounted) return;
   // Lu avant l'attente : la fin de session invalide d'autres états.
   final Future<void> Function() signOut = ref.read(driverSignOutProvider);
@@ -536,7 +547,7 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, {bool notMe = 
   }
 }
 
-Future<bool?> _showSignOutConfirmation(BuildContext context, int? pending, {bool notMe = false}) {
+Future<bool?> _showSignOutConfirmation(BuildContext context, int? pending, {bool notMe = false, String? driver}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   return showDialog<bool>(
@@ -552,6 +563,10 @@ Future<bool?> _showSignOutConfirmation(BuildContext context, int? pending, {bool
           children: <Widget>[
             Semantics(header: true, child: Text(notMe ? l10n.servicePlanningNotMeTitle : l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
             const SizedBox(height: FidjuSpacing.md),
+            if (driver != null) ...<Widget>[
+              ConnectedDriverLine(name: driver),
+              const SizedBox(height: FidjuSpacing.md),
+            ],
             Text(notMe ? l10n.servicePlanningNotMeText : l10n.serviceSignOutConfirmText, style: text.bodyLarge),
             if (pending == null || pending > 0) ...<Widget>[
               const SizedBox(height: FidjuSpacing.md),

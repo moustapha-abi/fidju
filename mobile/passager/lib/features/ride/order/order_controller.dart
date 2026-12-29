@@ -349,6 +349,15 @@ class OrderController extends Notifier<OrderState> {
     }
   }
 
+  /// « Payer cette course » sur l'accueil (ADR 0071, décision 1) : met la course
+  /// impayée en suivi. Faux, sans effet, pendant l'envoi d'une commande.
+  bool showUnpaidRide(PlacedRide ride) {
+    if (state.phase == OrderPhase.sending) return false;
+    _forgetAttempt();
+    state = OrderState(phase: OrderPhase.placed, ride: ride);
+    return true;
+  }
+
   /// Quitte le suivi : la prochaine commande repart de zéro.
   void finish() {
     _forgetAttempt();
