@@ -126,8 +126,9 @@ if [ "$app" = chauffeur ]; then
       '${1}    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n' \
       '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>'
   fi
-  # Retire du manifeste fusionné le service de premier plan de type « location » que le plugin
-  # geolocator déclare : aucun service de ce type n'est démarré dans cette partie.
+  # Service du plugin geolocator : gardé, car le flux continu de positions reste muet sans lui
+  # (issue #884), mais sans son type de premier plan « location » : il ne peut pas suivre la
+  # position en arrière-plan. Ni FOREGROUND_SERVICE_LOCATION ni ACCESS_BACKGROUND_LOCATION.
   if ! grep -q 'GeolocatorLocationService' "$manifeste"; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
     # shellcheck disable=SC2016
@@ -138,8 +139,8 @@ if [ "$app" = chauffeur ]; then
     # shellcheck disable=SC2016
     remplacer "$manifeste" \
       '(        </activity>\n)' \
-      '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:node="remove" />\n' \
-      'tools:node="remove" />'
+      '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:remove="android:foregroundServiceType" />\n' \
+      'tools:remove="android:foregroundServiceType" />'
   fi
   # Mode kiosque (ADR 0055 et 0056) : url_launcher_android, apporté par la dépendance maplibre,
   # déclare une activité de navigateur intégré (WebViewActivity) que l'app n'ouvre jamais.
@@ -147,7 +148,7 @@ if [ "$app" = chauffeur ]; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
     # shellcheck disable=SC2016
     remplacer "$manifeste" \
-      '(GeolocatorLocationService"\n            tools:node="remove" />\n)' \
+      '(GeolocatorLocationService"\n            tools:remove="android:foregroundServiceType" />\n)' \
       '${1}        <activity\n            android:name="io.flutter.plugins.urllauncher.WebViewActivity"\n            tools:node="remove" />\n' \
       'urllauncher\.WebViewActivity"\n            tools:node="remove" />'
   fi

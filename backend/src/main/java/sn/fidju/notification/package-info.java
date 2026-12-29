@@ -53,6 +53,9 @@
  * {@link sn.fidju.payment.ReceiptSmsChannel} : texte saisi par mode de paiement, sans valeur par défaut. Un SMS au plus
  * par demande (table {@code receipt_sms_notifications}, V71).
  *
+ * <p>SMS du lien de partage du trajet (L1-RID-04) : {@code RideShareLinkSmsSender} implémente la SPI
+ * {@link sn.fidju.ride.RideShareLinkSms} ; texte {@code fidju.notification.sms.share-link-text}, sans valeur par défaut.
+ *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
  * ({@code notification → ride}, {@link sn.fidju.ride.RideStatusChanged}). Les rôles de l'appelant des routes de jetons
