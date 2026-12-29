@@ -11,6 +11,7 @@ import {
 } from './payment.models';
 import { Uuid } from './fleet.models';
 import { PaymentMethod } from './ride.models';
+import { Refund, RefundCreate, RefundPage, RefundStatus } from './refund.models';
 
 /**
  * Paramètres de `listUnpaidRides` utilisés par le back-office ; les valeurs absentes ne sont pas
@@ -33,6 +34,14 @@ export interface RidePaymentQuery {
   /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
   cursor?: string;
   /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
+}
+
+/** Paramètres de `listRefunds` utilisés par le back-office. */
+export interface RefundQuery {
+  rideId?: Uuid;
+  status?: RefundStatus;
+  cursor?: string;
   limit?: number;
 }
 
@@ -66,6 +75,27 @@ export class PaymentApi {
     return this.http.get<PaymentPage>(`${API_BASE}/rides/${encodeURIComponent(rideId)}/payments`, {
       params: toParams(query),
     });
+  }
+
+  /**
+   * `listRefunds` : une page des remboursements, par date de création décroissante. Réservé à
+   * SUPPORT et ADMIN (`x-roles`).
+   */
+  listRefunds(query: RefundQuery = {}): Observable<RefundPage> {
+    return this.http.get<RefundPage>(`${API_BASE}/refunds`, { params: toParams(query) });
+  }
+
+  /**
+   * `createRefund` : rembourse un paiement, en totalité. SUPPORT et ADMIN (`x-roles`). La clé
+   * d'idempotence, facultative au contrat, est toujours envoyée : un renvoi avec la même clé rend
+   * le remboursement déjà créé, sans second remboursement.
+   */
+  createRefund(paymentId: Uuid, body: RefundCreate, idempotencyKey: string): Observable<Refund> {
+    return this.http.post<Refund>(
+      `${API_BASE}/payments/${encodeURIComponent(paymentId)}/refunds`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
   }
 
   /**

@@ -262,6 +262,31 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/receipt',
   );
 
+  /// Lance le paiement Wave en ligne d'une course `TERMINEE` par son passager (L1-PAY-02). La
+  /// course est dans le corps (`rideId`). Porte `Idempotency-Key`, obligatoire. L'app passager
+  /// l'envoie en appel direct, jamais en file locale : la réponse porte une adresse à ouvrir
+  /// tout de suite.
+  static const ApiOperation initiateMobileMoneyPayment = ApiOperation(
+    operationId: 'initiateMobileMoneyPayment',
+    method: 'POST',
+    path: '/api/v1/payments/mobile-money',
+  );
+
+  /// Tentatives de paiement d'une course, par date de création croissante. Lecture seule.
+  static const ApiOperation listRidePayments = ApiOperation(
+    operationId: 'listRidePayments',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}/payments',
+  );
+
+  /// Change le mode de paiement prévu ; un paiement mobile `PENDING` est alors annulé. Porte
+  /// `Idempotency-Key`, obligatoire. Chemin à paramètre : `rideId`.
+  static const ApiOperation changeRidePaymentMethod = ApiOperation(
+    operationId: 'changeRidePaymentMethod',
+    method: 'PUT',
+    path: '/api/v1/rides/{rideId}/payment-method',
+  );
+
   /// Délais affichés avant la suppression du compte passager (L1-ACC-03). Lecture seule.
   static const ApiOperation getAccountDeletionTerms = ApiOperation(
     operationId: 'getAccountDeletionTerms',
@@ -312,6 +337,9 @@ class ApiOperation {
     registerPushDevice,
     unregisterPushDevice,
     getRideReceipt,
+    initiateMobileMoneyPayment,
+    listRidePayments,
+    changeRidePaymentMethod,
     getAccountDeletionTerms,
     requestMyAccountDeletion,
   ];

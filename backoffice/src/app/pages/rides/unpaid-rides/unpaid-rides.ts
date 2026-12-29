@@ -250,6 +250,9 @@ export class UnpaidRides implements OnInit {
   protected readonly canOpenDetail = computed(() => this.auth.hasAnyRole(RIDE_READ_ROLES));
   /** Course dont le volet de détail est ouvert. */
   protected readonly detailing = signal<Ride | null>(null);
+  /** Envoi d'un remboursement depuis le volet de détail, et son annonce de fin (L1-PAY-03). */
+  protected readonly savingRefund = signal(false);
+  protected readonly refundOutcomeKey = signal<string | null>(null);
 
   protected readonly errorKey = errorMessageKey;
   protected readonly xof = exactXof;
@@ -436,6 +439,8 @@ export class UnpaidRides implements OnInit {
 
   protected openDetail(item: UnpaidRide): void {
     this.dropSilentRefresh();
+    this.savingRefund.set(false);
+    this.refundOutcomeKey.set(null);
     this.detailing.set(item.ride);
     this.stopAccessCheck();
     this.accessTimer = setInterval(

@@ -25,7 +25,7 @@ import sn.fidju.shared.PhoneNumber;
  */
 public final class RecordingSmsGateway implements SmsGateway {
 
-    /** SMS d'escalade remis à la passerelle. */
+    /** SMS d'escalade ou de reçu remis à la passerelle. */
     public record Sent(String recipient, String text) {
 
         @Override
@@ -113,6 +113,14 @@ public final class RecordingSmsGateway implements SmsGateway {
     @Override
     public void sendRideStep(PhoneNumber recipient, String text) {
         // Pas de SMS de course dans ces tests.
+    }
+
+    @Override
+    public void sendReceipt(PhoneNumber recipient, String text) {
+        if (failing.contains(recipient.value())) {
+            throw new SmsDeliveryException();
+        }
+        sent.add(new Sent(recipient.value(), text));
     }
 
     @Override

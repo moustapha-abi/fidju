@@ -43,6 +43,11 @@ class FakeSmsGateway implements SmsGateway {
     }
 
     @Override
+    public void sendReceipt(PhoneNumber recipient, String text) {
+        log.info("Faux fournisseur SMS : SMS de reçu non envoyé à {}.", recipient.masked());
+    }
+
+    @Override
     public void sendRideShareLink(PhoneNumber recipient, String text) {
         log.info("Faux fournisseur SMS : SMS de partage du trajet non envoyé à {}.", recipient.masked());
     }

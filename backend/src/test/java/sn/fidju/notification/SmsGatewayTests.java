@@ -43,6 +43,7 @@ class SmsGatewayTests {
         new FakeSmsGateway()
                 .sendLoginCode(PhoneNumber.of("+221770000301"), new LoginCode("90817263"), Language.WO);
         new FakeSmsGateway().sendLoginCode(PhoneNumber.of("+221770000301"), new LoginCode("53142768"), null);
+        new FakeSmsGateway().sendReceipt(PhoneNumber.of("+221770000301"), "Texte fictif");
 
         assertThat(output.getAll())
                 .contains("+221*******01")

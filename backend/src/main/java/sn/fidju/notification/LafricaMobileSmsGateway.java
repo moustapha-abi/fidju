@@ -92,6 +92,16 @@ final class LafricaMobileSmsGateway implements SmsGateway {
     }
 
     @Override
+    public void sendReceipt(PhoneNumber recipient, String text) {
+        try {
+            SmsAlphabet.requireSendable(text);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Texte du SMS de reçu hors de l'alphabet des SMS.");
+        }
+        deliver(recipient, text, "de reçu");
+    }
+
+    @Override
     public void sendRideShareLink(PhoneNumber recipient, String text) {
         // Même contrôle : un texte hors alphabet est un défaut du code, jamais envoyé.
         try {
@@ -102,7 +112,10 @@ final class LafricaMobileSmsGateway implements SmsGateway {
         deliver(recipient, text, "de partage du trajet");
     }
 
-    /** @param purpose complément du journal, « du code de connexion », « de course »… ; jamais le texte */
+    /**
+     * @param purpose complément du journal, « du code de connexion », « de course », « d'escalade », « de reçu » ou
+     *     « de partage du trajet » ; jamais le texte
+     */
     private void deliver(PhoneNumber recipient, String text, String purpose) {
         Payload body = new Payload(accountId, password, sender, text, recipient.value());
 

@@ -47,6 +47,12 @@
  * (l'événement ne porte pas le numéro). Même registre {@code SmsFallbackLedger}, même politique d'envoi, mêmes garanties
  * (un SMS par course et par étape, jamais retenté, aucun effet sur la transition).
  *
+ * <p>SMS du reçu (L1-PAY-04, partie 2) : l'écouteur {@code ReceiptSms} reçoit {@link
+ * sn.fidju.payment.RideReceiptSmsRequested}, lit {@link sn.fidju.payment.ReceiptQueries} et envoie au numéro de la
+ * course ({@link sn.fidju.ride.RideQueries#findReceiptRecipient}). {@code ReceiptSmsTexts} implémente
+ * {@link sn.fidju.payment.ReceiptSmsChannel} : texte saisi par mode de paiement, sans valeur par défaut. Un SMS au plus
+ * par demande (table {@code receipt_sms_notifications}, V71).
+ *
  * <p>SMS du lien de partage du trajet (L1-RID-04) : {@code RideShareLinkSmsSender} implémente la SPI
  * {@link sn.fidju.ride.RideShareLinkSms} ; texte {@code fidju.notification.sms.share-link-text}, sans valeur par défaut.
  *
@@ -55,7 +61,7 @@
  * ({@code notification → ride}, {@link sn.fidju.ride.RideStatusChanged}). Les rôles de l'appelant des routes de jetons
  * push restent lus par leur nom d'autorité.
  */
-@ApplicationModule(displayName = "Notifications", allowedDependencies = {"shared", "account", "ride"})
+@ApplicationModule(displayName = "Notifications", allowedDependencies = {"shared", "account", "ride", "payment"})
 package sn.fidju.notification;
 
 import org.springframework.modulith.ApplicationModule;

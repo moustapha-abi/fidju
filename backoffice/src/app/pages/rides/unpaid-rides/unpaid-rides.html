@@ -323,8 +323,15 @@
   <fj-drawer
     [title]="'rides.detail.title' | translate"
     [subtitle]="'rides.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    [busy]="savingRefund()"
+    savingKey="rides.detail.refunds.sending"
+    [doneAnnouncement]="refundOutcomeKey()"
     (closed)="closeDetail()"
   >
-    <fj-ride-detail [rideId]="target.id" />
+    <fj-ride-detail
+      [rideId]="target.id"
+      (busy)="savingRefund.set($event)"
+      (outcomeKey)="refundOutcomeKey.set($event)"
+    />
   </fj-drawer>
 }

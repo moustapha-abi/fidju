@@ -445,6 +445,16 @@ BEGIN
 END
 $$;
 
+-- Demandes d'envoi du reçu par SMS (L1-PAY-04, V71) : en ajout seul, le compte des demandes d'une course porte la limite
+-- des envois. La suppression d'une course les supprime par la clé étrangère ON DELETE CASCADE.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_receipt_sms_dispatches') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_receipt_sms_dispatches FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Journal du dossier chauffeur (L1-DRV-03, V62) : en ajout seul. Aucune purge n'existe (durée de conservation non
 -- fixée) ; une purge future rendra DELETE à fidju_app dans la même pull request.
 --

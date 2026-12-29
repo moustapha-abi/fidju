@@ -70,6 +70,7 @@ describe('App', () => {
       'Paramètres de paiement',
       "Paramètres d'escalade des alertes",
       'Paramètres de suivi',
+      'Paramètres des chauffeurs',
       'Support',
       'Comptes',
     ]);
@@ -102,6 +103,7 @@ describe('App', () => {
         'Tarifs et zones',
         'Paramètres de paiement',
         'Paramètres de suivi',
+        'Paramètres des chauffeurs',
       ],
     ],
     [
@@ -128,6 +130,7 @@ describe('App', () => {
         'Paramètres de paiement',
         "Paramètres d'escalade des alertes",
         'Paramètres de suivi',
+        'Paramètres des chauffeurs',
         'Support',
         'Comptes',
       ],

@@ -50,6 +50,15 @@ interface SmsGateway {
     void sendSafetyEscalation(PhoneNumber recipient, String text);
 
     /**
+     * Envoie le SMS d'un reçu (L1-PAY-04). Le texte vient de {@code ReceiptSmsTexts} ; l'implémentation réelle le vérifie
+     * avec {@link SmsAlphabet} avant tout appel. L'appelant a déjà obtenu l'accord de {@link SmsSendPolicy}. Le texte
+     * n'est jamais journalisé.
+     *
+     * @throws SmsDeliveryException si le fournisseur refuse l'envoi ; son message ne contient ni le numéro ni le texte
+     */
+    void sendReceipt(PhoneNumber recipient, String text);
+
+    /**
      * Envoie au proche le SMS du lien de partage du trajet (L1-RID-04). Le texte vient de {@code
      * RideShareLinkSmsSender} ; l'implémentation réelle le vérifie avec {@link SmsAlphabet} avant tout appel. L'appelant a
      * déjà obtenu l'accord de {@link SmsSendPolicy}. Le texte porte le jeton du lien : jamais journalisé.
