@@ -41,6 +41,10 @@ Future<void> _shoot(WidgetTester tester, String name) async {
     final BuildContext context = tester.element(find.byType(Navigator).first);
     // Le logo est une image du paquet partagé : décodé avant la capture.
     await precacheImage(
+      const AssetImage('assets/logo/logo-fidju-complet.png', package: 'fidju_shared'),
+      context,
+    );
+    await precacheImage(
       const AssetImage('assets/logo/logo-fidju-sans-slogan.png', package: 'fidju_shared'),
       context,
     );
@@ -210,11 +214,7 @@ void main() {
       await pumpFrames(tester);
       expect(find.text(fr.alertQueuedTitle), findsOneWidget);
       expect(tester.takeException(), isNull);
-      if (!_capture) return;
-      await expectLater(
-        find.byKey(captureFrameKey),
-        matchesGoldenFile('$_folder/09-accueil-alerte-en-attente-$percent.png'),
-      );
+      await _shoot(tester, '09-accueil-alerte-en-attente-$percent');
     });
   }
 

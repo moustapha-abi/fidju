@@ -22,12 +22,27 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * recopier une valeur reçue. Les refus d'accès (401, 403) sont rendus par la sécurité du cœur
  * ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {PaymentController.class, PaymentSettingsController.class})
+@RestControllerAdvice(assignableTypes = {
+    PaymentController.class,
+    PaymentSettingsController.class,
+    WaveWebhookController.class
+})
 class PaymentProblemHandler {
 
     @ExceptionHandler(PaymentException.class)
     public ResponseEntity<Map<String, Object>> paymentError(PaymentException e, HttpServletRequest request) {
         return problem(e.code(), e.getMessage(), e.field(), request);
+    }
+
+    /** Refus ou silence du fournisseur : la transaction est annulée, rien n'est mémorisé avec la clé d'idempotence. */
+    @ExceptionHandler(PaymentProviderException.class)
+    public ResponseEntity<Map<String, Object>> providerError(
+            PaymentProviderException e, HttpServletRequest request) {
+        return problem(
+                PaymentErrorCode.PAYMENT_PROVIDER_ERROR,
+                "Le service de paiement n'a pas répondu comme attendu : réessayez ou payez en espèces.",
+                null,
+                request);
     }
 
     /** {@code Idempotency-Key} absent (ou vide) : obligatoire sur toutes les opérations du module réalisées. */

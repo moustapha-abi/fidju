@@ -10,7 +10,7 @@ import java.util.UUID;
  * Lecture et mise à jour d'une course par le module {@code payment} ({@code docs/conception/evenements-modules.md},
  * section 3.6 : {@code RidePaymentUpdates}), dans la transaction du paiement : la course passe à {@code PAYEE} dans la
  * même transaction que l'écriture du paiement réussi (section 3.8). Pour l'instant, l'encaissement en espèces
- * (L1-PAY-01) ; les paiements mobiles et leurs changements de statut viendront avec L1-PAY-02.
+ * (L1-PAY-01), demande de paiement mobile et résultats de la notification du fournisseur (L1-PAY-02).
  */
 public interface RidePaymentUpdates {
 
@@ -36,6 +36,28 @@ public interface RidePaymentUpdates {
      * @return vrai si la course est passée à {@code PAYEE}
      */
     boolean applySucceededPayment(UUID rideId, SucceededPayment payment);
+
+    /**
+     * Nouvelle tentative de paiement mobile d'une course {@code TERMINEE}, écrite par le module {@code payment} : elle
+     * devient le dernier paiement de la course, {@code paymentStatus} vaut {@code PENDING} et {@code revision} avance
+     * de 1 ({@code version} ne change pas : aucune transition). {@code PAYMENT_STATUS_CHANGED} est publié pour chaque
+     * paiement expiré, puis pour le nouveau, à cette révision, après validation de la transaction. La course doit être
+     * verrouillée par l'appelant ({@link #lockForPayment}).
+     *
+     * @param pending paiement {@code PENDING} créé, sans lien de paiement
+     * @param expired paiements en attente que cette tentative vient de passer à {@code EXPIRED}
+     * @throws IllegalStateException si la course n'est pas {@code TERMINEE}
+     */
+    void applyPendingPayment(UUID rideId, PaymentMessage pending, List<PaymentMessage> expired);
+
+    /**
+     * Changement de statut d'un paiement existant qui ne fait pas passer la course à {@code PAYEE} (échec notifié par le
+     * fournisseur, confirmation tardive sur une course déjà payée) : si la course est {@code TERMINEE} et que ce
+     * paiement est son dernier, {@code paymentStatus} prend son statut et {@code revision} avance de 1 ; sinon la course
+     * ne change pas. Dans les deux cas {@code PAYMENT_STATUS_CHANGED} est publié après validation de la transaction. La
+     * course doit être verrouillée par l'appelant ({@link #lockForPayment}).
+     */
+    void applyPaymentStatus(UUID rideId, PaymentMessage payment);
 
     /**
      * Course vue par le module {@code payment} : ce qu'il faut pour décider d'un encaissement. Aucune position ni donnée
@@ -104,6 +126,9 @@ public interface RidePaymentUpdates {
      *     du sujet de la course, au statut {@code CANCELLED} et à sa nouvelle révision ; vide s'il n'y en a pas. Le module
      *     Courses n'écrit rien pour eux : il publie {@code PAYMENT_STATUS_CHANGED} pour chacun, avant {@code
      *     PAYMENT_RECEIVED}, à la révision de course de ce passage à {@code PAYEE}
+     * @param statusChanged vrai si le paiement existait avant sa réussite (paiement mobile confirmé) : {@code
+     *     PAYMENT_STATUS_CHANGED} est alors publié pour lui aussi, avant {@code PAYMENT_RECEIVED} ({@code
+     *     websocket.md}, section 3.4)
      */
     record SucceededPayment(
             UUID paymentId,
@@ -111,7 +136,8 @@ public interface RidePaymentUpdates {
             UUID recordedByDriverId,
             Instant occurredAt,
             PaymentMessage message,
-            List<PaymentMessage> cancelledPayments) {
+            List<PaymentMessage> cancelledPayments,
+            boolean statusChanged) {
 
         public SucceededPayment {
             Objects.requireNonNull(paymentId, "paymentId");
@@ -120,6 +146,17 @@ public interface RidePaymentUpdates {
                 throw new IllegalArgumentException("Montant payé négatif.");
             }
             cancelledPayments = cancelledPayments == null ? List.of() : List.copyOf(cancelledPayments);
+        }
+
+        /** Paiement réussi dès sa création (espèces, déclaration par le QR fixe). */
+        public SucceededPayment(
+                UUID paymentId,
+                long amountXof,
+                UUID recordedByDriverId,
+                Instant occurredAt,
+                PaymentMessage message,
+                List<PaymentMessage> cancelledPayments) {
+            this(paymentId, amountXof, recordedByDriverId, occurredAt, message, cancelledPayments, false);
         }
 
         /** Paiement réussi qui n'annule aucun paiement en attente. */

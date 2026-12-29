@@ -13,14 +13,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Erreurs de la route de l'estimation au format Problem Details (RFC 9457), type {@code application/problem+json},
+ * Erreurs des routes de l'estimation et des codes promotionnels au format Problem Details (RFC 9457), type {@code application/problem+json},
  * avec le champ {@code code} du contrat. Les refus métier ({@code 422}) sont rendus et mémorisés par
  * {@link EstimateIdempotency} ; ici, les erreurs de lecture et de saisie de la requête, jamais mémorisées.
  *
  * <p>Le champ {@code detail} est un texte fixe du module, jamais le message d'une exception technique ni une valeur
  * reçue. Les refus d'accès (401, 403) sont rendus par la sécurité du cœur ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = EstimateController.class)
+@RestControllerAdvice(assignableTypes = {EstimateController.class, PromoCodeController.class})
 class EstimateProblemHandler {
 
     @ExceptionHandler(PricingException.class)

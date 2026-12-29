@@ -6,7 +6,7 @@ import '../destination/landmark.dart';
 /// plantage) : [toString] ne les reprend pas (ADR 0068, point 6).
 class PriceRequest {
   /// Crée une demande.
-  const PriceRequest({required this.pickup, required this.dropoff});
+  const PriceRequest({required this.pickup, required this.dropoff, this.promoCode});
 
   /// Départ du passager.
   final GeoPoint pickup;
@@ -14,19 +14,27 @@ class PriceRequest {
   /// Arrivée choisie.
   final GeoPoint dropoff;
 
-  /// Corps de `createPriceEstimate` : `pickup` et `dropoff` seulement, comme le
-  /// contrat l'exige pour un appel sans compte.
+  /// Code promotionnel à vérifier (L1-PRC-02). Jamais dans un appel sans compte,
+  /// que le contrat refuse (`401`).
+  final String? promoCode;
+
+  /// Corps de `createPriceEstimate` : `pickup`, `dropoff` et, pour un passager
+  /// connecté seulement, `promoCode`.
   Map<String, Object?> toJson() => <String, Object?>{
     'pickup': pickup.toJson(),
     'dropoff': dropoff.toJson(),
+    'promoCode': ?promoCode,
   };
 
   @override
   bool operator ==(Object other) =>
-      other is PriceRequest && other.pickup == pickup && other.dropoff == dropoff;
+      other is PriceRequest &&
+      other.pickup == pickup &&
+      other.dropoff == dropoff &&
+      other.promoCode == promoCode;
 
   @override
-  int get hashCode => Object.hash(pickup, dropoff);
+  int get hashCode => Object.hash(pickup, dropoff, promoCode);
 
   @override
   String toString() => 'PriceRequest()';
@@ -41,6 +49,7 @@ class PriceEstimate {
     required this.priceXof,
     required this.discountXof,
     required this.amountDueXof,
+    this.promoCode,
   });
 
   /// Lit la réponse de `createPriceEstimate`. Lève une [FormatException] si un
@@ -56,7 +65,9 @@ class PriceEstimate {
       throw const FormatException('montants incohérents');
     }
     final Object? id = json['id'];
+    final Object? code = json['promoCode'];
     return PriceEstimate(
+      promoCode: code is String && code.isNotEmpty ? code : null,
       id: id is String && id.isNotEmpty ? id : null,
       priceXof: price,
       discountXof: discount,
@@ -79,6 +90,9 @@ class PriceEstimate {
   /// Réduction d'un code promotionnel : toujours 0 sans compte.
   final int discountXof;
 
+  /// Code appliqué par le cœur, en majuscules ; `null` sans code.
+  final String? promoCode;
+
   /// Montant dû, `priceXof - discountXof` : le montant affiché.
   final int amountDueXof;
 
@@ -87,10 +101,11 @@ class PriceEstimate {
       other is PriceEstimate &&
       other.priceXof == priceXof &&
       other.discountXof == discountXof &&
-      other.amountDueXof == amountDueXof;
+      other.amountDueXof == amountDueXof &&
+      other.promoCode == promoCode;
 
   @override
-  int get hashCode => Object.hash(priceXof, discountXof, amountDueXof);
+  int get hashCode => Object.hash(priceXof, discountXof, amountDueXof, promoCode);
 }
 
 /// Pourquoi le prix n'a pas pu être donné.
@@ -109,6 +124,15 @@ enum PriceFailureKind {
 
   /// Estimation demandée avec le jeton, compte désactivé (`403 ACCOUNT_DISABLED`).
   accountDisabled,
+
+  /// Code promotionnel inconnu, inactif ou hors période (`422 PROMO_CODE_INVALID`).
+  promoInvalid,
+
+  /// Nombre total d'usages du code atteint (`422 PROMO_CODE_EXHAUSTED`).
+  promoExhausted,
+
+  /// Usages permis à ce passager atteints (`422 PROMO_CODE_PASSENGER_LIMIT_REACHED`).
+  promoPassengerLimit,
 
   /// Toute autre cause : délai dépassé, erreur du serveur, réponse hors contrat.
   failed,

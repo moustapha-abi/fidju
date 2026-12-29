@@ -1,0 +1,67 @@
+:host,
+.deletion {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fields .field {
+  flex: none;
+}
+
+.effect,
+.pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  line-height: 1.5;
+}
+
+.channel {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--fj-border);
+}
+
+.channel dt {
+  color: var(--fj-text-secondary);
+}
+
+.channel dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.spinner {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-width: 3px;
+}
+
+/* Actions en pied de volet, « Supprimer définitivement » à droite. */
+.foot {
+  position: sticky;
+  bottom: -22px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 16px -22px -22px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--fj-border);
+  background: var(--fj-surface);
+}

@@ -8,8 +8,9 @@ import sn.fidju.ride.RidePaymentUpdates;
 
 /**
  * Schéma {@code Payment} du contrat. Champs sans source dans cette partie : {@code refundedAmountXof} et
- * {@code pendingRefundAmountXof} valent 0 (remboursements, L1-PAY-03) ; {@code providerReference},
- * {@code checkoutUrl}, {@code expiresAt} et {@code failureReason} sont {@code null} (paiement mobile, L1-PAY-02) ;
+ * {@code pendingRefundAmountXof} valent 0 (remboursements, L1-PAY-03) ; {@code failureReason} est le code d'échec
+ * donné par Wave, {@code null} hors d'un paiement {@code FAILED} ; {@code providerReference}, {@code checkoutUrl} et
+ * {@code expiresAt} ne sont renseignés que pour un paiement en ligne ;
  * {@code recordedBy.displayName} est {@code null}, comme les autres auteurs servis par le cœur.
  *
  * <p><strong>Motif d'écart</strong> ({@code discrepancyReason}, question 40, contrat 3.5.0) : porté par
@@ -22,7 +23,7 @@ import sn.fidju.ride.RidePaymentUpdates;
  * soit l'abonné.
  *
  * <p><strong>Lien de paiement</strong> ({@code checkoutUrl}) : porté par {@link #checkout()}, écrit à plat de la même
- * façon. Une réponse REST écrit toujours la clé ({@code null} tant qu'aucun paiement mobile n'existe, L1-PAY-02) ; la
+ * façon. Une réponse REST écrit toujours la clé ({@code null} hors d'un paiement en ligne {@code PENDING}) ; la
  * forme des messages du sujet de la course ne l'écrit jamais : {@code data.payment} est « sans {@code checkoutUrl} ni
  * {@code discrepancyReason} » ({@code docs/api/websocket.md}, section 3.4).
  *
@@ -118,10 +119,10 @@ record PaymentView(
                 0L,
                 0L,
                 withReason ? new Discrepancy(payment.discrepancyReason()) : null,
-                null,
-                withCheckout ? new Checkout(null) : null,
-                null,
-                null,
+                payment.providerReference(),
+                withCheckout ? new Checkout(payment.checkoutUrl()) : null,
+                payment.expiresAt(),
+                payment.failureReason(),
                 payment.recordedByRole() == null
                         ? null
                         : new ActorView(

@@ -64,7 +64,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
+ *   <li>{@code /api/v1/admin/account-deletion-requests/**} : en plus, le rôle {@code SUPPORT} ou {@code ADMIN} ;
+ *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
@@ -226,13 +227,20 @@ class SecurityConfiguration {
     static final String[] MAINTENANCE_RECORD_PATHS = {"/api/v1/maintenance-records", "/api/v1/maintenance-records/**"};
 
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
-    static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+    static final String[] PRICING_ADMIN_PATHS = {
+        "/api/v1/admin/pricing", "/api/v1/admin/pricing/**", "/api/v1/admin/promo-codes", "/api/v1/admin/promo-codes/**"
+    };
 
     /**
      * Comptes chauffeurs et back-office (tag {@code account}, L1-ACC-02) : {@code listUsers}, {@code createUser},
      * {@code getUser} et les opérations à venir sous ce chemin, {@code x-roles: [ADMIN]} pour chacune.
      */
     static final String[] USER_ADMIN_PATHS = {"/api/v1/admin/users", "/api/v1/admin/users/**"};
+
+    /** Demandes de suppression de compte au back-office (L1-ACC-03) : {@code x-roles: [SUPPORT, ADMIN]}. */
+    static final String[] ACCOUNT_DELETION_ADMIN_PATHS = {
+        "/api/v1/admin/account-deletion-requests", "/api/v1/admin/account-deletion-requests/**"
+    };
 
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
     static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
@@ -437,8 +445,8 @@ class SecurityConfiguration {
     };
 
     /**
-     * Dossier chauffeur ({@code uploadDriverDocument}, {@code listDriverDocuments}, {@code getDriverDocument} et
-     * sous-chemins à venir, L1-DRV-03) : {@code x-roles: [FLEET_MANAGER, ADMIN]}.
+     * Dossier chauffeur ({@code uploadDriverDocument}, {@code listDriverDocuments}, {@code getDriverDocument},
+     * {@code downloadDriverDocumentFile} et sous-chemins à venir, L1-DRV-03) : {@code x-roles: [FLEET_MANAGER, ADMIN]}.
      */
     static final String[] DRIVER_DOCUMENT_PATHS = {
         "/api/v1/drivers/*/documents", "/api/v1/drivers/*/documents/**"
@@ -459,6 +467,16 @@ class SecurityConfiguration {
      * L1-RID-03) : {@code x-roles: [DRIVER]}, en {@code POST} seulement.
      */
     static final String RIDE_WAVE_QR_PATH = "/api/v1/rides/*/payments/wave-qr";
+
+    /**
+     * Notification serveur de Wave ({@code receiveWaveWebhook}, {@code x-roles} vide) : sans jeton, en {@code POST} au
+     * chemin exact ; la signature du corps est vérifiée par le module {@code payment}. Un appel portant un jeton, quel
+     * que soit son rôle, est refusé ({@code 403}).
+     */
+    static final String WAVE_WEBHOOK_PATH = "/api/v1/payments/webhooks/wave";
+
+    /** Paiement mobile lancé par le passager ({@code initiateMobileMoneyPayment}) : {@code x-roles: [PASSENGER]}. */
+    static final String MOBILE_MONEY_PATH = "/api/v1/payments/mobile-money";
 
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
@@ -543,6 +561,7 @@ class SecurityConfiguration {
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
+            DeletionReplayAccess deletionReplays,
             AnonymousAccess anonymousAccess,
             OtpRequestAccess otpRequestAccess,
             PassengerLoginAccess passengerLoginAccess)
@@ -568,6 +587,8 @@ class SecurityConfiguration {
                         // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
                         // (même principe que C57).
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        .requestMatchers(ACCOUNT_DELETION_ADMIN_PATHS)
+                        .hasAnyRole(Role.SUPPORT.name(), Role.ADMIN.name())
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
                         // configurée).
@@ -578,6 +599,8 @@ class SecurityConfiguration {
                         // valeur configurée, et sans clé de signature du ticket).
                         .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
                         .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
+                        // Notification de Wave : Wave n'a pas de jeton, la signature HMAC fait foi.
+                        .requestMatchers(HttpMethod.POST, WAVE_WEBHOOK_PATH).access(withoutTokenOnly())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -679,6 +702,7 @@ class SecurityConfiguration {
                         // Courses non payées (listUnpaidRides, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) :
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).
+                        .requestMatchers(HttpMethod.POST, MOBILE_MONEY_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
                         // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
                         // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
@@ -700,6 +724,9 @@ class SecurityConfiguration {
                         .requestMatchers(SHIFT_CLOSE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
+                        // Suppression de son compte (x-roles [PASSENGER]) : refus au filtre des autres rôles.
+                        .requestMatchers(DeletionReplayAccess.TERMS_PATH, DeletionReplayAccess.REQUEST_PATH)
+                        .hasRole(Role.PASSENGER.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -718,7 +745,7 @@ class SecurityConfiguration {
                 // Compte désactivé (403 ACCOUNT_DISABLED) d'abord, juste après l'authentification du jeton : les
                 // contrôles d'accès « suivent le contrôle du compte désactivé » (contrat, « Sécurité et rôles »).
                 .addFilterAfter(
-                        new DisabledAccountFilter(userDirectory, problemResponses),
+                        new DisabledAccountFilter(userDirectory, problemResponses, deletionReplays),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),
@@ -811,6 +838,14 @@ class SecurityConfiguration {
             boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
             return new AuthorizationDecision(withoutAccount
                     && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
+        };
+    }
+
+    /** Règle d'une route appelée par un serveur sans compte : tout appel authentifié est refusé. */
+    static AuthorizationManager<RequestAuthorizationContext> withoutTokenOnly() {
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
         };
     }
 

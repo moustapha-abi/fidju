@@ -2,6 +2,9 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'features/account/account_deletion_screen.dart';
+import 'features/account/account_routes.dart';
+import 'features/account/account_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/return_location.dart';
 import 'features/cancel/cancel_route.dart';
@@ -56,6 +59,15 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: cancelRoutePath,
       builder: (context, state) => const CancelScreen(),
+    ),
+    // Compte et suppression du compte (L1-ACC-03).
+    GoRoute(
+      path: accountRoutePath,
+      builder: (context, state) => const AccountScreen(),
+    ),
+    GoRoute(
+      path: accountDeletionRoutePath,
+      builder: (context, state) => const AccountDeletionScreen(),
     ),
   ],
 );

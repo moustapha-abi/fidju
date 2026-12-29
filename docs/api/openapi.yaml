@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.32.0
+  version: 3.36.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -211,7 +211,11 @@ info:
     passager par le chauffeur reste une question ouverte de l'ADR 0084.
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
-    même si son jeton n'a pas encore expiré.
+    même si son jeton n'a pas encore expiré. Il en va de même d'un compte passager dont la
+    suppression est demandée (L1-ACC-03, depuis 3.33.0), du moment où la demande est enregistrée
+    jusqu'à l'effacement ; après l'effacement, ses jetons reçoivent `401 UNAUTHENTICATED`. Seule
+    exception : le renvoi de la demande de suppression avec la même clé d'idempotence
+    (`requestMyAccountDeletion`), qui reçoit la réponse mémorisée.
 
     ## Idempotence
 
@@ -231,7 +235,12 @@ info:
     de succès contient un tel secret ne porte donc pas l'en-tête `Idempotency-Key` ; si un client
     l'envoie quand même, le serveur l'ignore et ne mémorise rien. Le seul cas du contrat est
     `verifyOtp`, qui renvoie les jetons Keycloak : son rejeu est rendu sans effet par le caractère
-    à usage unique du code (voir l'opération).
+    à usage unique du code (voir l'opération). Le jeton d'un lien de partage (`RideShareLink.token`,
+    `createRideShareLink`) n'est pas un secret d'authentification au sens de cette règle : il ne
+    donne qu'une lecture limitée de la course (`getSharedRide`), pour 2 heures au plus. La réponse de
+    `createRideShareLink`, jeton et `url` compris, est donc mémorisée avec sa clé d'idempotence
+    (72 heures, ADR 0014) et réémise au rejeu ; c'est la seule copie du jeton en clair que garde le
+    cœur.
 
     **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
     `declineDispatchOffer`, `reportHeldDriverActions`). Pour ces opérations,
@@ -410,6 +419,18 @@ tags:
 
       **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
       directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
+
+      **Suppression du compte passager** (L1-ACC-03, depuis 3.33.0). Depuis l'app :
+      `getAccountDeletionTerms` (durées affichées avant la confirmation), puis
+      `requestMyAccountDeletion`. Hors de l'app, sur demande par courriel à `contact@fidju.sn`
+      (D6 bis, ADR 0052) : `lookUpPassengerAccount`, puis `createAccountDeletionRequest`, par le
+      support ou l'administrateur. Suivi : `listAccountDeletionRequests`,
+      `getAccountDeletionRequest`. Dans les deux cas, le compte est désactivé aussitôt (jetons
+      refusés, sessions Keycloak et STOMP fermées, jetons de notification supprimés, liens de
+      partage arrêtés), puis ses données sont effacées à l'échéance du délai de traitement,
+      paramètre de configuration du cœur sans valeur fixée. Questions 110 à 119 de
+      `docs/api/README.md` : 110 (option C), 111, 112, 113, 114 et 116 (option A) tranchées le
+      28 décembre 2026 ; 115, 117, 118 et 119 restent ouvertes.
   - name: fleet
     description: |
       Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule, relevés de
@@ -517,12 +538,22 @@ tags:
 
       **Codes promotionnels** (L1-PRC-02, ADR 0013) : l'administrateur crée des codes (réduction en
       francs CFA entiers ou en pourcentage, période de validité, nombre d'usages total et par
-      passager). Le passager, ou l'opérateur pour le client qui appelle, saisit le code au moment de
-      l'estimation : la réduction s'affiche avant la commande. Le prix annoncé reste le tarif en
-      vigueur ; la réduction est portée à part.
+      passager, ces trois limites facultatives). Le passager, ou l'opérateur pour le client qui
+      appelle, saisit le code au moment de l'estimation : la réduction s'affiche avant la commande.
+      Le prix annoncé reste le tarif en vigueur ; la réduction est portée à part. Un code a de 6 à
+      30 lettres, chiffres ou tirets, enregistré en majuscules (question 126 de `docs/api/README.md`,
+      tranchée le 28 décembre 2026 ; depuis 3.35.0).
 
-      - `discountXof` : réduction, au plus égale au prix annoncé. Pour une réduction en pourcentage,
-        `prix annoncé × pourcentage / 100`, arrondi au franc inférieur.
+      - **Pas de course gratuite** (question 127 de `docs/api/README.md`, tranchée le 28 décembre
+        2026 par le product owner titulaire ; depuis 3.35.0) : la réduction appliquée est toujours
+        strictement inférieure au prix annoncé, et le passager paie au moins 1 FCFA, sans autre
+        minimum. À la création et à la modification d'un code, un pourcentage va de 1 à 99, et un
+        montant fixe égal ou supérieur au tarif en vigueur est refusé (`400 VALIDATION_ERROR`,
+        `createPromoCode`, `updatePromoCode`).
+      - `discountXof` : réduction, au plus égale au prix annoncé moins 1 FCFA. Pour une réduction en
+        pourcentage, `prix annoncé × pourcentage / 100`, arrondi au franc inférieur. Pour un montant
+        fixe, le montant du code, ramené au prix annoncé moins 1 FCFA si le tarif a baissé depuis la
+        création du code (le code n'est pas refusé pour autant).
       - `amountDueXof` : montant dû = `announcedPriceXof - discountXof`. C'est le montant demandé
         au paiement mobile, attendu à l'encaissement en espèces et compté dans la caisse attendue.
       - L'usage est enregistré à la création de la course (journal `listPromoCodeRedemptions`) et
@@ -595,7 +626,8 @@ tags:
          Wave en attente » avec le bouton « Encaisser en espèces ». Tant que le délai n'a jamais
          été saisi, la course n'a pas d'échéance (voir « Délai d'attente jamais saisi » ci-dessous).
       3. **Paiement mobile** : le passager valide le paiement (`initiateMobileMoneyPayment`,
-         uniquement sur une course `TERMINEE`) ; la notification serveur du fournisseur le passe
+         uniquement sur une course `TERMINEE`, quel que soit le mode prévu, `CASH` compris depuis
+         3.34.0 : voir « Paiement Wave en ligne sur une course prévue en espèces » ci-dessous) ; la notification serveur du fournisseur le passe
          `SUCCEEDED` et la course `PAYEE` (message `PAYMENT_RECEIVED`).
       4. **Repli en espèces** : si le paiement échoue, est abandonné ou n'aboutit pas avant
          l'échéance (message `PAYMENT_TIMEOUT`), le chauffeur encaisse en espèces
@@ -608,8 +640,10 @@ tags:
       6. **Après paiement** : reçu (`getRideReceipt`, `sendRideReceiptSms`, L1-PAY-04) et, si
          besoin, remboursement par le support ou l'administrateur (`createRefund`, L1-PAY-03).
 
-      Si le montant dû est nul (réduction égale au prix annoncé), la course passe directement de
-      `TERMINEE` à `PAYEE` à la fin de la course, sans paiement.
+      Si le montant dû est nul, la course passe directement de `TERMINEE` à `PAYEE` à la fin de la
+      course, sans paiement. Depuis 3.35.0, un code promotionnel ne rend jamais le montant dû nul
+      (question 127 de `docs/api/README.md` : pas de course gratuite, montant dû d'au moins 1 FCFA) ;
+      la règle reste écrite pour toute course dont le montant dû serait nul.
 
       **Paiement Wave par le QR fixe du marchand** (ADR 0081, décision 1, qui complète l'ADR 0035,
       point 4 ; ADR 0082, décisions 1 et 2 ; L1-RID-03 ; depuis 3.21.0). Le QR fixe est un moyen
@@ -680,6 +714,35 @@ tags:
         (`declareWaveQrPayment`, depuis 3.21.0), ni relancé en Orange Money (dernier paiement mobile
         `ORANGE_MONEY`, voir « Relance en Orange Money » ci-dessous, depuis 3.8.1).
 
+      **Paiement Wave en ligne sur une course prévue en espèces** (question 123 de
+      `docs/api/README.md`, option C, tranchée le 28 décembre 2026 par le product owner titulaire ;
+      L1-PAY-02 ; depuis 3.34.0). Le passager peut payer par Wave en ligne une course `TERMINEE`
+      prévue en espèces (`paymentMethod` à `CASH`) : `initiateMobileMoneyPayment` l'accepte comme
+      pour une course prévue `WAVE`. Le mode prévu (`Ride.paymentMethod`) n'est pas modifié, et la
+      course n'a toujours pas d'échéance (`mobilePaymentDeadlineAt` reste `null` : l'échéance ne
+      se pose qu'au passage à `TERMINEE` d'une course en mode mobile). Une telle course a aussi un
+      **paiement Wave en attente**, au sens du refus de fermeture du service
+      (`409 WAVE_PAYMENT_PENDING`), quand toutes ces conditions sont réunies, à l'heure du serveur :
+
+      - la course est `TERMINEE` et son mode prévu n'est pas `WAVE` ;
+      - son **dernier** paiement mobile est un paiement Wave en ligne (`Payment.method` à `WAVE`,
+        `Payment.channel` à `ONLINE_CHECKOUT`) `PENDING` ;
+      - la session du fournisseur n'est pas expirée : heure du serveur antérieure à
+        `Payment.expiresAt`, même si le paiement n'est pas encore passé `EXPIRED`. Cette expiration
+        est toujours renseignée sur un paiement Wave en ligne : celle de Wave, ou, quand Wave n'en
+        donne pas, celle que fixe le cœur (question 125 de `docs/api/README.md`, option A, tranchée
+        le 28 décembre 2026 ; ADR 0096, décision 6 ; voir `initiateMobileMoneyPayment`). L'attente
+        est donc toujours bornée.
+
+      Sans délai d'attente, l'attente commence à l'initiation, pas à la fin de la course : tant que
+      le passager n'a lancé aucun paiement en ligne, la course prévue en espèces ne bloque pas la
+      fermeture, comme avant 3.34.0. Elle cesse dès que ce paiement est confirmé, refusé ou
+      abandonné (`SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`), ou remplacé par un encaissement en
+      espèces (`recordCashPayment`) ou par une déclaration par le QR fixe du marchand
+      (`declareWaveQrPayment`), qui l'annulent comme pour une course prévue `WAVE`. La règle des
+      courses prévues `WAVE` (définition ci-dessus, délai d'attente, question 58 pour une course
+      sans échéance) et celle d'Orange Money (« Relance en Orange Money ») ne changent pas.
+
       **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
       owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
       la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
@@ -710,7 +773,8 @@ tags:
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
       fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`, qui désigne les
-      courses en attente dans `pendingWaveRides` depuis 3.22.0) ; l'encaissement
+      courses en attente dans `pendingWaveRides` depuis 3.22.0, et les courses prévues en espèces
+      dont un paiement Wave en ligne est en attente depuis 3.34.0) ; l'encaissement
       en espèces reste permis à tout moment et lève ce refus, de même que la déclaration par le QR
       fixe du marchand (`declareWaveQrPayment`, depuis 3.21.0). Aucun encaissement n'est jamais
       déclaré à la place du chauffeur.
@@ -986,6 +1050,173 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/me/deletion-terms:
+    get:
+      tags: [account]
+      operationId: getAccountDeletionTerms
+      summary: Lire les délais affichés avant la suppression du compte
+      description: |
+        Rend les durées que l'écran de confirmation de « Supprimer mon compte » affiche au
+        passager (L1-ACC-03, depuis 3.33.0) : délai de traitement entre la désactivation et
+        l'effacement, durée de conservation des pièces comptables. Les deux sont des paramètres de
+        configuration du cœur ; le contrat n'en fixe aucune valeur (questions 4 et 8 de L1-ACC-03 ;
+        question 112 de `docs/api/README.md`, option A, tranchée le 28 décembre 2026). Un paramètre non réglé vaut `null` : l'app n'affiche
+        alors aucune durée inventée (texte de repli à proposer par l'agent `design`).
+
+        Lecture seule, sans effet : aucune demande n'est créée. Les textes affichés restent dans le
+        fichier de traduction `fr` de l'app (ADR 0057) ; seules les durées viennent du serveur.
+      x-roles: [PASSENGER]
+      responses:
+        '200':
+          description: Durées en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionTerms'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/me/deletion-request:
+    post:
+      tags: [account]
+      operationId: requestMyAccountDeletion
+      summary: Supprimer son compte passager
+      description: |
+        Le passager demande la suppression définitive de son compte depuis l'app (L1-ACC-03,
+        depuis 3.33.0 ; règle 5.1.1(v) de l'App Store, exigence de suppression de compte de Google
+        Play). Aucun corps de requête. Mêmes effets qu'une demande enregistrée au back-office
+        (`createAccountDeletionRequest`) ; seuls le canal (`APP`) et l'auteur (le passager) changent.
+
+        **Effets immédiats, dans la transaction qui enregistre la demande** :
+
+        - le compte est enregistré inactif dans le cœur : dès la validation, l'API refuse ses jetons
+          (`403 ACCOUNT_DISABLED`), y compris un jeton d'accès émis avant la demande et pas encore
+          expiré, sur toutes les routes et depuis toute installation de l'app (autre téléphone
+          compris) ; les sessions STOMP ouvertes avec un jeton de ce compte sont fermées
+          (`ERROR` `message:ACCOUNT_DISABLED`, `websocket.md`, section 1) ;
+        - la demande est enregistrée (`AccountDeletionRequest`, canal `APP`), avec son échéance
+          d'effacement (`erasureDueAt`).
+
+        **Effets qui suivent aussitôt la validation**, chacun repris automatiquement en cas
+        d'échec :
+
+        - le compte est désactivé dans Keycloak et toutes ses sessions sont révoquées, session hors
+          ligne comprise (ADR 0086 : l'essai prévu doit prouver que le jeton de renouvellement hors
+          ligne est alors refusé) ; la demande passe à `ACCOUNT_DISABLED`, ou à `FAILED` (étape
+          `DEACTIVATION`, visible au back-office) tant que Keycloak échoue ;
+        - les jetons de notification (FCM) de toutes ses installations sont supprimés
+          (`registerPushDevice`) ;
+        - ses liens de partage de trajet cessent de fonctionner (`getSharedRide` répond
+          `404 SHARE_LINK_NOT_FOUND`) ;
+        - plus aucune notification ni aucun SMS de course ne lui est envoyé.
+
+        **Effacement à l'échéance** (`erasureDueAt`, délai de traitement : paramètre de
+        configuration du cœur, question 4 de L1-ACC-03). Le compte et le profil (numéro, nom
+        affiché, langue) sont supprimés, compte Keycloak compris ; les courses ne sont plus
+        rattachées au compte (`PassengerSummary.id` absent, nom et numéro à `null`) ; les autres
+        données suivent les durées de conservation de la politique de confidentialité (§7) et du
+        registre des traitements (questions 7 à 9 de L1-ACC-03). Les pièces comptables (reçus,
+        paiements, remboursements, remises de caisse) sont gardées pendant leur durée légale, sans
+        numéro ni nom du passager ; montants, remises validées et totaux ne changent pas
+        (question 8). Un échec de l'effacement est journalisé et repris automatiquement ; la demande
+        passe `FAILED` (étape `ERASURE`) puis `DATA_ERASED` à la reprise réussie, et une demande
+        non effacée à l'échéance est signalée en retard au back-office (`overdue`). Après
+        l'effacement, un jeton de ce compte reçoit `401 UNAUTHENTICATED` ; une connexion avec le
+        même numéro (`verifyOtp`) crée un nouveau compte, sans historique (L1-ACC-01).
+
+        **Pendant le délai de traitement**, le compte reste désactivé : `verifyOtp` avec le même
+        numéro applique la règle existante du compte passager désactivé (`403 ACCOUNT_DISABLED`).
+        Aucune route du contrat ne réactive le compte ni n'annule la demande. Le passager ne revient
+        pas sur sa demande (question 4 de L1-ACC-03 ; question 113 de
+        `docs/api/README.md`, option A, tranchée le 28 décembre 2026).
+
+        **Refus pour une course qui bloque la suppression** (question 2 de L1-ACC-03 ; question
+        110 de `docs/api/README.md`, option C, tranchée le 28 décembre 2026 par le product owner
+        titulaire). Rien n'est enregistré et le compte reste actif :
+
+        - course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`,
+          `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ;
+        - sans course active, course du passager terminée et non payée (`TERMINEE`) qui figure
+          encore dans « Courses non payées » (`listUnpaidRides`), c'est-à-dire terminée depuis au
+          plus `unpaidRideListingDays` jours (`getPaymentSettings` ; même borne, évaluée à
+          l'heure du serveur avec la valeur en vigueur), et dont le blocage n'est pas levé (levée
+          du blocage d'une course impayée, ADR 0075) : `409 ACCOUNT_DELETION_RIDE_UNPAID`.
+
+        Une course `TERMINEE` sortie de « Courses non payées », ou dont le blocage est levé, ne
+        bloque pas la suppression. La dette n'est pas effacée : le paiement en attente et la pièce
+        comptable restent dans le module `payment`, et le paiement d'une telle course reste
+        possible comme aujourd'hui. Ce n'est pas la règle de la « course ouverte » de
+        `createPassengerRide` (ADR 0069 et 0071), qui ne change pas : une course `TERMINEE` y reste
+        ouverte au-delà de la durée de séjour dans la liste. **Levée** : l'ADR 0075 en fixe le
+        principe (course restée `TERMINEE` avec une marque de levée), mais le contrat ne porte pas
+        encore l'opération de levée (liste fermée des motifs attendue du titulaire) ; jusqu'à son
+        ajout, aucune course n'est levée et seule la durée de séjour dans la liste s'applique.
+
+        L'app traduit chaque code en français, avec sa raison (fichier de traduction `fr`). Les
+        deux codes sont des refus métier mémorisés avec la clé (point 2 de la section
+        « Idempotence ») : une fois la course payée ou annulée, sortie de la liste ou son blocage
+        levé, le passager confirme de nouveau, avec une **nouvelle** clé.
+
+        **Autres refus** : demande déjà enregistrée pour ce compte, reçue en même temps sous une
+        autre clé ou au back-office : `409 ACCOUNT_DELETION_IN_PROGRESS`. Une erreur `5xx` n'a
+        rien enregistré : le compte reste actif et le passager peut réessayer.
+
+        **Idempotence et réponse perdue.** `Idempotency-Key` obligatoire. Exception à l'ordre des
+        contrôles de la section « Sécurité et rôles » : quand le compte est désactivé par une
+        demande de suppression faite **avec cette même clé**, le contrôle du compte désactivé ne
+        s'applique pas à cette opération, et le renvoi reçoit la réponse mémorisée (`202`, même
+        corps, `Idempotent-Replayed: true`), sans rien traiter de nouveau. Le jeton présenté doit
+        rester valable (signature et expiration) : un jeton expiré reçoit `401 UNAUTHENTICATED`,
+        et Keycloak refuse le renouvellement (sessions révoquées). Toute autre clé, et toute autre
+        opération, reçoivent `403 ACCOUNT_DISABLED`. La réponse ne contient aucun secret et suit
+        la règle générale de mémorisation.
+
+        **Sans réseau** (question 3 de L1-ACC-03 ; question 111 de `docs/api/README.md`,
+        option A, tranchée le 28 décembre 2026) : l'opération ne passe pas par la file locale. L'app
+        ne l'envoie qu'en ligne, garde la clé en mémoire le temps des renvois de la même tentative
+        (comme `requestOtp`), et n'affiche « Compte supprimé » qu'après une réponse `202`, première
+        ou rejouée. Sur `401` puis renouvellement refusé, ou sur `403 ACCOUNT_DISABLED` après un
+        envoi resté sans réponse, l'app efface les données locales du compte et revient à l'écran
+        du numéro, sans afficher « Compte supprimé ».
+
+        **Sur le téléphone**, après `202` : l'app efface les jetons, l'historique en cache et la
+        file locale du compte, affiche « Compte supprimé » avec l'échéance (`erasureDueAt`, ou le
+        texte de repli si elle vaut `null`), puis revient à l'écran de connexion.
+
+        **Nouvelle vérification par code SMS avant la confirmation** : aucune (question 5 de
+        L1-ACC-03 ; question 114 de `docs/api/README.md`, option A, tranchée le 28 décembre 2026).
+
+        **Journal d'audit** : demande, désactivation, effacement, échec et reprise, avec l'heure,
+        le canal, l'auteur (le passager), l'identifiant interne du compte et le résultat ; jamais
+        le numéro complet, le nom ni un jeton.
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '202':
+          description: |
+            Demande acceptée : compte désactivé dans le cœur, effacement prévu à `erasureDueAt`.
+            Même réponse, avec `Idempotent-Replayed: true`, pour un renvoi avec la même clé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionAcknowledgement'
+              example:
+                deletionRequestId: 3f1c2b9e-6a4d-4c1e-9d8a-0b7e5f2a1c34
+                status: ACCOUNT_DISABLED
+                requestedAt: '2026-12-28T10:15:00Z'
+                erasureDueAt: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/admin/users:
     get:
       tags: [account]
@@ -1169,7 +1400,13 @@ paths:
       tags: [account]
       operationId: activateUser
       summary: Réactiver un compte
-      description: Action journalisée.
+      description: |
+        Action journalisée.
+
+        Un compte passager dont la suppression est demandée (`requestMyAccountDeletion`,
+        `createAccountDeletionRequest`) n'est pas réactivé par cette route :
+        `409 ACCOUNT_DELETION_IN_PROGRESS` (depuis 3.33.0). Aucun retour sur une demande de
+        suppression (question 113 de `docs/api/README.md`, option A).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1180,6 +1417,200 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/passenger-accounts/lookup:
+    post:
+      tags: [account]
+      operationId: lookUpPassengerAccount
+      summary: Retrouver un compte passager par son numéro (demande de suppression hors de l'app)
+      description: |
+        Le support ou l'administrateur retrouve le compte passager visé par une demande de
+        suppression reçue hors de l'app, par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis,
+        ADR 0052 ; depuis 3.33.0). Lecture seule, sans effet sur le compte.
+
+        **Numéro dans le corps, jamais dans l'adresse** : la recherche est un `POST` pour que le
+        numéro ne figure ni dans l'adresse de la requête ni dans le journal d'accès du frontal
+        (registre T9). L'en-tête `Idempotency-Key` est ignoré : rien n'est écrit ni mémorisé.
+
+        **Compte passager seulement** : un numéro inconnu, ou rattaché à un compte qui n'est pas un
+        compte passager (chauffeur, back-office), reçoit la même réponse
+        `404 RESOURCE_NOT_FOUND`, sans révéler le rôle. Après l'effacement, le numéro n'est plus
+        rattaché à aucun compte : `404`.
+
+        **Minimisation** : la réponse ne rend ni le numéro, ni le nom, ni la langue, ni les
+        courses ; seulement ce qu'il faut pour lancer la suppression ou retrouver la demande en
+        cours. La vérification du titulaire se fait avant `createAccountDeletionRequest`, selon la
+        procédure à venir (question 6 de L1-ACC-03 ; question 115 de `docs/api/README.md`).
+
+        **Journalisée** : auteur, heure et résultat (compte trouvé ou non), avec l'identifiant du
+        compte trouvé ; jamais le numéro complet.
+      x-roles: [SUPPORT, ADMIN]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PassengerAccountLookup'
+      responses:
+        '200':
+          description: Compte passager trouvé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PassengerAccountLookupResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/account-deletion-requests:
+    get:
+      tags: [account]
+      operationId: listAccountDeletionRequests
+      summary: Suivre les demandes de suppression de compte passager
+      description: |
+        Toutes les demandes de suppression, faites depuis l'app (`APP`) ou reçues hors de l'app et
+        enregistrées au back-office (`EMAIL`), avec leur état et leurs dates (L1-ACC-03, depuis
+        3.33.0). Tri par `requestedAt` décroissant, puis par `id`.
+
+        Le numéro n'est jamais rendu en entier (`phoneNumberMasked`, puis `null` après
+        l'effacement ; question 116 de `docs/api/README.md`, option A) ; le contenu du courriel du demandeur et la réponse du support ne sont
+        jamais enregistrés dans le cœur : seuls le canal, la date de réception et la référence le
+        sont.
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Filtre sur l'état de la demande.
+          schema:
+            $ref: '#/components/schemas/AccountDeletionStatus'
+        - name: channel
+          in: query
+          required: false
+          description: Filtre sur le canal de la demande.
+          schema:
+            $ref: '#/components/schemas/AccountDeletionChannel'
+        - name: overdue
+          in: query
+          required: false
+          description: |
+            `true` : seulement les demandes en retard (`AccountDeletionRequest.overdue`) ; `false` :
+            seulement celles qui ne le sont pas.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequestPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [account]
+      operationId: createAccountDeletionRequest
+      summary: Lancer la suppression d'un compte passager demandée hors de l'app
+      description: |
+        Le support ou l'administrateur lance la suppression d'un compte passager après une demande
+        reçue par courriel à `contact@fidju.sn` (L1-ACC-03, D6 bis, ADR 0052 ; depuis 3.33.0). Le
+        compte est d'abord retrouvé par `lookUpPassengerAccount`, et la demande vérifiée comme
+        venant du titulaire selon la procédure à venir (question 6 de L1-ACC-03, question 115 de
+        `docs/api/README.md`) ; le contrat n'en porte aucune trace en 3.33.0.
+
+        **Effets** : ceux de `requestMyAccountDeletion` (désactivation immédiate dans le cœur, puis
+        dans Keycloak avec la révocation des sessions, suppression des jetons de notification,
+        liens de partage arrêtés, plus aucune notification ni SMS de course ; effacement à
+        l'échéance). Seuls changent le canal (`EMAIL`), l'auteur (l'utilisateur du back-office),
+        la référence de la demande et sa date de réception.
+
+        **Ce qui est enregistré** : canal, référence (`requestReference`), date de réception
+        (`receivedAt`) et auteur. Jamais le contenu du courriel, ni l'adresse du demandeur, ni la
+        réponse du support (`requestReference` refuse le caractère `@` et les espaces).
+
+        **Refus** :
+
+        - compte inconnu ou qui n'est pas un compte passager : `404 RESOURCE_NOT_FOUND` ;
+        - course qui bloque la suppression : `409 ACCOUNT_DELETION_RIDE_IN_PROGRESS` ou
+          `409 ACCOUNT_DELETION_RIDE_UNPAID`, même règle que `requestMyAccountDeletion`
+          (question 110 de `docs/api/README.md`, option C : une course impayée ne bloque que tant
+          qu'elle figure dans « Courses non payées » et que son blocage n'est pas levé) ;
+        - demande déjà enregistrée et pas encore effacée pour ce compte :
+          `409 ACCOUNT_DELETION_IN_PROGRESS` ;
+        - `receivedAt` postérieure à l'heure du cœur : `400 VALIDATION_ERROR`.
+
+        **Réponse au demandeur** par courriel, hors du cœur, dans le délai de réponse retenu
+        (question 4 de L1-ACC-03) ; l'échéance est rendue dans `responseDueAt`. Le contrat ne suit
+        pas l'envoi de cette réponse (question 117 de `docs/api/README.md`).
+
+        **Journal d'audit** : comme `requestMyAccountDeletion`, avec le canal `EMAIL`, la
+        référence et l'utilisateur du back-office comme auteur ; jamais le numéro complet, le nom ni
+        le contenu du message.
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequestCreate'
+      responses:
+        '201':
+          description: Demande enregistrée, compte désactivé dans le cœur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/account-deletion-requests/{deletionRequestId}:
+    parameters:
+      - $ref: '#/components/parameters/DeletionRequestId'
+    get:
+      tags: [account]
+      operationId: getAccountDeletionRequest
+      summary: Consulter une demande de suppression de compte passager
+      description: |
+        Une demande et son état, avec ses dates (L1-ACC-03, depuis 3.33.0). Mêmes règles que
+        `listAccountDeletionRequests` : numéro jamais rendu en entier, aucun contenu de message.
+      x-roles: [SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2109,6 +2540,17 @@ paths:
         abandonné. Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant
         qu'aucun paiement mobile n'a été lancé pour la course, l'attente court et la fermeture reste
         refusée jusqu'à l'échéance (ADR 0061, décision 6).
+
+        **Course prévue en espèces payée par Wave en ligne** (question 123 de `docs/api/README.md`,
+        option C, tranchée le 28 décembre 2026 ; depuis 3.34.0) : une course `TERMINEE` du service
+        dont le mode prévu n'est pas `WAVE`, et dont le dernier paiement mobile est un paiement Wave
+        en ligne `PENDING` à la session non expirée (`Payment.expiresAt`), est aussi en attente :
+        `409 WAVE_PAYMENT_PENDING`, et la course est désignée dans `pendingWaveRides`
+        (`mobilePaymentDeadlineAt` à `null`). Aucun délai d'attente ne court pour elle : une telle
+        course sans paiement en ligne lancé ne bloque pas. Le refus cesse quand le paiement est
+        confirmé, refusé, abandonné ou expiré, ou que le chauffeur encaisse en espèces ou déclare
+        la course payée par le QR fixe du marchand. Définition complète dans la description du tag
+        `payment` (« Paiement Wave en ligne sur une course prévue en espèces »).
 
         **Course Wave sans échéance** (délai d'attente jamais saisi, depuis 3.14.0) : une course
         `TERMINEE` en mode `WAVE` terminée avant la première saisie de
@@ -3978,7 +4420,10 @@ paths:
         peut saisir `promoCode`. Le code est vérifié (actif, dans sa période de validité, usages
         restants au total et pour ce passager) et l'estimation renvoie la réduction (`discountXof`)
         et le montant dû (`amountDueXof`), affichés avant la commande ; `priceXof` reste le tarif en
-        vigueur. Pour l'opérateur, `customerPhone` est alors obligatoire (limite par passager).
+        vigueur. La réduction reste strictement inférieure au prix : `amountDueXof` vaut au moins 1
+        avec un code (question 127 de `docs/api/README.md`, depuis 3.35.0 ; plafond décrit dans le
+        tag `pricing`). Un code de moins de 6 caractères n'existe pas et reçoit le refus d'un code
+        inconnu. Pour l'opérateur, `customerPhone` est alors obligatoire (limite par passager).
         Erreurs : `422 PROMO_CODE_INVALID` (inconnu, inactif ou hors période),
         `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
         hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
@@ -4153,8 +4598,21 @@ paths:
       summary: Créer un code promotionnel
       description: |
         Réduction en francs CFA entiers (`discountAmountXof`) ou en pourcentage (`discountPercent`),
-        l'un ou l'autre ; période de validité ; nombre d'usages total et par passager (absents :
-        sans limite). Les valeurs sont choisies par l'administrateur ; le contrat n'en fixe aucune.
+        l'un ou l'autre ; période de validité ; nombre d'usages total et par passager. Date de fin et
+        limites d'usage sont facultatives (absentes : sans date de fin, sans limite ; question 128
+        de `docs/api/README.md`, tranchée le 28 décembre 2026). Les valeurs sont choisies par
+        l'administrateur, dans ces bornes (depuis 3.35.0) :
+
+        - `code` : de 6 à 30 lettres, chiffres ou tirets, enregistré en majuscules (question 126) ;
+        - **pas de course gratuite** (question 127) : `discountPercent` de 1 à 99 ;
+          `discountAmountXof` strictement inférieur au tarif en vigueur (`Fare.priceXof`) au moment
+          de la requête, par exemple 499 FCFA au plus pour un tarif de 500 FCFA, sinon
+          `400 VALIDATION_ERROR` sur `discountAmountXof`. C'est la lecture de la maquette de la
+          proposition 74 de `docs/design/README.md` (« réduction sous le prix de la course (499 FCFA
+          ou 99 % au plus, au prix de 500 FCFA de l'ADR 0007), refusée sinon »). Si le tarif baisse
+          ensuite sous le montant du code, celui-ci reste valable et sa réduction est ramenée au prix
+          moins 1 FCFA à l'estimation (tag `pricing`).
+
         Code déjà utilisé par un autre code promotionnel : `409 PROMO_CODE_ALREADY_EXISTS`. Action
         journalisée.
       x-roles: [ADMIN]
@@ -4212,7 +4670,11 @@ paths:
         Seuls les champs présents sont modifiés. `active: false` désactive le code pour les
         estimations et commandes suivantes ; les courses déjà créées gardent leur réduction. La
         réduction (montant ou pourcentage) ne change plus après le premier usage
-        (`409 PROMO_CODE_NOT_EDITABLE`). Action journalisée.
+        (`409 PROMO_CODE_NOT_EDITABLE` ; question 129 de `docs/api/README.md`, tranchée le
+        28 décembre 2026). Avant ce premier usage, une nouvelle réduction suit les bornes de
+        `createPromoCode` (depuis 3.35.0, question 127) : `discountPercent` de 1 à 99,
+        `discountAmountXof` strictement inférieur au tarif en vigueur au moment de la requête,
+        sinon `400 VALIDATION_ERROR`. Action journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4963,10 +5425,34 @@ paths:
       operationId: createRideShareLink
       summary: Créer un lien de partage du trajet
       description: |
-        Crée un lien public vers le suivi de la course. Si `recipientPhone` est fourni, le lien est
-        envoyé par SMS par le cœur ; sinon l'app le partage elle-même. Le lien expire selon un délai
-        de configuration serveur et au plus tard à la fin de la course (question ouverte).
-        Course `TERMINEE`, `PAYEE` ou `ANNULEE` : `409 RIDE_NOT_ACTIVE`.
+        Crée un lien public vers le suivi de la course (L1-RID-04, issue #822). Si `recipientPhone`
+        est fourni, le lien est envoyé par SMS par le cœur ; sinon l'app le partage elle-même
+        (feuille de partage du téléphone). Course `TERMINEE`, `PAYEE` ou `ANNULEE` :
+        `409 RIDE_NOT_ACTIVE`, aucun lien n'est créé.
+
+        **Validité** (décisions du product owner titulaire du 28 décembre 2026, #822 et #824). Le
+        lien est valable **2 heures depuis sa création** (`expiresAt`, fixé à la création et jamais
+        modifié). Il s'arrête plus tôt si la course finit avant : **au plus tard 15 minutes après le
+        passage de la course à `TERMINEE` ou à `ANNULEE`**. Pendant ces 15 minutes, `getSharedRide`
+        ne rend que le statut, sans chauffeur, véhicule ni position. Les deux durées sont des
+        paramètres de configuration du cœur, réglés sur ces valeurs. Une course qui dure plus de
+        2 heures voit son lien s'arrêter pendant la course ; le passager peut en créer un nouveau,
+        dans les limites de débit (`429 RATE_LIMITED`). Plusieurs liens peuvent donc exister pour une
+        même course ; chacun a son jeton et sa propre échéance. Plafond de liens et de SMS par course
+        ou par compte : non fixé (`docs/api/README.md`, question 130).
+
+        **Arrêt.** Aucune opération ne permet au passager d'arrêter un partage au lot 1 (décision du
+        28 décembre 2026). Un lien cesse aussi de fonctionner quand le passager demande la
+        suppression de son compte (`requestMyAccountDeletion`).
+
+        **Sans réseau.** L'app ne garde ni la demande ni le numéro saisi et ne renvoie rien au retour
+        du réseau : le passager réessaie (décision du 28 décembre 2026 ; exception à la règle « file
+        locale et renvoi »). Une réponse perdue se réessaie avec la même `Idempotency-Key` et le même
+        corps : le cœur rend la réponse mémorisée (même lien, même `smsSent`) sans créer de second
+        lien ni renvoyer de SMS (section « Idempotence »).
+
+        Restent ouverts (`docs/api/README.md`, questions 130 à 132, 134 et 135) : plafond, coût et
+        texte du SMS, adresse de la page, sens exact de `smsSent`.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -5010,8 +5496,32 @@ paths:
       operationId: getSharedRide
       summary: Suivre une course partagée (public)
       description: |
-        Vue minimale pour la page ouverte depuis le lien : statut, prénom du chauffeur, véhicule,
-        dernière position. Aucun numéro de téléphone. Lien expiré ou inconnu : `404 SHARE_LINK_NOT_FOUND`.
+        Vue minimale pour la page ouverte par le proche (L1-RID-04, issue #822, maquettes de la
+        PR #824) : statut, prénom du chauffeur, véhicule (numéro et plaque), dernière position du
+        tricycle et heure du relevé. Jamais de numéro de téléphone, de nom du passager, de départ,
+        de destination, de prix ou de montant, de temps d'arrivée, de note ni de photo (décisions
+        du product owner titulaire du 28 décembre 2026).
+
+        **Pendant la course** (statut autre que `TERMINEE`, `PAYEE` ou `ANNULEE`) : `driverFirstName`,
+        `vehicle`, `lastPosition` et `lastPositionAt` sont renseignés quand un chauffeur est
+        attribué, et à `null` sinon (course encore ou de nouveau sans chauffeur, position pas encore
+        reçue). Pendant `EN_COURSE`, la position du tricycle est aussi celle du passager.
+
+        **Après la fin de la course** : pendant les 15 minutes qui suivent le passage à `TERMINEE`
+        ou à `ANNULEE`, et dans la limite de `expiresAt`, la réponse ne porte que le statut
+        (`TERMINEE`, `PAYEE` si le paiement est arrivé entre-temps, ou `ANNULEE`) et `updatedAt` ;
+        `driverFirstName`, `vehicle`, `lastPosition` et `lastPositionAt` sont à `null`. La page
+        affiche alors « Course terminée » (aussi pour `PAYEE`) ou « Course annulée ».
+
+        **Pas de temps réel.** La page interroge cette route à son ouverture et à chaque appui sur
+        « Actualiser », sans relecture automatique ni WebSocket (décision du 28 décembre 2026).
+
+        **Lien arrêté.** Lien inconnu, lien dont `expiresAt` est passé, lien arrêté 15 minutes après
+        la fin de la course, ou lien d'un passager qui a demandé la suppression de son compte : la
+        même réponse `404 SHARE_LINK_NOT_FOUND` : mêmes `type`, `title`, `status`, `code` et
+        `detail` ; `instance` absent ou sans le jeton ; seul `traceId` varie. Elle ne dit rien de la
+        course ni de la raison. Le jeton du chemin est masqué dans les journaux d'accès et
+        d'application.
       security: []
       x-roles: []
       responses:
@@ -5386,7 +5896,21 @@ paths:
       description: |
         Le passager valide le paiement de sa course après la course (ADR 0009) : l'initiation n'est
         possible que sur une course `TERMINEE` (`409 PAYMENT_NOT_ALLOWED_IN_STATUS` pour tout autre
-        statut). Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
+        statut), quel que soit le mode prévu à la commande (`Ride.paymentMethod`) : une course
+        prévue en espèces (`CASH`) peut être payée par Wave en ligne (question 123 de
+        `docs/api/README.md`, option C, tranchée le 28 décembre 2026 ; depuis 3.34.0). Le mode
+        prévu n'est pas modifié. Sur une course prévue en espèces, le paiement `PENDING` bloque la
+        fermeture du service du chauffeur (`closeShift`, `closeShiftByManager` :
+        `409 WAVE_PAYMENT_PENDING`) jusqu'à sa fin ou à l'expiration de sa session (`expiresAt`),
+        voir « Paiement Wave en ligne sur une course prévue en espèces » dans la description du tag
+        `payment` ; l'encaissement en espèces et la déclaration par le QR fixe du marchand
+        l'annulent. **Expiration toujours renseignée** (question 125 de `docs/api/README.md`,
+        option A, tranchée le 28 décembre 2026 ; ADR 0096, décision 6 ; depuis 3.34.0) : la
+        réponse `201` d'un paiement Wave en ligne porte toujours `expiresAt`, non `null`. C'est
+        l'expiration donnée par Wave à la création de la session, si elle est présente et lisible ;
+        sinon, l'heure du serveur à la création de la session plus une durée par défaut, réglage
+        technique du cœur (30 minutes, durée par défaut d'une session documentée par Wave), qui
+        n'est pas un paramètre d'administration. Le faux fournisseur suit la même règle. Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
         fixé par le serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et
         renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
         fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
@@ -5395,7 +5919,13 @@ paths:
         `TERMINEE`, `mobilePaymentDeadlineAt` à `null`, depuis 3.14.0) : acceptation ou refus de
         l'initiation **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
         fixée d'ici la décision. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
-        `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
+        `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. **Wave non configuré** (question 124 de
+        `docs/api/README.md`, option A, tranchée le 28 décembre 2026 ; depuis 3.34.0) : tant
+        qu'aucun fournisseur Wave n'est configuré dans le déploiement du cœur (état par défaut),
+        `WAVE` renvoie aussi `422 PAYMENT_PROVIDER_NOT_AVAILABLE`, avant tout appel au fournisseur ;
+        rien n'est écrit, la course ne change pas, et le passager paie en espèces ou par le QR fixe
+        du marchand. Ce refus est une erreur métier, mémorisée avec la clé d'idempotence ; une
+        nouvelle tentative après la configuration se fait avec une nouvelle clé. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
         `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`, `502 PAYMENT_PROVIDER_ERROR`.
       x-roles: [PASSENGER]
       parameters:
@@ -6664,6 +7194,14 @@ components:
       schema:
         type: string
         format: uuid
+    DeletionRequestId:
+      name: deletionRequestId
+      in: path
+      required: true
+      description: Identifiant de la demande de suppression de compte (`AccountDeletionRequest.id`).
+      schema:
+        type: string
+        format: uuid
 
   responses:
     BadRequest:
@@ -6820,7 +7358,8 @@ components:
               minItems: 1
               description: |
                 Toutes les courses du service dont le paiement Wave est en attente au moment du
-                contrôle (définition dans la description du tag `payment`). Ordre non fixé par le
+                contrôle (définition dans la description du tag `payment`), courses prévues en
+                espèces avec un paiement Wave en ligne en attente comprises depuis 3.34.0. Ordre non fixé par le
                 contrat. Mémorisée avec la clé d'idempotence et rendue à l'identique lors d'un rejeu
                 (voir `closeShift`).
               items:
@@ -6846,10 +7385,12 @@ components:
           format: date-time
           description: |
             Échéance du délai d'attente du paiement mobile (`Ride.mobilePaymentDeadlineAt`), en UTC.
-            Une course sans échéance n'est jamais désignée (question 58, réponse A, depuis 3.22.1) :
-            le champ est donc toujours renseigné en pratique. Le type reste nullable, sans
-            changement du schéma publié en 3.22.0 (un changement de type est une rupture, règle 2 du
-            README du contrat).
+            Une course prévue `WAVE` sans échéance n'est jamais désignée (question 58, réponse A,
+            depuis 3.22.1). Depuis 3.34.0, une course prévue en espèces dont un paiement Wave en
+            ligne est en attente est désignée avec `null` : elle n'a pas d'échéance d'attente, son
+            attente finit avec la session du fournisseur (question 123 du README du contrat,
+            option C). Le type était déjà nullable depuis 3.22.0 ; un client qui suppose le champ
+            toujours renseigné doit traiter `null` (« sans échéance »).
     ErrorCode:
       type: string
       description: |
@@ -6897,8 +7438,11 @@ components:
         | `ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION` | 422 | Relevé saisi (`recordOdometerReading`, `recordedAt`) ou entretien (`recordMaintenance`, `performedAt`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
+        | `ACCOUNT_DELETION_IN_PROGRESS` | 409 | Suppression du compte passager déjà demandée et pas encore effacée : nouvelle demande refusée (`requestMyAccountDeletion` sous une autre clé, `createAccountDeletionRequest`) ; réactivation refusée (`activateUser`) (L1-ACC-03, depuis 3.33.0) |
+        | `ACCOUNT_DELETION_RIDE_IN_PROGRESS` | 409 | Suppression du compte refusée : une course du passager est dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, question 110 du README du contrat, option C, depuis 3.33.0) |
+        | `ACCOUNT_DELETION_RIDE_UNPAID` | 409 | Suppression du compte refusée : une course du passager est terminée et pas encore payée (`TERMINEE`), figure encore dans « Courses non payées » (`listUnpaidRides`, durée de séjour `unpaidRideListingDays`) et son blocage n'est pas levé (ADR 0075) ; rien n'est enregistré (`requestMyAccountDeletion`, `createAccountDeletionRequest`, L1-ACC-03, question 110 du README du contrat, option C, depuis 3.33.0) |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
-        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`), y compris, depuis 3.34.0, une course prévue en espèces dont un paiement Wave en ligne est `PENDING` (question 123 du README du contrat, option C) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
@@ -6930,7 +7474,7 @@ components:
         | `PAYMENT_ALREADY_COMPLETED` | 409 | Course déjà payée |
         | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
-        | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert : Orange Money au lot 1, ou déclaration par le QR fixe du marchand quand son réglage est inactif (`declareWaveQrPayment`, ADR 0089, depuis 3.26.0) |
+        | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert : Orange Money au lot 1, déclaration par le QR fixe du marchand quand son réglage est inactif (`declareWaveQrPayment`, ADR 0089, depuis 3.26.0), ou paiement Wave en ligne quand aucun fournisseur Wave n'est configuré dans le déploiement du cœur (`initiateMobileMoneyPayment`, question 124 du README du contrat, depuis 3.34.0) |
         | `PAYMENT_AMOUNT_MISMATCH` | 422 | Montant déclaré différent du montant dû de la course (`declareWaveQrPayment`, depuis 3.21.0 ; règle confirmée par le product owner titulaire, ADR 0082, décision 3) |
         | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
         | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
@@ -6987,6 +7531,9 @@ components:
         - ODOMETER_READING_ALREADY_INVALIDATED
         - RIDE_IN_PROGRESS
         - PASSENGER_RIDE_ALREADY_OPEN
+        - ACCOUNT_DELETION_IN_PROGRESS
+        - ACCOUNT_DELETION_RIDE_IN_PROGRESS
+        - ACCOUNT_DELETION_RIDE_UNPAID
         - WAVE_PAYMENT_PENDING
         - CASH_HANDOVER_ALREADY_VALIDATED
         - DISCREPANCY_COMMENT_REQUIRED
@@ -7431,6 +7978,252 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/UserSummary'
+    AccountDeletionTerms:
+      type: object
+      description: |
+        Durées affichées au passager avant la confirmation de la suppression de son compte
+        (`getAccountDeletionTerms`, L1-ACC-03, depuis 3.33.0). Paramètres de configuration du
+        cœur, sans valeur fixée par le contrat ; `null` tant qu'ils ne sont pas réglés.
+      required: [processingDelayDays, accountingRecordsRetentionMonths]
+      properties:
+        processingDelayDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: |
+            Délai de traitement, en jours, entre la désactivation du compte et l'effacement de ses
+            données (question 4 de L1-ACC-03, délai légal à vérifier par le juriste). `null` tant
+            que le paramètre n'est pas réglé. Le même délai fixe `AccountDeletionRequest.erasureDueAt`.
+        accountingRecordsRetentionMonths:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: |
+            Durée légale de conservation des pièces comptables, en mois (question 8 de L1-ACC-03 ;
+            ADR 0063, décision 17 ; durée à confirmer par le comptable et le juriste). Même
+            paramètre que la conservation de la course anonymisée (`Ride`, « Suppression »).
+            `null` tant que le paramètre n'est pas réglé.
+    AccountDeletionChannel:
+      type: string
+      description: |
+        Canal de la demande de suppression (L1-ACC-03, depuis 3.33.0). `APP` : depuis l'app
+        passager (`requestMyAccountDeletion`) ; `EMAIL` : demande reçue par courriel à
+        `contact@fidju.sn` et enregistrée au back-office (`createAccountDeletionRequest`, D6 bis,
+        ADR 0052). Les clients tolèrent une valeur inconnue.
+      enum: [APP, EMAIL]
+    AccountDeletionStatus:
+      type: string
+      description: |
+        État d'une demande de suppression (L1-ACC-03, depuis 3.33.0) :
+
+        - `RECEIVED` : demande enregistrée et compte inactif dans le cœur (ses jetons sont déjà
+          refusés) ; la désactivation dans Keycloak et la révocation des sessions ne sont pas
+          encore confirmées ;
+        - `ACCOUNT_DISABLED` : compte désactivé dans Keycloak, sessions révoquées ; effacement
+          attendu à `erasureDueAt` ;
+        - `DATA_ERASED` : données effacées ou rendues anonymes ; état final ;
+        - `FAILED` : la dernière tentative d'une étape (`failure.step`) a échoué ; elle est
+          journalisée et reprise automatiquement, et la demande reprend l'état suivant dès que la
+          reprise réussit. Ce n'est pas un état final.
+      enum: [RECEIVED, ACCOUNT_DISABLED, DATA_ERASED, FAILED]
+    AccountDeletionStep:
+      type: string
+      description: |
+        Étape de la suppression : `DEACTIVATION` (désactivation dans Keycloak et révocation des
+        sessions) ou `ERASURE` (effacement à l'échéance).
+      enum: [DEACTIVATION, ERASURE]
+    AccountDeletionFailure:
+      type: object
+      description: Dernier échec d'une étape, repris automatiquement. Aucun message technique, aucune donnée du compte.
+      required: [step, failedAt, attempts]
+      properties:
+        step:
+          $ref: '#/components/schemas/AccountDeletionStep'
+        failedAt:
+          type: string
+          format: date-time
+          description: Heure du dernier échec, en UTC.
+        attempts:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre de tentatives échouées de cette étape.
+    AccountDeletionAcknowledgement:
+      type: object
+      description: |
+        Réponse au passager qui demande la suppression de son compte (`requestMyAccountDeletion`,
+        depuis 3.33.0). Rejouée à l'identique pour un renvoi avec la même clé.
+      required: [deletionRequestId, status, requestedAt, erasureDueAt]
+      properties:
+        deletionRequestId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: '`RECEIVED` ou `ACCOUNT_DISABLED` (`AccountDeletionStatus`) au moment de la réponse ; l''app affiche « Compte supprimé » dans les deux cas.'
+          enum: [RECEIVED, ACCOUNT_DISABLED]
+        requestedAt:
+          type: string
+          format: date-time
+          description: Heure d'enregistrement de la demande par le cœur, en UTC.
+        erasureDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de l'effacement, en UTC : `requestedAt` plus le délai de traitement
+            (`AccountDeletionTerms.processingDelayDays`). `null` si le délai n'est pas réglé.
+    PassengerAccountLookup:
+      type: object
+      description: Corps de `lookUpPassengerAccount` (depuis 3.33.0).
+      required: [phoneNumber]
+      properties:
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+    PassengerAccountLookupResult:
+      type: object
+      description: |
+        Compte passager retrouvé par son numéro (`lookUpPassengerAccount`, depuis 3.33.0). Ni
+        numéro, ni nom, ni langue, ni course.
+      required: [userId, createdAt, enabled, deletionBlocker, activeDeletionRequestId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Identifiant du compte, à passer à `createAccountDeletionRequest`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Création du compte, en UTC.
+        enabled:
+          type: boolean
+          description: '`false` si le compte est désactivé, notamment par une demande de suppression en cours.'
+        deletionBlocker:
+          description: |
+            Raison qui ferait refuser la suppression maintenant (question 110 du README du
+            contrat, option C) : `RIDE_IN_PROGRESS` (course dans un statut actif) ou `RIDE_UNPAID`
+            (course `TERMINEE` non payée, encore dans « Courses non payées » et dont le blocage
+            n'est pas levé, même règle que `requestMyAccountDeletion`) ; `null` si rien ne s'y
+            oppose. Valeur lue à l'instant de la
+            recherche : `createAccountDeletionRequest` refait le contrôle.
+          oneOf:
+            - type: string
+              enum: [RIDE_IN_PROGRESS, RIDE_UNPAID]
+            - type: 'null'
+        activeDeletionRequestId:
+          type: [string, 'null']
+          format: uuid
+          description: Demande de suppression enregistrée et pas encore effacée pour ce compte ; `null` s'il n'y en a pas.
+    AccountDeletionRequestCreate:
+      type: object
+      description: Corps de `createAccountDeletionRequest` (depuis 3.33.0).
+      required: [userId, channel, requestReference, receivedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Compte passager visé (`PassengerAccountLookupResult.userId`).
+        channel:
+          type: string
+          description: Canal de la demande reçue hors de l'app ; seul `EMAIL` est ouvert (D6 bis, ADR 0052).
+          enum: [EMAIL]
+        requestReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9._#/-]+$'
+          description: |
+            Référence de la demande dans la messagerie ou le suivi du support (numéro de ticket,
+            référence interne). Lettres non accentuées, chiffres et `. _ # / -` seulement. Elle ne
+            contient ni numéro de téléphone (le motif accepte une suite de chiffres : le support ne
+            saisit jamais le numéro du compte ou du demandeur), ni adresse de courriel, ni nom, ni
+            contenu du message.
+        receivedAt:
+          type: string
+          format: date-time
+          description: Date de réception du courriel, en UTC ; pas dans le futur (`400 VALIDATION_ERROR`). Point de départ de `responseDueAt`.
+    AccountDeletionRequest:
+      type: object
+      description: |
+        Demande de suppression d'un compte passager et son suivi (L1-ACC-03, depuis 3.33.0),
+        vue du back-office (`SUPPORT`, `ADMIN`). Le numéro complet n'est jamais rendu ; le nom et
+        le contenu du message du demandeur ne le sont jamais. La demande est gardée après
+        l'effacement, sans numéro ni nom ; sa durée de conservation reste à fixer (question 118 de
+        `docs/api/README.md`). Elle ne suffit pas à rejouer les suppressions après une
+        restauration de sauvegarde (registre des traitements, T10) : une restauration ramène
+        aussi cette demande à l'état de la sauvegarde. La liste de rejeu doit survivre à la
+        restauration, donc être tenue hors de la base restaurée ; sa forme est à décider
+        (question 119 de `docs/api/README.md`).
+      required: [id, userId, channel, status, requestReference, requestedBy, requestedAt, receivedAt, deactivatedAt, erasureDueAt, erasedAt, responseDueAt, overdue, failure, phoneNumberMasked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+          description: Identifiant interne du compte, gardé après l'effacement (pseudonyme).
+        channel:
+          $ref: '#/components/schemas/AccountDeletionChannel'
+        status:
+          $ref: '#/components/schemas/AccountDeletionStatus'
+        requestReference:
+          type: [string, 'null']
+          maxLength: 64
+          description: Référence saisie au back-office (`EMAIL`) ; `null` pour `APP`.
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+        requestedAt:
+          type: string
+          format: date-time
+          description: Enregistrement de la demande par le cœur, en UTC.
+        receivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Réception du courriel (`EMAIL`), en UTC ; `null` pour `APP`.
+        deactivatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Désactivation confirmée dans Keycloak et sessions révoquées, en UTC ; `null` avant.
+        erasureDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de l'effacement : `requestedAt` plus le délai de traitement
+            (`AccountDeletionTerms.processingDelayDays`) ; `null` tant que le délai n'est pas réglé.
+            Une demande enregistrée avant le réglage reçoit son échéance au réglage, comptée depuis
+            `requestedAt`.
+        erasedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Effacement terminé (`DATA_ERASED`), en UTC ; `null` avant.
+        responseDueAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance de la réponse par courriel au demandeur (`EMAIL`) : `receivedAt` plus le délai
+            de réponse, paramètre de configuration du cœur sans valeur fixée (question 4 de
+            L1-ACC-03). `null` pour `APP`, ou tant que le délai n'est pas réglé.
+        overdue:
+          type: boolean
+          description: '`true` quand `erasureDueAt` est passée et que la demande n''est pas `DATA_ERASED`.'
+        failure:
+          oneOf:
+            - $ref: '#/components/schemas/AccountDeletionFailure'
+            - type: 'null'
+          description: Dernier échec, renseigné quand `status` vaut `FAILED` ; `null` sinon.
+        phoneNumberMasked:
+          type: [string, 'null']
+          description: Numéro du compte masqué (par exemple `+221 77 *** ** 67`) ; `null` après l'effacement.
+    AccountDeletionRequestPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AccountDeletionRequest'
 
     # ------------------------------------------------------------ fleet
     VehicleStatus:
@@ -9300,7 +10093,10 @@ components:
           type: string
           minLength: 1
           maxLength: 30
-          description: Code promotionnel saisi par le passager ou l'opérateur (insensible à la casse).
+          description: |
+            Code promotionnel saisi par le passager ou l'opérateur (insensible à la casse). Un code
+            de moins de 6 caractères est accepté en entrée et reçoit `422 PROMO_CODE_INVALID`, comme
+            un code inconnu.
         customerPhone:
           $ref: '#/components/schemas/PhoneNumber'
           description: Numéro du client qui appelle ; obligatoire pour l'opérateur quand `promoCode` est fourni.
@@ -9331,12 +10127,14 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Réduction du code promotionnel, au plus égale à `priceXof` ; 0 sans code.
+          description: |
+            Réduction du code promotionnel, strictement inférieure à `priceXof` (au plus
+            `priceXof - 1`, depuis 3.35.0) ; 0 sans code.
         amountDueXof:
           type: integer
           format: int64
           minimum: 0
-          description: Montant dû, `priceXof - discountXof`, affiché avant la commande.
+          description: Montant dû, `priceXof - discountXof`, affiché avant la commande ; au moins 1 avec un code promotionnel (depuis 3.35.0).
         pickup:
           $ref: '#/components/schemas/Point'
         dropoff:
@@ -9374,7 +10172,7 @@ components:
           format: uuid
         code:
           type: string
-          description: Code saisi par le passager, normalisé en majuscules.
+          description: Code saisi par le passager, normalisé en majuscules ; de 6 à 30 caractères depuis 3.35.0.
         description:
           type: [string, 'null']
           description: Libellé interne (campagne, partenaire).
@@ -9384,13 +10182,16 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 1
-          description: Réduction en francs CFA entiers, pour `FIXED_AMOUNT`.
+          description: |
+            Réduction en francs CFA entiers, pour `FIXED_AMOUNT`. Inférieure au tarif en vigueur à la
+            création ou à la dernière modification (depuis 3.35.0) ; à l'estimation, ramenée au prix
+            annoncé moins 1 FCFA si le tarif a baissé depuis.
         discountPercent:
           type: [integer, 'null']
           format: int32
           minimum: 1
-          maximum: 100
-          description: Pourcentage de réduction, pour `PERCENTAGE`.
+          maximum: 99
+          description: Pourcentage de réduction, pour `PERCENTAGE` ; 99 au plus depuis 3.35.0 (pas de course gratuite).
         validFrom:
           type: string
           format: date-time
@@ -9436,8 +10237,8 @@ components:
       properties:
         code:
           type: string
-          pattern: '^[A-Za-z0-9-]{1,30}$'
-          description: Lettres, chiffres et tirets ; enregistré en majuscules.
+          pattern: '^[A-Za-z0-9-]{6,30}$'
+          description: De 6 à 30 lettres, chiffres et tirets (depuis 3.35.0) ; enregistré en majuscules.
         description:
           type: string
           maxLength: 200
@@ -9447,11 +10248,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+          description: Strictement inférieur au tarif en vigueur au moment de la requête, sinon `400 VALIDATION_ERROR`.
         discountPercent:
           type: integer
           format: int32
           minimum: 1
-          maximum: 100
+          maximum: 99
         validFrom:
           type: string
           format: date-time
@@ -9481,12 +10283,14 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Modifiable tant que le code n'a jamais été utilisé.
+          description: |
+            Modifiable tant que le code n'a jamais été utilisé ; strictement inférieur au tarif en
+            vigueur au moment de la requête, sinon `400 VALIDATION_ERROR`.
         discountPercent:
           type: integer
           format: int32
           minimum: 1
-          maximum: 100
+          maximum: 99
           description: Modifiable tant que le code n'a jamais été utilisé.
         validFrom:
           type: string
@@ -9748,7 +10552,8 @@ components:
         - `customerLanguage` : `null`.
         - Positions des événements de course (`RideEvent.position`, `listRideEvents`) et motif
           repris dans l'événement d'annulation (`RideEvent.reason`) : `null`.
-        - Lien de partage (`SharedRideView`) : `pickup` et `dropoff` à `null`.
+        - Lien de partage (`SharedRideView`) : la vue ne porte plus de départ ni d'arrivée depuis
+          la version 3.36.0 ; rien n'y est à effacer.
         - L'indication pour le chauffeur (`OperatorRideCreate.note`), qui n'est rendue par aucun
           champ de `Ride`, est effacée de la même façon.
 
@@ -10082,53 +10887,92 @@ components:
                 $ref: '#/components/schemas/RideEvent'
     RideShareLinkCreate:
       type: object
+      description: |
+        Corps facultatif. Sans `recipientPhone`, le lien est seulement créé et l'app le partage avec
+        la feuille de partage du téléphone.
       properties:
         recipientPhone:
-          $ref: '#/components/schemas/PhoneNumber'
+          allOf:
+            - $ref: '#/components/schemas/PhoneNumber'
+          description: |
+            Numéro du proche qui reçoit le lien par SMS. Jamais rendu par `getSharedRide`.
+            Non gardé après l'envoi (registre, R26 ; politique de confidentialité, §3.2) ; seul le
+            journal des SMS en garde une forme masquée.
     RideShareLink:
       type: object
       required: [token, url, expiresAt, smsSent]
       properties:
         token:
           type: string
+          minLength: 16
+          maxLength: 128
+          description: |
+            Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
+            Conservation : la table des liens n'en garde qu'un condensat, qui sert à retrouver le lien
+            dans `getSharedRide`. Seule exception, la réponse de `createRideShareLink` est mémorisée
+            telle quelle, jeton et `url` en clair, avec la clé d'idempotence pendant 72 heures
+            (ADR 0014), pour rendre le même lien après une réponse perdue (règle « Aucun secret
+            mémorisé » de `info.description`, qui ne vise pas ce jeton). Un rejeu ne prolonge pas le
+            lien : une fois arrêté, il reste sans effet.
         url:
           type: string
           format: uri
-          description: Lien public à partager ; l'adresse de base est une configuration serveur.
+          description: |
+            Lien public à partager ; l'adresse de base est une configuration serveur (adresse de la
+            page : `docs/api/README.md`, question 134).
         expiresAt:
           type: string
           format: date-time
+          description: |
+            Échéance du lien, en UTC : heure de création plus 2 heures (décision du product owner
+            titulaire du 28 décembre 2026 ; durée réglée dans la configuration du cœur). Fixée à la
+            création, jamais modifiée. Le lien s'arrête plus tôt si la course passe à `TERMINEE` ou
+            à `ANNULEE` : 15 minutes après ce passage, si ce moment précède `expiresAt`. Le cœur
+            n'avertit pas l'app de cet arrêt anticipé.
         smsSent:
           type: boolean
+          description: |
+            `false` quand aucun `recipientPhone` n'est fourni. Avec un numéro, `true` quand le SMS
+            est parti, `false` quand il n'est pas parti et que le lien est créé quand même (l'app
+            propose alors de le partager avec une autre application). Moment exact où l'envoi est
+            jugé « parti » : `docs/api/README.md`, question 135.
     SharedRideView:
       type: object
+      description: |
+        Vue publique d'une course partagée (`getSharedRide`). Ne porte ni départ ni destination
+        (champs `pickup` et `dropoff` retirés en 3.36.0, décision du product owner titulaire du
+        28 décembre 2026), ni numéro, nom du passager, prix, temps d'arrivée, note ou photo. Les
+        clients ignorent tout champ inconnu ; le cœur n'en ajoute aucun à cette vue sans nouvelle
+        version du contrat.
       required: [status, updatedAt]
       properties:
         status:
           $ref: '#/components/schemas/RideStatus'
         driverFirstName:
           type: [string, 'null']
+          description: |
+            Prénom du chauffeur attribué. `null` sans chauffeur attribué, et après la fin de la
+            course (`TERMINEE`, `PAYEE`, `ANNULEE`).
         vehicle:
           oneOf:
             - $ref: '#/components/schemas/VehicleSummary'
             - type: 'null'
-        pickup:
-          oneOf:
-            - $ref: '#/components/schemas/Place'
-            - type: 'null'
-          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
-        dropoff:
-          oneOf:
-            - $ref: '#/components/schemas/Place'
-            - type: 'null'
-          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
+          description: |
+            Tricycle attribué (plaque et numéro de flotte). `null` sans chauffeur attribué, et après
+            la fin de la course.
         lastPosition:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
+          description: |
+            Dernière position connue du tricycle attribué, relue à chaque appel (pas de temps réel).
+            `null` sans chauffeur attribué, sans position reçue, et après la fin de la course.
         lastPositionAt:
           type: [string, 'null']
           format: date-time
+          description: |
+            Heure (UTC) du relevé de `lastPosition`, affichée en `Africa/Dakar` (« Position relevée
+            à 10:31 »). `null` quand `lastPosition` l'est.
         updatedAt:
           type: string
           format: date-time
@@ -10385,7 +11229,14 @@ components:
         expiresAt:
           type: [string, 'null']
           format: date-time
-          description: Expiration de la session du fournisseur.
+          description: |
+            Expiration de la session du fournisseur. **Toujours renseignée** sur un paiement Wave en
+            ligne (`method` à `WAVE`, `channel` à `ONLINE_CHECKOUT`), depuis 3.34.0 (question 125 de
+            `docs/api/README.md`, option A ; ADR 0096, décision 6) : l'expiration donnée par Wave, ou,
+            quand Wave n'en donne pas, l'heure du serveur à la création de la session plus la durée
+            par défaut du cœur (voir `initiateMobileMoneyPayment`). `null` pour un paiement sans
+            session du fournisseur (espèces, déclaration par le QR fixe du marchand) ; Orange Money
+            (lot 2) n'est pas couvert par cette règle.
         failureReason:
           type: [string, 'null']
           description: Motif lisible d'échec, sans donnée sensible.

@@ -23,7 +23,8 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Pièces du dossier chauffeur (L1-DRV-03, partie 1) : téléverser (la nouvelle pièce d'un type remplace la précédente),
- * lister et consulter. Chaque opération écrit le journal dans sa transaction. Les contrôles précèdent les écritures.
+ * lister, consulter et lire le fichier. Chaque opération écrit le journal dans sa transaction. Les contrôles précèdent
+ * les écritures.
  */
 @Service
 class DriverDocumentService {
@@ -69,6 +70,16 @@ class DriverDocumentService {
 
     /** Auteur d'un téléversement. */
     record Uploader(UUID userId, PlannedShiftAuthorRole role) {}
+
+    /** Fichier d'une pièce, en clair ; {@code contentType} est le type reconnu à l'enregistrement. */
+    record DocumentFile(String contentType, byte[] content) {
+
+        /** Aucun contenu dans un journal. */
+        @Override
+        public String toString() {
+            return "DocumentFile[contentType=" + contentType + "]";
+        }
+    }
 
     /*
      * noRollbackFor : un refus métier doit laisser la transaction validable, pour que ShiftIdempotency le mémorise.
@@ -148,11 +159,24 @@ class DriverDocumentService {
 
     @Transactional
     public DriverDocument get(UUID driverId, UUID documentId, UUID readerId) {
-        Row row = store.find(driverId, documentId)
-                .orElseThrow(() ->
-                        new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Pièce inconnue pour ce chauffeur."));
+        Row row = require(driverId, documentId);
         trace.record(Action.VIEWED, driverId, documentId, readerId, now());
         return views(List.of(row)).get(0);
+    }
+
+    /** Fichier déchiffré d'une pièce, en vigueur ou remplacée ; rien n'est rendu si la lecture n'est pas journalisée. */
+    @Transactional
+    public DocumentFile file(UUID driverId, UUID documentId, UUID readerId) {
+        Row row = require(driverId, documentId);
+        byte[] content = cipher.decrypt(store.file(documentId), fileContext(driverId, documentId));
+        trace.record(Action.DOWNLOADED, driverId, documentId, readerId, now());
+        return new DocumentFile(row.contentType(), content);
+    }
+
+    private Row require(UUID driverId, UUID documentId) {
+        return store.find(driverId, documentId)
+                .orElseThrow(() ->
+                        new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Pièce inconnue pour ce chauffeur."));
     }
 
     private void requireDriver(UUID driverId) {

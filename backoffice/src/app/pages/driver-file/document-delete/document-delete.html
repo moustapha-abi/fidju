@@ -1,0 +1,131 @@
+<div class="stack">
+  @if (outcome(); as result) {
+    <div
+      class="alert"
+      [class.alert-info]="result !== 'server'"
+      [class.alert-error]="result === 'server'"
+      role="group"
+      tabindex="-1"
+      data-fj-error-alert="focus"
+      [attr.data-testid]="'delete-' + result"
+      aria-labelledby="delete-outcome"
+    >
+      <p class="alert-text" id="delete-outcome">
+        @switch (result) {
+          @case ('gone') {
+            <strong>{{ 'bo.dc.s.dejaTitre' | translate }}</strong>
+            {{ 'bo.dc.s.dejaTexte' | translate }}
+          }
+          @case ('unconfirmed') {
+            <strong>{{ 'bo.dc.s.echecTitre' | translate }}</strong>
+            {{ 'bo.dc.s.echecTexte' | translate }}
+          }
+          @case ('server') {
+            <strong>{{ 'bo.dc.s.echecTitre' | translate }}</strong>
+            {{ 'bo.dc.s.serveurTexte' | translate }}
+          }
+        }
+      </p>
+    </div>
+  }
+
+  @if (outcome() === 'gone') {
+    @if (!online()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.horsReseauAffiche' | translate }}
+        </p>
+      </div>
+    }
+    <div class="form-actions">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="delete-refresh"
+        [disabled]="!online()"
+        (click)="refresh.emit()"
+      >
+        {{ 'bo.dc.f.actualiser' | translate }}
+      </button>
+    </div>
+  } @else {
+    @let piece = document();
+    @if (!online()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ (outcome() ? 'bo.dc.f.horsReseauRenvoi' : 'bo.dc.s.horsReseau') | translate }}
+        </p>
+      </div>
+    }
+    <dl class="recap">
+      <div>
+        <dt>{{ 'bo.dc.colPiece' | translate }}</dt>
+        <dd>{{ 'bo.dc.type.' + piece.type | translate }}</dd>
+      </div>
+      <div>
+        <dt>{{ 'bo.dc.v.etat' | translate }}</dt>
+        <dd><fj-document-badge [document]="piece" /></dd>
+      </div>
+      @if (piece.expiresOn) {
+        <div>
+          <dt>{{ 'bo.dc.v.expiration' | translate }}</dt>
+          <dd>{{ piece.expiresOn | fjDay }}</dd>
+        </div>
+      }
+      <div>
+        <dt>{{ 'bo.dc.v.ajout' | translate }}</dt>
+        <dd>{{ piece.uploadedAt | fjDateTime }}</dd>
+      </div>
+    </dl>
+    <p class="form-text">
+      <strong>{{ 'bo.dc.s.definitif' | translate }}</strong> {{ 'bo.dc.s.journal' | translate }}
+    </p>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+    @if (saving()) {
+      <p class="sending" role="status">
+        <span class="spinner" aria-hidden="true"></span>{{ 'bo.dc.s.enCours' | translate }}
+      </p>
+    }
+
+    <div class="form-actions">
+      @if (outcome()) {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="delete-refresh"
+          [disabled]="saving() || !online()"
+          (click)="refresh.emit()"
+        >
+          {{ 'bo.dc.f.actualiser' | translate }}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="saving()"
+          (click)="cancelled.emit()"
+        >
+          {{ 'bo.dc.s.annuler' | translate }}
+        </button>
+      }
+      <button
+        type="button"
+        class="btn btn-dark"
+        data-testid="delete-confirm"
+        [disabled]="!online()"
+        [fjBusy]="saving()"
+        (click)="confirm()"
+      >
+        {{
+          (saving() ? 'bo.dc.s.enCours' : outcome() ? 'bo.dc.s.reessayer' : 'bo.dc.s.confirmer')
+            | translate
+        }}
+      </button>
+    </div>
+  }
+</div>

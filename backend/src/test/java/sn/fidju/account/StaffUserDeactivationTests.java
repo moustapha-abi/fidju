@@ -65,6 +65,7 @@ class StaffUserDeactivationTests {
                 mock(StaffUserAccessTrace.class),
                 guards.getBeanProvider(AccountDeactivationGuard.class),
                 sessions,
+                mock(AccountDeletionRepository.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

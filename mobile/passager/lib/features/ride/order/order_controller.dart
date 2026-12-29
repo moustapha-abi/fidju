@@ -10,6 +10,7 @@ import '../destination/landmark.dart';
 import '../price/price_api.dart';
 import '../price/price_estimate.dart';
 import '../price/price_providers.dart';
+import '../price/promo_controller.dart';
 import 'order_models.dart';
 import 'ride_api.dart';
 
@@ -98,12 +99,13 @@ class _Attempt {
 /// Lecture de la course ouverte en cours (voir [OrderController.recoverOpenRide]).
 typedef _Recovery = ({int epoch, Future<bool> reading});
 
-/// Le trajet et le mode choisis : deux commandes qui diffèrent d'un seul champ
+/// Le trajet, le mode choisi et le code promotionnel appliqué : deux commandes qui diffèrent d'un seul champ
 /// n'ont pas la même clé.
 typedef _Trip = ({
   GeoPoint pickup,
   DestinationSelection destination,
   PassengerPaymentMethod method,
+  String? promoCode,
 });
 
 /// Envoi de la commande depuis l'écran « Prix et paiement ».
@@ -158,14 +160,19 @@ class OrderController extends Notifier<OrderState> {
     final DestinationSelection? destination = ref.read(destinationSelectionProvider);
     final PassengerPaymentMethod? method = ref.read(paymentChoiceProvider);
     if (pickup == null || destination == null || method == null) return null;
-    return (pickup: pickup, destination: destination, method: method);
+    return (
+      pickup: pickup,
+      destination: destination,
+      method: method,
+      promoCode: ref.read(promoProvider).codeFor(_currentUserId()),
+    );
   }
 
   /// Commande la course. [signedIn] dit si une session est ouverte : sinon, la
   /// tentative est préparée (sa clé est déjà fixée) et la commande attend la
   /// connexion.
   Future<void> order({required bool signedIn}) async {
-    if (state.phase == OrderPhase.sending) return;
+    if (state.phase == OrderPhase.sending || ref.read(promoProvider).verifying) return;
     // La tentative d'un autre compte n'est jamais reprise : clé et estimation neuves.
     if (_isForeign) _forgetAttempt();
     final _Trip? trip = _currentTrip();
@@ -269,6 +276,15 @@ class OrderController extends Notifier<OrderState> {
       state = const OrderState();
       return;
     }
+    final String? code = _attempt?.trip.promoCode;
+    if (code != null && code != ref.read(promoProvider).codeFor(_currentUserId())) {
+      // La réduction préparée n'est pas celle de ce compte : rien n'est commandé
+      // d'office à un autre montant que celui qui était affiché.
+      _forgetAttempt();
+      ref.read(promoProvider.notifier).reset();
+      state = const OrderState();
+      return;
+    }
     await order(signedIn: true);
   }
 
@@ -346,8 +362,15 @@ class OrderController extends Notifier<OrderState> {
       PriceEstimate? estimate = attempt.estimate;
       if (estimate == null) {
         estimate = await _estimate(attempt);
-        final int? shown = ref.read(priceEstimateProvider).value?.amountDueXof;
+        final bool discounted = attempt.trip.promoCode != null;
+        if (discounted && estimate.discountXof <= 0) {
+          throw const OrderFailure(OrderFailureKind.promoRefused);
+        }
+        final int? shown = discounted
+            ? ref.read(promoProvider).applied?.amountDueXof
+            : ref.read(priceEstimateProvider).value?.amountDueXof;
         if (shown != null && shown != estimate.amountDueXof) {
+          if (discounted) ref.read(promoProvider.notifier).updateApplied(estimate);
           // Le prix a changé depuis l'affichage : rien n'est envoyé, le passager le revoit.
           ref.invalidate(priceEstimateProvider);
           throw const OrderFailure(OrderFailureKind.priceChanged);
@@ -369,8 +392,9 @@ class OrderController extends Notifier<OrderState> {
       if (_dropRideOfAnotherSession()) return;
       _attempt = null;
       _orderUser = null;
-      // Le mode est remis à zéro : la course suivante ne repart pas avec lui.
+      // Le mode et le code sont remis à zéro : la course suivante ne repart pas avec eux.
       ref.read(paymentChoiceProvider.notifier).reset();
+      ref.read(promoProvider.notifier).reset();
       state = OrderState(phase: OrderPhase.placed, ride: ride);
     } on OrderFailure catch (failure) {
       if (!ref.mounted) return;
@@ -379,6 +403,8 @@ class OrderController extends Notifier<OrderState> {
       if (failure.kind == OrderFailureKind.sessionExpired && _awaitReconnection()) return;
       // Réponse définitive : la tentative est close, la suivante aura une nouvelle clé.
       if (!failure.keepsKey) _attempt = null;
+      // Code refusé à la commande : plus aucune réduction affichée.
+      if (failure.kind == OrderFailureKind.promoRefused) ref.read(promoProvider.notifier).reset();
       if (failure.kind == OrderFailureKind.rideAlreadyOpen) {
         // `409 PASSENGER_RIDE_ALREADY_OPEN` : la course existe déjà, on la rejoint
         // au lieu d'un message sans issue. Si elle n'est pas retrouvée (réseau,
@@ -389,6 +415,7 @@ class OrderController extends Notifier<OrderState> {
         if (existing != null) {
           if (_dropRideOfAnotherSession()) return;
           ref.read(paymentChoiceProvider.notifier).reset();
+          ref.read(promoProvider.notifier).reset();
           state = OrderState(phase: OrderPhase.placed, ride: existing);
           return;
         }
@@ -416,7 +443,11 @@ class OrderController extends Notifier<OrderState> {
       return await ref
           .read(orderPriceApiProvider)
           .estimate(
-            PriceRequest(pickup: trip.pickup, dropoff: trip.destination.point),
+            PriceRequest(
+              pickup: trip.pickup,
+              dropoff: trip.destination.point,
+              promoCode: trip.promoCode,
+            ),
             authenticated: true,
             idempotencyKey: key,
           );
@@ -428,6 +459,9 @@ class OrderController extends Notifier<OrderState> {
         PriceFailureKind.unauthorized => OrderFailureKind.sessionExpired,
         PriceFailureKind.accountDisabled => OrderFailureKind.accountDisabled,
         PriceFailureKind.failed => OrderFailureKind.failed,
+        PriceFailureKind.promoInvalid ||
+        PriceFailureKind.promoExhausted ||
+        PriceFailureKind.promoPassengerLimit => OrderFailureKind.promoRefused,
       });
     }
   }

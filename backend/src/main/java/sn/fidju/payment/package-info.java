@@ -74,9 +74,21 @@
  * espèces y entrent. Une déclaration reçue après la fermeture du service, après la validation de la remise, ou rejouée
  * sous un autre chauffeur n'a aucune règle propre (question 79 du contrat, à décider).
  *
- * <p>Pas encore : annulation du paiement mobile {@code PENDING} par un encaissement en espèces (L1-PAY-02 : aucun
- * paiement mobile n'est encore créé ; la déclaration par le QR fixe, elle, l'annule déjà), paiement Wave en ligne,
- * webhooks, remboursements, envoi du reçu par SMS.
+ * <p>L1-PAY-02, paiement Wave en ligne, première partie ({@code POST /api/v1/payments/mobile-money},
+ * {@code initiateMobileMoneyPayment}, {@code MobileMoneyPaymentService}, migration V63) : session créée par
+ * {@code WaveCheckoutGateway} pour le montant dû, paiement {@code PENDING}, course mise à jour par
+ * {@link sn.fidju.ride.RidePaymentUpdates#applyPendingPayment}. L'encaissement en espèces annule désormais ce paiement
+ * en attente, comme la déclaration par le QR fixe. Fermé tant qu'aucun fournisseur n'est configuré.
+ * Une course prévue en espèces peut être payée ainsi (contrat 3.34.0, question 123, option C) : tant que ce paiement
+ * est {@code PENDING} et sa session non expirée, la fermeture du service est refusée ({@code PaymentPendingWaveRides},
+ * SPI {@link sn.fidju.driver.ShiftWavePayments}).
+ *
+ * <p>L1-PAY-02, notification serveur de Wave ({@code POST /api/v1/payments/webhooks/wave}, {@code receiveWaveWebhook},
+ * migration V66) : route sans jeton, signature du corps brut ({@code WaveSignatureVerifier}), traitement idempotent par
+ * identifiant d'événement ({@code WaveWebhookService}) ; succès, échec et confirmation tardive, mise en rapprochement
+ * interne ({@code payments.reconciliation_required_at}).
+ *
+ * <p>Pas encore : résultat d'un remboursement notifié, remboursements, envoi du reçu par SMS.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
  * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}

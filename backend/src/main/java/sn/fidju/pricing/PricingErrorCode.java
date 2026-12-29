@@ -6,6 +6,12 @@ enum PricingErrorCode {
     VALIDATION_ERROR(400, "Requête invalide"),
     /** 400 : en-tête {@code Idempotency-Key} absent alors qu'il est obligatoire. */
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
+    /** 404 : ressource inconnue. */
+    RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 409 : code promotionnel déjà existant. */
+    PROMO_CODE_ALREADY_EXISTS(409, "Code promotionnel déjà existant"),
+    /** 409 : réduction d'un code déjà utilisé. */
+    PROMO_CODE_NOT_EDITABLE(409, "Réduction non modifiable"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 422 : même clé d'idempotence, requête différente. */
@@ -13,7 +19,11 @@ enum PricingErrorCode {
     /** 422 : départ ou arrivée hors de la zone de service. */
     OUTSIDE_SERVICE_AREA(422, "Hors de la zone de service"),
     /** 422 : code promotionnel inconnu, inactif ou hors de sa période de validité. */
-    PROMO_CODE_INVALID(422, "Code promotionnel invalide");
+    PROMO_CODE_INVALID(422, "Code promotionnel invalide"),
+    /** 422 : nombre total d'usages du code atteint. */
+    PROMO_CODE_EXHAUSTED(422, "Code promotionnel épuisé"),
+    /** 422 : nombre d'usages du code atteint pour ce passager. */
+    PROMO_CODE_PASSENGER_LIMIT_REACHED(422, "Code promotionnel déjà utilisé");
 
     private final int httpStatus;
     private final String title;

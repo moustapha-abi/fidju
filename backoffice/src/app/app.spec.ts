@@ -65,6 +65,7 @@ describe('App', () => {
       'Caisse',
       'Véhicules et tablettes',
       'Tarifs et zones',
+      'Codes promotionnels',
       "Réglages d'attribution",
       'Paramètres de paiement',
       "Paramètres d'escalade des alertes",
@@ -122,6 +123,7 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        'Codes promotionnels',
         "Réglages d'attribution",
         'Paramètres de paiement',
         "Paramètres d'escalade des alertes",
@@ -136,6 +138,19 @@ describe('App', () => {
 
     expect(navLabels(root)).toEqual(expected);
   });
+
+  it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'])(
+    'refuse les codes promotionnels au rôle %s, sans lire l’API',
+    async (role) => {
+      auth.signIn([role]);
+      await render('/codes-promotionnels');
+
+      expect(TestBed.inject(Router).url).toBe('/acces-refuse');
+      TestBed.inject(HttpTestingController).expectNone((request) =>
+        request.url.includes('/promo-codes'),
+      );
+    },
+  );
 
   function expectLogo(logo: HTMLImageElement | null) {
     expect(logo).not.toBeNull();
@@ -184,11 +199,11 @@ describe('App', () => {
     expect(active?.textContent?.trim()).toBe('Flotte en direct');
   });
 
-  it('affiche une page « à venir » et met à jour le titre de l’onglet', async () => {
+  it('ouvre « Support » et met à jour le titre de l’onglet', async () => {
     const root = await render('/support');
 
     expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Support');
-    expect(root.querySelector('.badge')?.textContent?.trim()).toBe('À venir');
+    expect(root.querySelector('fj-account-deletions')).not.toBeNull();
     expect(TestBed.inject(Title).getTitle()).toBe('Support · FIDJU');
   });
 

@@ -476,6 +476,28 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
     });
   });
 
+  describe('dossier (L1-DRV-03)', () => {
+    it.each<BackofficeRole>(['FLEET_MANAGER', 'ADMIN'])(
+      'mène au dossier de chaque chauffeur pour le rôle %s',
+      async (role) => {
+        await load([role]);
+        const links = Array.from(root.querySelectorAll('[data-testid="drivers-file"]'));
+        expect(links).toHaveLength(3);
+        expect(links[0].getAttribute('href')).toBe('/chauffeurs-services/d-1/dossier');
+        expect(links[0].getAttribute('aria-label')).toBe('Ouvrir le dossier de Awa Badji');
+      },
+    );
+
+    it.each<BackofficeRole>(['OPERATOR', 'SUPPORT'])(
+      'ne montre pas la colonne au rôle %s',
+      async (role) => {
+        await load([role]);
+        expect(headers()).not.toContain('Dossier');
+        expect(root.querySelector('[data-testid="drivers-file"]')).toBeNull();
+      },
+    );
+  });
+
   describe('note moyenne (ADR 0033)', () => {
     it('reprend les rôles du contrat', () => {
       expect(DRIVER_READ_ROLES).toEqual(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN']);
@@ -494,6 +516,7 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
           'Véhicule actuel',
           'Compte',
           'Note moyenne',
+          'Dossier',
         ]);
         const ratings = Array.from(root.querySelectorAll('[data-testid="drivers-rating"]'));
         expect(ratings).toHaveLength(3);

@@ -2,7 +2,11 @@
   "@@locale": "fr",
   "appTitle": "FIDJU",
   "@appTitle": {
-    "description": "Nom de l'application, affiché comme titre de l'écran d'accueil et de la fenêtre."
+    "description": "Nom de l'application, titre de la fenêtre."
+  },
+  "homeLogoLabel": "FIDJU. Petit prix, grand confort !",
+  "@homeLogoLabel": {
+    "description": "Libellé accessible du logo complet, titre de l'accueil."
   },
   "homeTagline": "Le tricycle à petit prix, à Ziguinchor",
   "@homeTagline": {
@@ -567,6 +571,125 @@
   "orderErrorRejected": "Votre commande n'a pas pu être enregistrée. Vérifiez votre trajet, puis réessayez.",
   "@orderErrorRejected": {
     "description": "Autre refus du cœur à la commande."
+  },
+  "promoAdd": "Ajouter un code promo",
+  "@promoAdd": {
+    "description": "Ligne qui ouvre la saisie du code promotionnel (L1-PRC-02)."
+  },
+  "promoFieldLabel": "Code promo",
+  "@promoFieldLabel": {
+    "description": "Libellé du champ du code promotionnel."
+  },
+  "promoApply": "Appliquer",
+  "@promoApply": {
+    "description": "Bouton qui vérifie le code saisi."
+  },
+  "promoApplied": "Code {code} appliqué",
+  "@promoApplied": {
+    "description": "Code accepté par le serveur.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "promoDiscount": "−{amount} FCFA",
+  "@promoDiscount": {
+    "description": "Montant de la réduction, à côté du code appliqué.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRemove": "Retirer",
+  "@promoRemove": {
+    "description": "Retire le code appliqué."
+  },
+  "promoDueLabel": "montant dû",
+  "@promoDueLabel": {
+    "description": "Mention sous le montant à payer quand une réduction s'applique."
+  },
+  "promoFullPriceSemantics": "Prix sans réduction : {amount} FCFA",
+  "@promoFullPriceSemantics": {
+    "description": "Lu à la place du prix barré.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRecapDiscount": "Réduction −{amount} FCFA",
+  "@promoRecapDiscount": {
+    "description": "Rappel de la réduction au-dessus de « Commander ».",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRecapDue": "À payer {amount} FCFA",
+  "@promoRecapDue": {
+    "description": "Rappel du montant dû au-dessus de « Commander ».",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoVerifying": "Vérification du code…",
+  "@promoVerifying": {
+    "description": "Pendant la vérification."
+  },
+  "promoEmpty": "Saisissez un code.",
+  "@promoEmpty": {
+    "description": "« Appliquer » touché sans code."
+  },
+  "promoInvalid": "Ce code n'est pas valable : il est inconnu, expiré ou pas encore actif. Vous pouvez commander sans réduction.",
+  "@promoInvalid": {
+    "description": "Refus PROMO_CODE_INVALID : un seul message pour inconnu, inactif et hors période."
+  },
+  "promoExhausted": "Ce code a atteint son nombre total d'utilisations. Vous pouvez commander sans réduction.",
+  "@promoExhausted": {
+    "description": "Refus PROMO_CODE_EXHAUSTED."
+  },
+  "promoAlreadyUsed": "Vous avez déjà utilisé ce code autant de fois que permis. Vous pouvez commander sans réduction.",
+  "@promoAlreadyUsed": {
+    "description": "Refus PROMO_CODE_PASSENGER_LIMIT_REACHED."
+  },
+  "promoOffline": "Sans réseau, le code ne peut pas être vérifié. Aucune réduction n'est appliquée.",
+  "@promoOffline": {
+    "description": "Code saisi sans réseau."
+  },
+  "promoUnverified": "Le code n'a pas pu être vérifié. Aucune réduction n'est appliquée. Touchez « Appliquer » pour réessayer.",
+  "@promoUnverified": {
+    "description": "Pas de réponse ou erreur du serveur."
+  },
+  "promoVisitor": "Connectez-vous pour utiliser un code promo. Vous pouvez aussi commander sans réduction.",
+  "@promoVisitor": {
+    "description": "Visiteur sans compte (ADR 0063, décision 9)."
+  },
+  "promoSignedIn": "Vous êtes connecté. Vérifiez le montant, puis commandez.",
+  "@promoSignedIn": {
+    "description": "Code appliqué après la connexion."
+  },
+  "promoRefusedAtOrder": "Ce code ne peut plus être utilisé. La course n'est pas commandée. Sans réduction, le prix est de {amount} FCFA.",
+  "@promoRefusedAtOrder": {
+    "description": "Code refusé au moment de commander.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "priceOrderAt": "Commander à {amount} FCFA",
+  "@priceOrderAt": {
+    "description": "Bouton de commande après le refus d'un code.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "trackingSearchingTitle": "Recherche d'un chauffeur…",
   "@trackingSearchingTitle": {
@@ -1534,5 +1657,167 @@
   "receiptBack": "Retour",
   "@receiptBack": {
     "description": "Ferme le reçu et revient à l'écran précédent."
+  },
+  "accountTitle": "Compte",
+  "@accountTitle": {
+    "description": "Titre de l’écran « Compte » et libellé du bouton qui y mène (L1-ACC-03)."
+  },
+  "accountNumberLabel": "Votre numéro",
+  "@accountNumberLabel": {
+    "description": "Libellé du numéro du compte, écran « Compte »."
+  },
+  "accountDeleteEntry": "Supprimer mon compte",
+  "@accountDeleteEntry": {
+    "description": "Entrée de l’écran « Compte »."
+  },
+  "accountBack": "Retour",
+  "@accountBack": {
+    "description": "Bouton de retour de l’écran « Compte »."
+  },
+  "accountDeleteTitle": "Supprimer mon compte\u00a0?",
+  "@accountDeleteTitle": {
+    "description": "Titre de la confirmation."
+  },
+  "accountDeleteRemovedTitle": "Ce qui est supprimé",
+  "@accountDeleteRemovedTitle": {
+    "description": "Sous-titre de la confirmation."
+  },
+  "accountDeleteRemovedPhone": "Votre numéro de téléphone",
+  "@accountDeleteRemovedPhone": {
+    "description": "Donnée supprimée."
+  },
+  "accountDeleteRemovedName": "Votre nom",
+  "@accountDeleteRemovedName": {
+    "description": "Donnée supprimée."
+  },
+  "accountDeleteRemovedRides": "Le lien entre vous et vos courses",
+  "@accountDeleteRemovedRides": {
+    "description": "Donnée supprimée."
+  },
+  "accountDeleteKeptTitle": "Ce qui est gardé",
+  "@accountDeleteKeptTitle": {
+    "description": "Sous-titre de la confirmation."
+  },
+  "accountDeleteKeptReceiptsFor": "Les reçus, les paiements et les remboursements sont gardés pendant {duree}, sans votre nom ni votre numéro.",
+  "@accountDeleteKeptReceiptsFor": {
+    "description": "Pièces gardées, durée servie par le cœur.",
+    "placeholders": { "duree": { "type": "String" } }
+  },
+  "accountDeleteKeptReceipts": "Les reçus, les paiements et les remboursements sont gardés pendant la durée légale, sans votre nom ni votre numéro.",
+  "@accountDeleteKeptReceipts": {
+    "description": "Pièces gardées, sans durée : la durée n’est pas réglée ou pas lue. Aussi sur « Compte supprimé »."
+  },
+  "accountDeleteDelayWithin": "Compte fermé tout de suite. Données effacées sous {delai}.",
+  "@accountDeleteDelayWithin": {
+    "description": "Délai servi par le cœur.",
+    "placeholders": { "delai": { "type": "String" } }
+  },
+  "accountDeleteDelayUnknown": "Compte fermé tout de suite. Vos données seront effacées.",
+  "@accountDeleteDelayUnknown": {
+    "description": "Délai non réglé ou pas lu : aucune durée."
+  },
+  "accountDeleteFinal": "C’est définitif.",
+  "@accountDeleteFinal": {
+    "description": "Caractère définitif."
+  },
+  "accountDeleteDays": "{count, plural, =1{1\u00a0jour} other{{count}\u00a0jours}}",
+  "@accountDeleteDays": {
+    "description": "Durée en jours.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "accountDeleteMonths": "{count, plural, other{{count}\u00a0mois}}",
+  "@accountDeleteMonths": {
+    "description": "Durée en mois.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "accountDeleteYears": "{count, plural, =1{1\u00a0an} other{{count}\u00a0ans}}",
+  "@accountDeleteYears": {
+    "description": "Durée en années entières.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "accountDeleteConfirm": "Supprimer définitivement",
+  "@accountDeleteConfirm": {
+    "description": "Bouton d’envoi de la demande."
+  },
+  "accountDeleteCancel": "Annuler",
+  "@accountDeleteCancel": {
+    "description": "Revient à « Compte » sans rien envoyer."
+  },
+  "accountDeleteSending": "Suppression en cours…",
+  "@accountDeleteSending": {
+    "description": "Demande en cours d’envoi."
+  },
+  "accountDeleteOffline": "Pas de réseau\u00a0: la suppression n’est pas possible. Votre compte reste actif.",
+  "@accountDeleteOffline": {
+    "description": "Sans réseau, avant tout envoi."
+  },
+  "accountDeleteError": "La suppression n’a pas abouti. Votre compte reste actif.",
+  "@accountDeleteError": {
+    "description": "Refus ou erreur du serveur."
+  },
+  "accountDeleteErrorDoubt": "Erreur du serveur\u00a0: la suppression n’est pas confirmée. Votre compte est peut-être déjà fermé. Réessayez.",
+  "@accountDeleteErrorDoubt": {
+    "description": "Erreur au renvoi après une réponse non reçue."
+  },
+  "accountDeleteUncertain": "Pas de réponse\u00a0: la suppression n’est pas confirmée. Touchez «\u00a0Réessayer la suppression\u00a0».",
+  "@accountDeleteUncertain": {
+    "description": "Réponse non reçue."
+  },
+  "accountDeleteUncertainOffline": "Pas de réseau\u00a0: la suppression n’est pas confirmée. Réessayez au retour du réseau.",
+  "@accountDeleteUncertainOffline": {
+    "description": "Réponse non reçue, puis sans réseau."
+  },
+  "accountDeleteRetry": "Réessayer la suppression",
+  "@accountDeleteRetry": {
+    "description": "Renvoie la demande."
+  },
+  "accountDeleteBackToAccount": "Retour à mon compte",
+  "@accountDeleteBackToAccount": {
+    "description": "Quitte la confirmation ou un refus."
+  },
+  "accountDeleteRideTitle": "Vous avez une course en cours",
+  "@accountDeleteRideTitle": {
+    "description": "Refus ACCOUNT_DELETION_RIDE_IN_PROGRESS."
+  },
+  "accountDeleteRideText": "Vous pourrez supprimer votre compte quand cette course sera terminée et payée.",
+  "@accountDeleteRideText": {
+    "description": "Refus course en cours."
+  },
+  "accountDeleteRideView": "Voir ma course",
+  "@accountDeleteRideView": {
+    "description": "Ouvre le suivi."
+  },
+  "accountDeleteUnpaidTitle": "Une course reste à payer",
+  "@accountDeleteUnpaidTitle": {
+    "description": "Refus ACCOUNT_DELETION_RIDE_UNPAID."
+  },
+  "accountDeleteUnpaidText": "La suppression est refusée tant que FIDJU vous demande de payer cette course. Après le paiement, revenez supprimer votre compte.",
+  "@accountDeleteUnpaidText": {
+    "description": "Refus course non payée."
+  },
+  "accountDeleteUnpaidView": "Payer ma course",
+  "@accountDeleteUnpaidView": {
+    "description": "Ouvre la course à payer."
+  },
+  "accountDeleteStillActive": "Votre compte reste actif.",
+  "@accountDeleteStillActive": {
+    "description": "Sous un refus."
+  },
+  "accountDeletedTitle": "Compte supprimé",
+  "@accountDeletedTitle": {
+    "description": "Résultat, seulement après la réponse 202."
+  },
+  "accountDeletedWithin": "Votre compte est fermé. Vos données seront effacées sous {delai}.",
+  "@accountDeletedWithin": {
+    "description": "Résultat avec l’échéance.",
+    "placeholders": { "delai": { "type": "String" } }
+  },
+  "accountDeletedNoDelay": "Votre compte est fermé. Vos données seront effacées.",
+  "@accountDeletedNoDelay": {
+    "description": "Résultat sans échéance réglée."
+  },
+  "accountDeletedLogin": "Revenir à la connexion",
+  "@accountDeletedLogin": {
+    "description": "Ouvre l’écran du numéro."
   }
 }

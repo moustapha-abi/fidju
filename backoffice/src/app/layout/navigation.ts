@@ -37,6 +37,9 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'vehicules-tablettes', labelKey: 'nav.vehiclesTablets', roles: BACKOFFICE_ROLES },
   // getCurrentFare, listZones.
   { path: 'tarifs-zones', labelKey: 'nav.pricingZones', roles: BACKOFFICE_ROLES },
+  // listPromoCodes et les autres routes des codes promotionnels : l'administrateur seul
+  // (L1-PRC-02).
+  { path: 'codes-promotionnels', labelKey: 'nav.promoCodes', roles: ['ADMIN'] },
   // getDispatchSettings : OPERATOR et ADMIN ; updateDispatchSettings : ADMIN seul (L1-DSP-01,
   // partie 3). Hors de la maquette 5 : entrée propre.
   {
@@ -62,7 +65,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
     labelKey: 'nav.trackingSettings',
     roles: ['FLEET_MANAGER', 'ADMIN'],
   },
-  // listRefunds.
+  // listAccountDeletionRequests, lookUpPassengerAccount, createAccountDeletionRequest (L1-ACC-03) ;
+  // listRefunds pour la suite de l'écran.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
   // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :
   // l'annuaire couvre les chauffeurs et les comptes du back-office, et n'est ouvert qu'à ADMIN,

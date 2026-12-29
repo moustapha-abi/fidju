@@ -373,8 +373,8 @@ class WaveQrPaymentSettingApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.payments (id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
-                        + " announced_price_xof, amount_due_xof, created_at) VALUES (?, ?, ?, 'WAVE',"
-                        + " 'ONLINE_CHECKOUT', ?, 1, 500, 500, 500, now())",
+                        + " announced_price_xof, amount_due_xof, created_at, expires_at) VALUES (?, ?, ?, 'WAVE',"
+                        + " 'ONLINE_CHECKOUT', ?, 1, 500, 500, 500, now(), now() + interval '30 minutes')",
                 id,
                 ride,
                 shiftA,

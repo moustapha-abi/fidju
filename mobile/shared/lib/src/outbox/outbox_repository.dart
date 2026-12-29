@@ -33,6 +33,9 @@ class OutboxRepository {
   /// Opérations d'authentification jamais mises en file.
   static const Set<String> authOperationIds = <String>{'requestOtp', 'verifyOtp'};
 
+  /// Opérations en appel direct seulement : la suppression du compte ne part jamais plus tard.
+  static const Set<String> directOnlyOperationIds = <String>{'requestMyAccountDeletion'};
+
   /// Résultats définitifs des actions (envoyée ou refusée).
   Stream<OutboxOutcome> get outcomes => _processor.outcomes;
 
@@ -268,6 +271,10 @@ class OutboxRepository {
     await _store.isolate(userId);
   });
 
+  /// Effacement du compte [userId] : ses actions sont supprimées, isolées comprises, sans être
+  /// remises en état d'envoi et sans reprise de la file. Les autres comptes ne sont pas touchés.
+  Future<void> purgeUser(String userId) => _serialized(() => _store.purgeUser(userId));
+
   /// Comme [onSessionExpired], quand l'app ne sait pas quel compte a expiré : met à
   /// l'écart toutes les actions pas encore isolées. Les comptes sont lus dans le même
   /// bloc que l'isolement : une action en cours d'enregistrement passe avant et est
@@ -293,6 +300,10 @@ class OutboxRepository {
         normalized == authPathPrefix.substring(0, authPathPrefix.length - 1) ||
         normalized.startsWith(authPathPrefix)) {
       throw const OutboxRefusedException('route d\'authentification : jamais mise en file');
+    }
+    if (directOnlyOperationIds.contains(operation.operationId) ||
+        normalized == ApiOperation.requestMyAccountDeletion.path) {
+      throw const OutboxRefusedException('suppression du compte : jamais mise en file');
     }
   }
 }

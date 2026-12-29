@@ -27,12 +27,14 @@ export const authGuard: CanActivateFn = (_route, state) => {
 
 /**
  * Rôles de la route (`data.roles`). Un compte sans aucun rôle du back-office, ou sans l'un des
- * rôles de la page, est conduit à « Accès refusé ».
+ * rôles de la page, est conduit à « Accès refusé ». Une page `data.refusedByPage` s'ouvre à tout
+ * rôle du back-office et affiche son propre refus, sans appeler l'API.
  */
 export const roleGuard: CanActivateFn = (route) => {
   const auth = inject(AuthService);
   const roles = route.data['roles'] as readonly BackofficeRole[] | undefined;
-  if (auth.hasBackofficeRole() && (!roles || auth.hasAnyRole(roles))) {
+  const refusedByPage = route.data['refusedByPage'] === true;
+  if (auth.hasBackofficeRole() && (refusedByPage || !roles || auth.hasAnyRole(roles))) {
     return true;
   }
   return inject(Router).createUrlTree(['/', ACCESS_DENIED_PATH]);

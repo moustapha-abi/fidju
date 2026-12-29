@@ -1,0 +1,417 @@
+<ng-template #errorActions let-failure="failure" let-retry="retry">
+  @if (failure.status === 401) {
+    <button type="button" class="btn btn-secondary" (click)="reconnect()">
+      {{ 'auth.expired.reconnect' | translate }}
+    </button>
+  } @else if (failure.status === 403) {
+    <fj-back-home />
+  } @else if (failure.status !== 404) {
+    <button type="button" class="btn btn-secondary" data-testid="promo-retry" (click)="retry()">
+      {{ 'common.retry' | translate }}
+    </button>
+  }
+</ng-template>
+
+<p class="visually-hidden" role="status" aria-live="polite" data-testid="promo-announce">
+  @if (announcement.current(); as current) {
+    {{ current.key | translate: current.params }}
+  }
+</p>
+
+@if (detail(); as current) {
+  <button type="button" class="btn btn-link back" data-testid="promo-back" (click)="back()">
+    {{ 'promoCodes.detail.back' | translate }}
+  </button>
+
+  <div class="notice-zone" role="status" aria-live="polite" data-testid="promo-notice">
+    @if (notice(); as done) {
+      <div class="alert alert-success">{{ done.key | translate: done.params }}</div>
+    }
+  </div>
+
+  @if (current.kind === 'loading') {
+    <h1 class="page-title">{{ 'nav.promoCodes' | translate }}</h1>
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'promoCodes.detail.loading' | translate }}</p>
+    </div>
+  } @else if (current.kind === 'error') {
+    <h1 class="page-title">{{ 'nav.promoCodes' | translate }}</h1>
+    <div class="state state-error" role="alert" data-testid="promo-detail-error">
+      <p>
+        {{
+          (current.error.status === 404 ? 'promoCodes.detail.notFound' : errorKey(current.error))
+            | translate
+        }}
+      </p>
+      <ng-container
+        *ngTemplateOutlet="errorActions; context: { failure: current.error, retry: retryDetail }"
+      />
+    </div>
+  } @else {
+    @let promo = current.promo;
+    <header class="page-header">
+      <div class="page-head-row">
+        <div class="heading-line">
+          <h1 class="page-title code" tabindex="-1" data-promo-heading>{{ promo.code }}</h1>
+          <span class="badge" [class]="promo.active ? 'state-active' : 'state-inactive'">
+            {{
+              (promo.active ? 'promoCodes.state.active' : 'promoCodes.state.inactive') | translate
+            }}
+          </span>
+          @if (stateNote(promo, now()); as key) {
+            <span class="muted">{{ key | translate }}</span>
+          }
+        </div>
+        <div class="actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="promo-edit"
+            [disabled]="activating()"
+            (click)="openDrawer('edit')"
+          >
+            {{ 'promoCodes.detail.edit' | translate }}
+          </button>
+          @if (promo.active) {
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-testid="promo-deactivate"
+              (click)="openDrawer('deactivate')"
+            >
+              {{ 'promoCodes.detail.deactivate' | translate }}
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-testid="promo-activate"
+              [fjBusy]="activating()"
+              (click)="activate(promo)"
+            >
+              {{ (activating() ? 'common.saving' : 'promoCodes.detail.activate') | translate }}
+            </button>
+          }
+        </div>
+      </div>
+      @if (promo.description) {
+        <p class="page-intro">{{ promo.description }}</p>
+      }
+    </header>
+
+    @if (actionError(); as failure) {
+      <div class="action-error">
+        <fj-error-alert [error]="failure" />
+      </div>
+    }
+
+    <section class="block" [attr.aria-label]="'promoCodes.detail.summary' | translate">
+      <dl class="summary">
+        <div>
+          <dt>{{ 'promoCodes.table.discount' | translate }}</dt>
+          @let value = discount(promo);
+          <dd>{{ value.key | translate: value.params }}</dd>
+        </div>
+        <div>
+          <dt>{{ 'promoCodes.table.period' | translate }}</dt>
+          <dd>
+            {{ 'promoCodes.from' | translate: { date: (promo.validFrom | fjDateTime) } }}
+            <small>
+              @if (promo.validUntil) {
+                {{ 'promoCodes.until' | translate: { date: (promo.validUntil | fjDateTime) } }}
+              } @else {
+                {{ 'promoCodes.noEnd' | translate }}
+              }
+            </small>
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'promoCodes.table.uses' | translate }}</dt>
+          <dd>
+            @if (promo.maxTotalUses) {
+              {{
+                'promoCodes.usesOf'
+                  | translate
+                    : {
+                        count: (promo.usageCount | fjInteger),
+                        total: (promo.maxTotalUses | fjInteger),
+                      }
+              }}
+            } @else {
+              {{ promo.usageCount | fjInteger }}
+              <small>{{ 'promoCodes.noLimit' | translate }}</small>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'promoCodes.detail.perPassenger' | translate }}</dt>
+          <dd>
+            @if (promo.maxUsesPerPassenger) {
+              {{ promo.maxUsesPerPassenger | fjInteger }}
+            } @else {
+              {{ 'promoCodes.noLimit' | translate }}
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'promoCodes.detail.created' | translate }}</dt>
+          <dd>
+            {{ promo.createdAt | fjDateTime }}
+            <small>{{
+              authorName(promo.createdBy) ?? (roleKey(promo.createdBy) | translate)
+            }}</small>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  }
+} @else {
+  <header class="page-header">
+    <div class="page-head-row">
+      <h1 class="page-title">{{ 'nav.promoCodes' | translate }}</h1>
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="promo-create"
+        [disabled]="list().kind === 'error' && list().error?.status === 403"
+        (click)="openDrawer('create')"
+      >
+        {{ 'promoCodes.create' | translate }}
+      </button>
+    </div>
+    <p class="page-intro">{{ 'promoCodes.intro' | translate }}</p>
+  </header>
+
+  <section class="block" [attr.aria-label]="'promoCodes.listTitle' | translate">
+    @if (!noCodeAtAll()) {
+      <div class="filters">
+        <fieldset class="segments">
+          <legend class="visually-hidden">{{ 'promoCodes.filters.label' | translate }}</legend>
+          @for (value of filters; track value) {
+            <label class="segment">
+              <input
+                type="radio"
+                name="promo-filter"
+                [value]="value"
+                [checked]="filter() === value"
+                (change)="selectFilter(value)"
+              />
+              <span>{{ 'promoCodes.filters.' + value | translate }}</span>
+            </label>
+          }
+        </fieldset>
+        <form class="search" role="search" (submit)="submitSearch($event)">
+          <label class="visually-hidden" for="promo-search">{{
+            'promoCodes.filters.search' | translate
+          }}</label>
+          <input
+            id="promo-search"
+            class="field-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            [formControl]="search"
+            [attr.maxlength]="codeMaxLength"
+            [placeholder]="'promoCodes.filters.search' | translate"
+          />
+          <button type="submit" class="btn btn-secondary">
+            {{ 'promoCodes.filters.submit' | translate }}
+          </button>
+        </form>
+      </div>
+    }
+
+    @if (list().kind === 'loading') {
+      <div class="state state-loading" data-testid="promo-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'promoCodes.loading' | translate }}</p>
+      </div>
+    } @else if (list().kind === 'error' && list().error; as failure) {
+      <div class="state state-error" role="alert" data-testid="promo-error">
+        <p>{{ errorKey(failure) | translate }}</p>
+        <ng-container *ngTemplateOutlet="errorActions; context: { failure, retry: retryList }" />
+      </div>
+    } @else if (noCodeAtAll()) {
+      <div class="empty" data-testid="promo-empty">
+        <h2>{{ 'promoCodes.empty.title' | translate }}</h2>
+        <p>{{ 'promoCodes.empty.text' | translate }}</p>
+        <button type="button" class="btn btn-primary" (click)="openDrawer('create')">
+          {{ 'promoCodes.create' | translate }}
+        </button>
+      </div>
+    } @else if (list().items.length === 0 && searched()) {
+      <div class="empty" data-testid="promo-none">
+        <h2>{{ 'promoCodes.notFoundSearch.title' | translate: { code: searched() } }}</h2>
+        <p>{{ 'promoCodes.notFoundSearch.text' | translate }}</p>
+        <button type="button" class="btn btn-secondary" (click)="resetSearch()">
+          {{ 'promoCodes.notFoundSearch.reset' | translate }}
+        </button>
+      </div>
+    } @else if (list().items.length === 0) {
+      <div class="empty" data-testid="promo-filtered-empty">
+        <p>{{ 'promoCodes.empty.filtered' | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'promoCodes.listTitle' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'promoCodes.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'promoCodes.table.code' | translate }}</th>
+              <th scope="col">{{ 'promoCodes.table.discount' | translate }}</th>
+              <th scope="col">{{ 'promoCodes.table.period' | translate }}</th>
+              <th scope="col">{{ 'promoCodes.table.uses' | translate }}</th>
+              <th scope="col">{{ 'promoCodes.table.state' | translate }}</th>
+              <th scope="col">
+                <span class="visually-hidden">{{ 'promoCodes.table.action' | translate }}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of list().items; track item.id) {
+              <tr>
+                <th scope="row" class="code-cell">
+                  {{ item.code }}
+                  @if (item.description) {
+                    <span class="sub">{{ item.description }}</span>
+                  }
+                </th>
+                @let value = discount(item);
+                <td class="strong">{{ value.key | translate: value.params }}</td>
+                <td>
+                  {{ 'promoCodes.from' | translate: { date: (item.validFrom | fjDateTime) } }}
+                  <span class="sub">
+                    @if (item.validUntil) {
+                      {{ 'promoCodes.until' | translate: { date: (item.validUntil | fjDateTime) } }}
+                    } @else {
+                      {{ 'promoCodes.noEnd' | translate }}
+                    }
+                  </span>
+                </td>
+                <td>
+                  @if (item.maxTotalUses) {
+                    {{
+                      'promoCodes.usesOf'
+                        | translate
+                          : {
+                              count: (item.usageCount | fjInteger),
+                              total: (item.maxTotalUses | fjInteger),
+                            }
+                    }}
+                  } @else {
+                    {{ item.usageCount | fjInteger }}
+                    <span class="sub">{{ 'promoCodes.noLimit' | translate }}</span>
+                  }
+                </td>
+                <td>
+                  <span class="badge" [class]="item.active ? 'state-active' : 'state-inactive'">
+                    {{
+                      (item.active ? 'promoCodes.state.active' : 'promoCodes.state.inactive')
+                        | translate
+                    }}
+                  </span>
+                  @if (stateNote(item, now()); as key) {
+                    <span class="sub">{{ key | translate }}</span>
+                  }
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn btn-link"
+                    [attr.data-promo-view]="item.id"
+                    [attr.aria-label]="
+                      'promoCodes.table.viewLabel' | translate: { code: item.code }
+                    "
+                    (click)="openDetail(item.id)"
+                  >
+                    {{ 'promoCodes.table.view' | translate }}
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (list().error; as failure) {
+        <div class="more-error">
+          <fj-error-alert [error]="failure" />
+        </div>
+      }
+      @if (list().nextCursor) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="promo-more"
+            [fjBusy]="list().loadingMore"
+            (click)="loadMore()"
+          >
+            {{ (list().loadingMore ? 'promoCodes.loadingMore' : 'promoCodes.more') | translate }}
+          </button>
+        </div>
+      }
+    }
+  </section>
+}
+
+@if (drawer() === 'create') {
+  <fj-drawer
+    [title]="'promoCodes.form.createTitle' | translate"
+    [busy]="saving()"
+    [fill]="true"
+    (closed)="closeDrawer()"
+  >
+    <fj-promo-code-form
+      (saved)="saved($event, 'created')"
+      (cancelled)="closeDrawer()"
+      (busy)="saving.set($event)"
+      (uncertain)="markUncertain()"
+      (accessLost)="accessLost($event)"
+    />
+  </fj-drawer>
+} @else if (opened(); as promo) {
+  @if (drawer() === 'edit') {
+    <fj-drawer
+      [title]="'promoCodes.form.editTitle' | translate"
+      [subtitle]="'promoCodes.form.editSubtitle' | translate: { code: promo.code }"
+      [busy]="saving()"
+      [fill]="true"
+      (closed)="closeDrawer()"
+    >
+      <fj-promo-code-form
+        [promo]="promo"
+        (saved)="saved($event, 'updated')"
+        (cancelled)="closeDrawer()"
+        (busy)="saving.set($event)"
+        (uncertain)="markUncertain()"
+        (accessLost)="accessLost($event)"
+      />
+    </fj-drawer>
+  } @else if (drawer() === 'deactivate') {
+    <fj-drawer
+      [title]="'promoCodes.deactivate.title' | translate"
+      [busy]="saving()"
+      (closed)="closeDrawer()"
+    >
+      <fj-promo-code-deactivate
+        [promo]="promo"
+        (saved)="saved($event, 'deactivated')"
+        (cancelled)="closeDrawer()"
+        (busy)="saving.set($event)"
+        (uncertain)="markUncertain()"
+        (accessLost)="accessLost($event)"
+      />
+    </fj-drawer>
+  }
+}

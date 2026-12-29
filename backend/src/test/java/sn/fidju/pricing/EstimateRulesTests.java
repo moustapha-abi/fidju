@@ -249,7 +249,8 @@ class EstimateRulesTests {
                 customerPhone == null ? EstimateRequesterRole.PASSENGER : EstimateRequesterRole.OPERATOR,
                 customerPhone,
                 CREATED,
-                EXPIRES);
+                EXPIRES,
+                null);
     }
 
     private static void assertInvalid(Runnable call, String field) {
