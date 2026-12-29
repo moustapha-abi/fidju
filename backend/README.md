@@ -819,7 +819,7 @@ Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration
 | `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
 | `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak en échec |
 
-Pas encore fait (parties suivantes) : effacement à l'échéance, routes du support, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
+Pas encore fait (parties suivantes) : effacement à l'échéance, `lookUpPassengerAccount`, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
 
 ## Module Chauffeurs : prise et fin de service (`sn.fidju.driver`)
 

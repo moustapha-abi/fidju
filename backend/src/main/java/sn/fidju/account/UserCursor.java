@@ -19,7 +19,6 @@ final class UserCursor {
 
     private static final String KIND = "u1";
     private static final int UUID_LENGTH = 36;
-    private static final int VALUE_START = KIND.length() + 1 + UUID_LENGTH + 1;
 
     private UserCursor() {}
 
@@ -29,7 +28,7 @@ final class UserCursor {
         return of(KIND, createdAt, id);
     }
 
-    /** Même forme pour une autre liste du module ; {@code kind}, deux caractères, distingue les listes. */
+    /** Même forme pour une autre liste du module ; {@code kind} distingue les listes. */
     static String of(String kind, Instant createdAt, UUID id) {
         String raw = kind + ":" + id + ":" + createdAt;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
@@ -53,16 +52,17 @@ final class UserCursor {
         } catch (IllegalArgumentException e) {
             throw invalid();
         }
-        if (raw.length() <= VALUE_START || !raw.startsWith(kind + ":") || raw.charAt(VALUE_START - 1) != ':') {
+        int valueStart = kind.length() + 1 + UUID_LENGTH + 1;
+        if (raw.length() <= valueStart || !raw.startsWith(kind + ":") || raw.charAt(valueStart - 1) != ':') {
             throw invalid();
         }
-        String idText = raw.substring(KIND.length() + 1, VALUE_START - 1);
+        String idText = raw.substring(kind.length() + 1, valueStart - 1);
         try {
             UUID id = UUID.fromString(idText);
             if (!id.toString().equals(idText)) {
                 throw invalid();
             }
-            return new Key(Instant.parse(raw.substring(VALUE_START)), id);
+            return new Key(Instant.parse(raw.substring(valueStart)), id);
         } catch (IllegalArgumentException | DateTimeParseException e) {
             throw invalid();
         }

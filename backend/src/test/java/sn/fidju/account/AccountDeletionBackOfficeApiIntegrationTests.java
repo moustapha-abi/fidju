@@ -1,6 +1,7 @@
 package sn.fidju.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -306,6 +307,25 @@ class AccountDeletionBackOfficeApiIntegrationTests {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
         }
+    }
+
+    /** Contraintes de V68 : chaque ligne ne s'écarte que sur un point d'une demande par courriel valide. */
+    @ParameterizedTest
+    @CsvSource({
+        "PASSENGER, REF-1, 0, account_deletion_requests_origin_ck",
+        "SUPPORT, a@b.sn, 0, account_deletion_requests_reference_ck",
+        "SUPPORT, REF-1, 1, account_deletion_requests_received_ck"
+    })
+    void theDatabaseRefusesAnInconsistentEmailRequest(
+            String role, String reference, int secondsAfterTheRequest, String constraint) {
+        assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO fidju.account_deletion_requests (id, user_id, channel, status, request_reference,"
+                                + " received_at, requested_by_id, requested_by_role, requested_at)"
+                                + " VALUES (?, ?, 'EMAIL', 'RECEIVED', ?, ?, ?, ?, ?)",
+                        UUID.randomUUID(), passenger, reference, at(START.plusSeconds(secondsAfterTheRequest)),
+                        support, role, at(START)))
+                .hasStackTraceContaining(constraint);
+        assertThat(requests()).isZero();
     }
 
     private void only(MockHttpServletRequestBuilder request, String id) throws Exception {
