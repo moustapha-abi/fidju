@@ -26,8 +26,15 @@ describe('Formulaire d’un code promotionnel', () => {
   let cancelled: number;
   let lost: ApiError[];
 
-  /** `farePriceXof` : tarif rendu à la lecture faite à l'ouverture ; `null` : lecture en échec. */
-  async function render(promo: PromoCode | null = null, farePriceXof: number | null = 500) {
+  /**
+   * `farePriceXof` : tarif rendu à la lecture faite à l'ouverture ; `null` : lecture en échec, sans
+   * réponse ou avec le statut `fareStatus`.
+   */
+  async function render(
+    promo: PromoCode | null = null,
+    farePriceXof: number | null = 500,
+    fareStatus = 0,
+  ) {
     TestBed.configureTestingModule({
       imports: [PromoCodeForm],
       providers: [
@@ -50,8 +57,10 @@ describe('Formulaire d’un code promotionnel', () => {
     await fixture.whenStable();
     // Pas de lecture pour une réduction verrouillée ou en pourcentage.
     for (const request of http.match(FARE_URL)) {
-      if (farePriceXof === null) {
+      if (farePriceXof === null && fareStatus === 0) {
         request.error(new ProgressEvent('error'));
+      } else if (farePriceXof === null) {
+        request.flush(problem(fareStatus, 'ERROR'), { status: fareStatus, statusText: 'x' });
       } else {
         request.flush({ ...FARE, priceXof: farePriceXof });
       }
@@ -163,6 +172,28 @@ describe('Formulaire d’un code promotionnel', () => {
     expect(discountHelp()).toContain('499 au plus');
     expect(field('discount').value).toBe('500');
     expect(text(root)).not.toContain('texte du serveur');
+  });
+
+  it.each([401, 403])('remonte à la page un %i sur la lecture du tarif', async (status) => {
+    await render(null, null, status);
+
+    expect(lost.map((error) => error.status)).toEqual([status]);
+  });
+
+  it('sans tarif lu après un 500, envoie le montant fixe et laisse le serveur juger', async () => {
+    await render(null, null, 500);
+    expect(lost).toEqual([]);
+    expect(discountHelp()).toContain('sous le prix de la course');
+    expect(discountHelp()).not.toMatch(/\d/);
+    await fill();
+    type('discount', '100000');
+    await submit();
+
+    expect(field('discount').getAttribute('aria-invalid')).not.toBe('true');
+    expect(root.querySelector('#promo-discount-error')).toBeNull();
+    const request = http.expectOne(URL);
+    expect(request.request.body.discountAmountXof).toBe(100000);
+    request.flush(promoCode());
   });
 
   it('en modification, borne un montant changé et laisse un montant inchangé', async () => {
