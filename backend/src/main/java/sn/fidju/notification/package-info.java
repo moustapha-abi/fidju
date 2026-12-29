@@ -27,6 +27,12 @@
  * dev} et tests), FCM HTTP v1 ({@code fcm}, compte de service hors du dépôt) et aucun envoi (défaut). Un jeton que FCM
  * déclare invalide supprime l'installation. Rien de cela n'est public.
  *
+ * <p>Suppression du compte passager (L1-ACC-03) : {@code PassengerDeletionPushListener} reçoit {@link
+ * sn.fidju.account.PassengerAccountDeactivated} et supprime les installations du compte ; un compte désactivé ne reçoit
+ * plus de push ni de SMS de course et ne peut plus enregistrer d'installation
+ * ({@link sn.fidju.account.ActivePassengerLock}). {@code NotificationPassengerDataEraser} implémente la SPI
+ * {@link sn.fidju.account.PassengerDataEraser}.
+ *
  * <p>SMS de secours (L1-NOT-01, partie 3) : quand le push d'une étape n'a atteint aucun appareil du passager (aucune
  * installation, jeton invalide, échec), {@code RideStepSms} envoie un SMS pour {@code ACCEPTEE} et {@code SUR_PLACE}
  * (jamais {@code TERMINEE}), au numéro lu par {@link sn.fidju.account.UserDirectory}, après {@code SmsSendPolicy} et par
