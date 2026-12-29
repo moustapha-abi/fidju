@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.38.0
+  version: 3.39.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4845,6 +4845,12 @@ paths:
 
         Pour le passager, `cancellation.reason` est absent de chaque course annulée par le chauffeur
         ou l'opérateur (ADR 0084, décision 3 ; même règle que `getRide`).
+
+        **Course remboursée** (L1-PAY-04, choix 893-7 B ; depuis 3.39.0) : pour le passager, chaque
+        course porte `refundedAmountXof`, total des remboursements réussis du paiement qui l'a
+        payée (0 sans remboursement), qui permet le badge « Remboursée » de « Mes courses » sans
+        lire le reçu de chaque course. Absent pour le chauffeur et le back-office (question 150).
+        Voir `Ride.refundedAmountXof`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -5118,6 +5124,8 @@ paths:
         cœur), et `cancellation.reason` est absent quand l'auteur est le chauffeur ou l'opérateur ;
         `cancelledBy.role` reste rendu (ADR 0084, décision 3, section « Vue du passager : motif
         d'annulation du chauffeur ou de l'opérateur absent » ; depuis 3.25.0).
+        Le total remboursé (`refundedAmountXof`, depuis 3.39.0) n'est rendu qu'au passager, comme
+        dans `listRides` ; absent pour le chauffeur et le back-office (question 150).
 
         **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
         dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
@@ -6639,7 +6647,10 @@ paths:
         est asynchrone, après la validation du remboursement : la réponse ne l'attend pas, et un
         échec d'envoi ne change ni le remboursement ni la réponse. Aucune route ne l'expose.
 
-        La course reste `PAYEE` ; le paiement porte le montant remboursé. Action journalisée
+        La course reste `PAYEE` ; le paiement porte le montant remboursé. Au passage à
+        `SUCCEEDED`, dans la même transaction, la course porte aussi le total remboursé
+        (`Ride.refundedAmountXof`, vue du passager seulement, depuis 3.39.0) et sa `revision`
+        avance, sans transition ni message WebSocket. Action journalisée
         (auteur, heure, course, montant, motif, mode, résultat, puis chaque changement de statut).
         `reason` et `manualDetails` sont bornés à 1 000 caractères (`400 VALIDATION_ERROR`
         au-delà).
@@ -6854,6 +6865,11 @@ paths:
         `docs/api/README.md`) : aujourd'hui une course `PAYEE` a une seule part, rendue par
         `paymentMethod` et `amountPaidXof`. La liste des parts sera ajoutée à `Receipt` par la
         version du contrat qui ouvrira ce paiement.
+
+        **Même total que la course** (depuis 3.39.0) : `refundedAmountXof` du reçu est égal à
+        `Ride.refundedAmountXof` de la course dans la vue du passager (`getRide`, `listRides`), qui
+        sert au badge « Remboursée » de « Mes courses » (choix 893-7 B). La liste ne donne que le
+        total ; la date et le montant de chaque remboursement restent sur le reçu.
       x-roles: [PASSENGER, OPERATOR, SUPPORT]
       responses:
         '200':
@@ -10811,7 +10827,8 @@ components:
         3.15.0 ; section « Vue du chauffeur : identifiant du compte passager masqué » de la
         description générale). Dans toute vue du passager, `cancellation.reason` est absent quand le
         chauffeur ou l'opérateur a annulé (ADR 0084, décision 3, depuis 3.25.0 ; section « Vue du
-        passager : motif d'annulation du chauffeur ou de l'opérateur absent »).
+        passager : motif d'annulation du chauffeur ou de l'opérateur absent »). `refundedAmountXof`
+        n'est rendu que dans les vues du passager (depuis 3.39.0, question 150).
 
         **Course anonymisée** (ADR 0063, décisions 11 à 17 ; ADR 0061, décision 8 ; depuis 3.12.0).
         Une course est anonymisée une seule fois, 12 mois après sa création (`createdAt`), quel que
@@ -10878,7 +10895,8 @@ components:
             Numéro de révision de la course, jeton d'ordre commun à l'API REST et au WebSocket.
             Il augmente strictement à chaque modification enregistrée de la course, transition de
             statut ou non (destination, mode de paiement, statut de paiement, temps d'arrivée estimé,
-            attribution, annulation…). Il est le même quelle que soit la vue servie (minimisation).
+            attribution, annulation, remboursement réussi qui change `refundedAmountXof` depuis
+            3.39.0…). Il est le même quelle que soit la vue servie (minimisation).
             C'est un compteur propre à chaque course, qui part de 1 à sa création : jamais une
             séquence globale, qui révélerait le volume d'activité de la plateforme.
             Le client ne compare que l'ordre : la valeur peut sauter des nombres. Un état reçu dont
@@ -10943,6 +10961,52 @@ components:
           format: int64
           minimum: 0
           description: Prix effectivement payé, fixé au paiement réussi.
+        refundedAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+          description: |
+            Depuis 3.39.0 (L1-PAY-04, issue #814 ; choix 893-7 B du product owner titulaire,
+            29 décembre 2026 : badge « Remboursée » de « Mes courses »). Total des remboursements
+            réussis (`SUCCEEDED`) du paiement qui a payé la course, celui du reçu : même valeur
+            que `Receipt.refundedAmountXof` et que la somme de `Receipt.refunds[].amountXof`
+            (`getRideReceipt`), et que `Payment.refundedAmountXof` de ce paiement. 0 sans
+            remboursement réussi, et pour toute course qui n'est pas `PAYEE`. Les remboursements
+            en attente (`PENDING`), à vérifier (`UNCONFIRMED`) ou refusés (`FAILED`) n'y entrent
+            pas, comme sur le reçu. Le remboursement d'un autre paiement de la même course
+            (paiement mis en rapprochement, ADR 0009, ADR 0082) n'y entre pas non plus : le champ
+            suit `Receipt.refunds`, et suivra la réponse à la question 141 de `docs/api/README.md`.
+
+            **Minimisation** : un montant seulement. Ni motif, ni mode, ni détail de l'opération
+            manuelle, ni auteur, ni référence du fournisseur, ni identifiant ou statut d'un
+            remboursement : aucun autre champ de `Refund` n'est rendu par `Ride`.
+
+            **Vues** (question 150 de `docs/api/README.md`, option A appliquée sans décision
+            écrite) : rendu dans toute vue du passager de sa course, et alors toujours présent
+            (0 sans remboursement) : `getRide`, `listRides`, toute autre opération qui lui rend
+            une course, et `data.ride` des messages de `/topic/rides/{rideId}/status` reçus par le
+            passager (`websocket.md`, section 3.4). **Absent** (clé non écrite) des vues du
+            chauffeur et du back-office, REST comme WebSocket : le support et l'administrateur
+            lisent les remboursements par `listRefunds` et `getRefund`. Un client qui le reçoit
+            absent dans une vue du passager (réponse mémorisée avant 3.39.0 et rejouée) le lit
+            comme 0.
+
+            **Mise à jour** : au passage d'un remboursement à `SUCCEEDED`, dans la même
+            transaction (`createRefund`, `receiveWaveWebhook`, renvoi par le cœur,
+            `recordRefundOutcome`). `revision` avance d'une unité ; `version` ne change pas
+            (aucune transition de statut, aucun événement de course, la course reste `PAYEE`) ;
+            aucun message WebSocket n'est publié, comme pour l'anonymisation : l'app lit la
+            nouvelle valeur à la relecture de la course ou de la liste (le passager est prévenu par
+            SMS, choix R3 B). La valeur ne diminue jamais. Gardée telle quelle sur une course
+            anonymisée (montants gardés, ADR 0063).
+
+            **Lecture par l'app passager** (choix 893-7 B) : avec le remboursement total seulement
+            (choix R1 A) et une course payée en une seule part (le paiement en deux parts n'est pas
+            ouvert, question 83), une valeur non nulle est égale au montant payé
+            (`finalPriceXof`) : la course est remboursée. Le libellé d'une course payée en deux
+            parts dont une seule est remboursée n'est pas tranché (question 151) ; le contrat ne
+            rend que le montant, et n'en fixe pas l'affichage.
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
           description: Mode de paiement prévu. C'est une intention, rien n'est débité à la commande ; le paiement a lieu après la course (ADR 0009).
@@ -11985,7 +12049,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Montant remboursé depuis le paiement ; 0 sans remboursement. Égal à la somme de `refunds[].amountXof`.
+          description: Montant remboursé depuis le paiement ; 0 sans remboursement. Égal à la somme de `refunds[].amountXof`, et, depuis 3.39.0, à `Ride.refundedAmountXof` de la course dans la vue du passager.
         refunds:
           type: array
           description: |
