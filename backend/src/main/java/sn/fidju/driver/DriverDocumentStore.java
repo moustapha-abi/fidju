@@ -103,6 +103,14 @@ class DriverDocumentStore {
                 .findFirst();
     }
 
+    /** Fichier chiffré d'une pièce ; à n'appeler qu'après {@link #find}, qui vérifie son chauffeur. */
+    byte[] file(UUID documentId) {
+        return jdbc.queryForObject(
+                "SELECT content FROM fidju.driver_document_files WHERE document_id = :id",
+                new MapSqlParameterSource("id", documentId),
+                byte[].class);
+    }
+
     /** Pièces d'un chauffeur, par type puis date de téléversement décroissante, après {@code after}. */
     List<Row> page(
             UUID driverId,
