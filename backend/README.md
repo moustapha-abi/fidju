@@ -353,12 +353,12 @@ Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007) et estimation du prix
 
 ### Codes promotionnels, estimation et usages (L1-PRC-02, partie 2)
 
-- **Fermé par défaut** : `fidju.pricing.promo-codes.enabled` (`FIDJU_PRICING_PROMO_CODES_ENABLED`, `false`). Fermé, tout code reçoit `422 PROMO_CODE_INVALID`. **Ne pas l'ouvrir** tant que `ride` n'appelle pas `PromoCodeRedemptions` : la réduction serait figée sur la course sans qu'aucun usage soit compté.
+- **Fermé par défaut** : `fidju.pricing.promo-codes.enabled` (`FIDJU_PRICING_PROMO_CODES_ENABLED`, `false`). Fermé, tout code reçoit `422 PROMO_CODE_INVALID`. **Deux conditions, toutes deux requises, avant de l'ouvrir** : (1) `ride` appelle `PromoCodeRedemptions` à la création et à l'annulation de la course, sinon la réduction est figée sur la course sans qu'aucun usage soit compté ; (2) une limite de tentatives par compte est en place sur `createPriceEstimate.promoCode`, sinon les codes peuvent être devinés par essais répétés.
 - **Vérification à l'estimation**, dans l'ordre : code connu (casse indifférente), actif, `validFrom` ≤ maintenant < `validUntil` (`422 PROMO_CODE_INVALID`) ; total restant (`422 PROMO_CODE_EXHAUSTED`) ; limite du passager (`422 PROMO_CODE_PASSENGER_LIMIT_REACHED`). Aucun usage n'est consommé. Le passager est le compte appelant ; pour l'opérateur, le numéro du client : les usages d'une même personne par ces deux voies ne sont pas rapprochés.
 - **Réduction** : pourcentage arrondi au franc inférieur ; montant fixe ramené au prix moins 1 FCFA ; `priceXof` reste le tarif.
 - **Usages**, API publique `PromoCodeRedemptions`, dans la transaction de la course (`MANDATORY`) : `redeem(estimateId, rideId)` verrouille la ligne du code, revérifie les usages restants, écrit le journal et compte l'usage (`Redeemed`, `NoCode`, ou refus `Exhausted`, `PassengerLimitReached` sans écriture) ; `release(rideId)` libère l'usage à l'annulation, une seule fois.
 - **Droits et conservation** : `fidju_app` ne supprime aucun usage et n'y réécrit que `status`, `released_at` et `customer_phone`. Le numéro du client est effacé 12 mois après l'usage (`redemption-phone-retention`, `P12M`).
-- **Pas de limite de tentatives** par compte sur la saisie d'un code : aucune valeur n'est fixée.
+- **Pas encore de limite de tentatives** par compte sur la saisie d'un code (condition 2 ci-dessus) : aucune valeur n'est fixée.
 
 ### Estimation du prix (L1-RID-02, partie 1)
 

@@ -7,8 +7,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * Paramètres des codes promotionnels (préfixe {@code fidju.pricing.promo-codes}).
  *
- * @param enabled saisie d'un code à l'estimation ; faux par défaut, tant que le module {@code ride} n'enregistre pas
- *     l'usage à la création de la course : tout code est alors refusé
+ * @param enabled saisie d'un code à l'estimation ; faux par défaut, tout code est alors refusé. À n'ouvrir que lorsque
+ *     le module {@code ride} enregistre et libère l'usage ({@link PromoCodeRedemptions}) <strong>et</strong> qu'une
+ *     limite de tentatives par compte existe sur {@code createPriceEstimate.promoCode}
  * @param redemptionPhoneRetention durée au terme de laquelle le numéro du client est effacé du journal des usages
  *     ({@link PromoCodeRedemptionAnonymization}) ; 12 mois par défaut, comme les courses (ADR 0063)
  */

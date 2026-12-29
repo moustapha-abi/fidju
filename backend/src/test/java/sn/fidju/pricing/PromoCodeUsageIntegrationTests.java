@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -18,13 +21,17 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.IllegalTransactionStateException;
@@ -39,9 +46,15 @@ import sn.fidju.account.security.TestTokens;
  * Code promotionnel à l'estimation et usages (L1-PRC-02) sur la vraie base : réduction, refus, usage et libération,
  * dernier usage disputé par deux transactions, droits de {@code fidju_app}, effacement du numéro.
  */
-@SpringBootTest(properties = "fidju.pricing.promo-codes.enabled=true")
+@SpringBootTest(properties = {
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+    // Valeur d'essai des tests (aucune valeur décidée, issue #117).
+    "fidju.pricing.estimate-validity=10m",
+    "fidju.pricing.promo-codes.enabled=true"
+})
 @AutoConfigureMockMvc
-@Import({TestDatabaseConfiguration.class, TestJwtDecoderConfiguration.class})
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class PromoCodeUsageIntegrationTests {
 
     private static final String PHONE = "+221700000001";
@@ -57,6 +70,12 @@ class PromoCodeUsageIntegrationTests {
 
     @Autowired
     private PromoCodeRedemptionAnonymization anonymization;
+
+    @Autowired
+    private PromoCodeProperties properties;
+
+    @Autowired
+    private NamedParameterJdbcTemplate namedJdbc;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -229,6 +248,37 @@ class PromoCodeUsageIntegrationTests {
         assertThat(anonymization.erase()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT customer_phone FROM fidju.promo_code_redemptions", String.class))
                 .isNull();
+    }
+
+    @Test
+    void theRetentionBoundIsKeptAndOneMillisecondOlderIsErased() throws Exception {
+        code("BORNE-1", 100L, null, null, null);
+        redeem(estimateId(UUID.randomUUID(), "OPERATOR", "BORNE-1", PHONE), UUID.randomUUID());
+        Instant now = Instant.parse("2028-03-15T10:00:00Z");
+        var atBound = new PromoCodeRedemptionAnonymization(namedJdbc, properties, Clock.fixed(now, ZoneOffset.UTC));
+        String setCreatedAt = "UPDATE fidju.promo_code_redemptions SET created_at = CAST(? AS timestamptz)";
+
+        // Douze mois exactement : gardé.
+        TestDatabase.owner().update(setCreatedAt, "2027-03-15T10:00:00Z");
+        assertThat(atBound.erase()).isZero();
+
+        TestDatabase.owner().update(setCreatedAt, "2027-03-15T09:59:59.999Z");
+        assertThat(atBound.erase()).isEqualTo(1);
+    }
+
+    @Test
+    void neitherTheCodeNorTheNumberIsLogged(CapturedOutput output) throws Exception {
+        code("JOURNAL-77", 100L, null, null, null);
+        UUID ride = UUID.randomUUID();
+
+        redeem(estimateId(UUID.randomUUID(), "OPERATOR", "journal-77", PHONE), ride);
+        release(ride);
+
+        // La capture porte bien sur les lignes de l'usage et de sa libération.
+        assertThat(output.getAll())
+                .contains("enregistré pour la course " + ride, "libéré : course " + ride)
+                .doesNotContainIgnoringCase("JOURNAL-77")
+                .doesNotContain("700000001");
     }
 
     @Test
