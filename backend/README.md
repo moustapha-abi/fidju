@@ -834,7 +834,7 @@ Recherche du compte visé (partie 3, rôles `SUPPORT` et `ADMIN`) : `lookUpPasse
 
 Effacement à l'échéance (partie 4, `PassengerErasure`, migration `V73__account_deletion_erasure.sql` : `erased_at`). **Fermé par défaut** : il faut `erasure-enabled`, `processing-delay-days` et `accounting-records-retention-months`. À chaque passage (`retry-interval`), les demandes dont l'échéance est passée et la désactivation Keycloak confirmée sont effacées, une transaction par demande : interfaces `PassengerDataEraser` des autres modules, demandes de code SMS, état des essais et réponses mémorisées de `requestOtp` du numéro, nom d'utilisateur réservé, ligne `users` (supprimée, le numéro redevient libre), compte Keycloak ; demande `DATA_ERASED`, journal, événement `PassengerAccountErased`. Un échec annule les écritures en base, marque la demande `FAILED` (étape `ERASURE`) et elle est reprise après `retry-interval`. Un jeton d'un compte effacé reçoit `401` sur l'API REST.
 
-**Ne pas ouvrir sur des données réelles** : aucun autre module n'implémente encore `PassengerDataEraser` ; les courses, notes, alertes et jetons de notification restent rattachés à l'identifiant du compte effacé, et la demande passe quand même `DATA_ERASED`.
+**Verrou au démarrage** (`PassengerErasureLock`) : avec `erasure-enabled=true`, le cœur **refuse de démarrer** tant que `ride`, `safety` et `notification` n'ont pas chacun une implémentation de `PassengerDataEraser` (déclarée par `module()`), même si les deux durées sont vides ; le message du journal nomme les modules manquants. Aucune n'existe à ce jour : l'interrupteur doit rester à `false` sur tous les environnements. Sans ce verrou, les courses, notes, alertes et jetons de notification resteraient rattachés à l'identifiant du compte effacé alors que la demande passerait `DATA_ERASED`. La pull request qui livre la dernière implémentation retire le verrou. Interrupteur fermé : aucun contrôle.
 
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
@@ -842,7 +842,7 @@ Effacement à l'échéance (partie 4, `PassengerErasure`, migration `V73__accoun
 | `accounting-records-retention-months` | `FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS` | vide | conservation des pièces comptables en mois ; aucune valeur décidée : `null` |
 | `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
 | `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak ou d'un effacement en échec, et intervalle des passages de l'effacement |
-| `erasure-enabled` | `FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED` | `false` | ouvre l'effacement à l'échéance, irréversible |
+| `erasure-enabled` | `FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED` | `false` | ouvre l'effacement à l'échéance, irréversible ; refusé au démarrage tant que le verrou ci-dessus n'est pas retiré |
 
 Pas encore fait (parties suivantes) : effacement des données des autres modules (`ride`, `safety`, `notification`), suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
 

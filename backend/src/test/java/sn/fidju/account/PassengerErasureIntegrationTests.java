@@ -74,6 +74,11 @@ class PassengerErasureIntegrationTests {
         volatile String failure;
 
         @Override
+        public OwningModule module() {
+            return OwningModule.RIDE;
+        }
+
+        @Override
         public void erase(UUID passengerId) {
             if (failure != null) {
                 throw new IllegalStateException(failure);
@@ -112,6 +117,17 @@ class PassengerErasureIntegrationTests {
         @Bean
         RecordingEraser recordingEraser() {
             return new RecordingEraser();
+        }
+
+        // Les deux autres modules exigés par le verrou du démarrage.
+        @Bean
+        PassengerDataEraser safetyEraser() {
+            return new NoOpPassengerDataEraser(PassengerDataEraser.OwningModule.SAFETY);
+        }
+
+        @Bean
+        PassengerDataEraser notificationEraser() {
+            return new NoOpPassengerDataEraser(PassengerDataEraser.OwningModule.NOTIFICATION);
         }
 
         @Bean

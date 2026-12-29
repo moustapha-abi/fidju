@@ -22,7 +22,8 @@ import sn.fidju.account.StaffUserRepository.StoredUser;
 /**
  * Effacement à l'échéance des comptes passagers dont la suppression est demandée (L1-ACC-03). <b>Fermé par défaut</b> :
  * rien n'est effacé sans {@code erasure-enabled}, ni tant que le délai de traitement et la durée de conservation des
- * pièces comptables ne sont pas réglés.
+ * pièces comptables ne sont pas réglés. Le cœur ne démarre pas avec l'interrupteur ouvert tant qu'un module attendu
+ * n'efface pas ses données ({@link PassengerErasureLock}).
  *
  * <p>Une demande est effacée quand son échéance est passée et que sa désactivation dans Keycloak est faite. Chaque
  * demande a sa transaction : demande, compte et numéro verrouillés ; {@link PassengerDataEraser} des autres modules ;
