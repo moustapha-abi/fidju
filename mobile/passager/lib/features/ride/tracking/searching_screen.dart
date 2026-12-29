@@ -12,6 +12,10 @@ import '../../alert/alert_state.dart';
 import '../../alert/alert_status_strip.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
+import '../../payment/arrival_widgets.dart';
+import '../../payment/paid_summary.dart';
+import '../../payment/wave_payment_controller.dart';
+import '../../payment/wave_payment_view.dart';
 import '../../rating/rate_controller.dart';
 import '../../rating/rate_state.dart';
 import '../../rating/rate_view.dart';
@@ -49,9 +53,9 @@ import 'tracking_route.dart';
 /// De `ACCEPTEE` à `EN_COURSE`, la carte montre le tricycle et son repère dès qu'une position
 /// arrive, et le bandeau de `ACCEPTEE` dit le temps d'arrivée en minutes quand le cœur le sert
 /// (L1-RID-04, `docs/api/websocket.md`, section 3.5). « Partager mon trajet » est à côté
-/// d'« Alerte » ([openShare]). L'appel et le paiement Wave sont d'autres stories : aucun bouton
-/// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et le dit par un
-/// bandeau.
+/// d'« Alerte » ([openShare]). Le paiement Wave d'une course terminée est dans
+/// `WavePaymentView` (L1-PAY-02). L'appel est une autre story : aucun bouton ne le promet
+/// d'ici là. Sans réseau, l'écran garde le dernier état connu et le dit par un bandeau.
 ///
 /// De `ACCEPTEE` à `EN_COURSE`, dès qu'un bandeau est affiché (réseau, session, compte ou
 /// alerte, [AlertNotice]), le bouton Alerte est épinglé sous la zone défilante, avec ou sans
@@ -142,7 +146,25 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
         key: const ValueKey<String>('tracking-paid'),
         onBackHome: backHome,
         receiptLink: ride == null ? null : ReceiptLink(rideId: ride.id),
+        paidSummary: ride == null ? null : PaidSummary(rideId: ride.id),
       );
+    }
+
+    // Course terminée à payer par Wave, ou passée en espèces depuis cet écran (L1-PAY-02).
+    final bool choseCash = ref.watch(
+      wavePaymentProvider.select(
+        (WavePaymentState s) =>
+            s.rideId == ride?.id &&
+            (s.step == WaveStep.cash || s.step == WaveStep.alreadyPaid),
+      ),
+    );
+    if (ride != null &&
+        ride.stage == TrackingStage.completed &&
+        (ride.paymentMethod == PassengerPaymentMethod.wave || choseCash) &&
+        (tracking.issue == null ||
+            tracking.issue == TrackingIssue.offline ||
+            tracking.issue == TrackingIssue.unavailable)) {
+      return WavePaymentView(ride: ride, onBackHome: backHome);
     }
 
     final bool pinAlert =
@@ -1213,7 +1235,7 @@ class _NewDriverBadge extends StatelessWidget {
   }
 }
 
-/// `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`). Le paiement Wave
+/// `TERMINEE` en espèces : arrivée et montant dû (maquette `p_arrivee`). Le paiement Wave
 /// depuis l'app est une autre partie : seule la consigne en espèces est donnée.
 class _Completed extends StatelessWidget {
   const _Completed({required this.ride, required this.text, required this.onBackHome});
@@ -1230,62 +1252,12 @@ class _Completed extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Semantics(
-          liveRegion: true,
-          container: true,
-          child: Row(
-            children: <Widget>[
-              const ExcludeSemantics(
-                child: Icon(Icons.flag_outlined, color: FidjuColors.green, size: 32),
-              ),
-              const SizedBox(width: FidjuSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(l10n.trackingCompletedTitle, style: text.titleLarge),
-                    if (ride.destinationName != null)
-                      Text(ride.destinationName!, style: text.bodyLarge),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        ArrivalHeader(ride: ride, text: text),
         const SizedBox(height: FidjuSpacing.lg),
-        Semantics(
-          container: true,
-          child: DecoratedBox(
-            key: const ValueKey<String>('tracking-amount-due'),
-            decoration: BoxDecoration(
-              color: FidjuColors.gray50,
-              borderRadius: BorderRadius.circular(FidjuRadii.card),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(FidjuSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(l10n.trackingAmountDueLabel, style: text.bodyMedium),
-                  // Réduit au lieu de se couper (« FCF / A ») quand le texte est agrandi.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(amount, style: text.displayLarge, maxLines: 1, softWrap: false),
-                  ),
-                  Text(l10n.priceOfferFixed, style: text.bodyMedium),
-                ],
-              ),
-            ),
-          ),
-        ),
+        AmountDueCard(ride: ride, text: text),
         const SizedBox(height: FidjuSpacing.lg),
-        _PaymentNote(
-          message: ride.paymentMethod == PassengerPaymentMethod.cash
-              ? l10n.trackingCashInstruction(amount)
-              : l10n.trackingWavePending(amount),
-          text: text,
-        ),
+        // Une course à payer par Wave a son propre écran (`WavePaymentView`).
+        _PaymentNote(message: l10n.trackingCashInstruction(amount), text: text),
         const SizedBox(height: FidjuSpacing.xxl),
         FidjuButton(
           label: l10n.trackingBackHome,

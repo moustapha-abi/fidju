@@ -13,6 +13,8 @@ import {
   Driver,
   DriverAvailability,
   DriverPage,
+  DriverSettings,
+  DriverSettingsSaved,
   PlannedShift,
   PlannedShiftCreate,
   PlannedShiftPage,
@@ -346,6 +348,36 @@ export class DriverApi {
     return this.http.post<PlannedShift>(`${plannedShiftUrl(plannedShiftId)}/cancel`, null, {
       headers: idempotencyHeaders(idempotencyKey),
     });
+  }
+
+  /**
+   * `getDriverSettings` (FLEET_MANAGER et ADMIN) : paramètres en vigueur. Jamais saisis :
+   * `404 DRIVER_SETTINGS_NOT_SET` (le contrat ne fixe aucune valeur par défaut).
+   */
+  getDriverSettings(): Observable<DriverSettings> {
+    return this.http.get<DriverSettings>(`${API_BASE}/admin/driver/settings`);
+  }
+
+  /**
+   * `updateDriverSettings` (ADMIN seul) : les deux valeurs ensemble. `Idempotency-Key` facultatif
+   * dans le contrat, toujours envoyé par l'écran. Refus : `400`, `422 IDEMPOTENCY_KEY_REUSED`,
+   * `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+   */
+  updateDriverSettings(
+    body: DriverSettings,
+    idempotencyKey?: string,
+  ): Observable<DriverSettingsSaved> {
+    return this.http
+      .put<DriverSettings>(`${API_BASE}/admin/driver/settings`, body, {
+        headers: idempotencyHeaders(idempotencyKey),
+        observe: 'response',
+      })
+      .pipe(
+        map((response) => ({
+          settings: response.body as DriverSettings,
+          replayed: response.headers.get('Idempotent-Replayed') === 'true',
+        })),
+      );
   }
 }
 

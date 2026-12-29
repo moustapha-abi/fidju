@@ -65,6 +65,13 @@ export const NAVIGATION: readonly NavigationItem[] = [
     labelKey: 'nav.trackingSettings',
     roles: ['FLEET_MANAGER', 'ADMIN'],
   },
+  // getDriverSettings : FLEET_MANAGER et ADMIN ; updateDriverSettings : ADMIN seul (L1-DRV-04).
+  // Le gestionnaire de flotte voit l'écran en lecture seule.
+  {
+    path: 'parametres-chauffeurs',
+    labelKey: 'nav.driverSettings',
+    roles: ['FLEET_MANAGER', 'ADMIN'],
+  },
   // listAccountDeletionRequests, lookUpPassengerAccount, createAccountDeletionRequest (L1-ACC-03) ;
   // listRefunds pour la suite de l'écran.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
