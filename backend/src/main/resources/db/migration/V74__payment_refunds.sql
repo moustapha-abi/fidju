@@ -8,10 +8,12 @@
 -- 2. Table payment_refunds : un remboursement. Au plus un remboursement non FAILED par paiement (remboursement total
 --    seulement, choix R1 A) : seconde garde contre un double remboursement, en plus du verrou de la course.
 -- 3. Table payment_refund_journal : journal d'audit, écrit une fois (création puis chaque changement de statut). Sans
---    clé étrangère : il reste quand la course et ses paiements sont supprimés ; durée de conservation non fixée.
+--    clé étrangère : il reste quand la course et ses paiements sont supprimés ; durée de conservation du journal d'audit
+--    à fixer par le titulaire (choix ouvert en cours).
 --
--- Données personnelles : motif et détail sont des textes libres du support ou de l'administrateur, jamais journalisés
--- par le cœur. Aucun numéro, aucune donnée de compte Wave ; la réponse brute du fournisseur n'est pas enregistrée.
+-- Données personnelles : motif et détail sont des textes libres du support ou de l'administrateur, jamais dans les
+-- journaux applicatifs ; le motif est recopié au journal d'audit à la création. Le cœur n'enregistre aucun numéro,
+-- aucune donnée de compte Wave ni la réponse brute du fournisseur.
 
 ALTER TABLE payments
     ADD COLUMN refunded_amount_xof       bigint NOT NULL DEFAULT 0,
@@ -64,7 +66,8 @@ CREATE INDEX payment_refunds_ride_idx ON payment_refunds (ride_id, created_at DE
 CREATE INDEX payment_refunds_created_idx ON payment_refunds (created_at DESC, id DESC);
 
 COMMENT ON TABLE payment_refunds IS 'Remboursements des paiements (L1-PAY-03).';
-COMMENT ON COLUMN payment_refunds.reason IS 'Motif (texte libre : jamais journalisé par le cœur, jamais montré au passager).';
+COMMENT ON COLUMN payment_refunds.reason IS 'Motif (texte libre) : jamais dans les journaux applicatifs ; recopié au journal d''audit à la création ;'
+    ' jamais montré au passager.';
 COMMENT ON COLUMN payment_refunds.manual_details IS 'Description de l''opération manuelle (même règle que le motif).';
 COMMENT ON COLUMN payment_refunds.failure_reason IS 'Cause de l''échec, texte fixe du cœur : jamais la réponse du fournisseur.';
 COMMENT ON COLUMN payment_refunds.unconfirmed_reason IS 'Cause « à vérifier » (RefundUnconfirmedReason).';
@@ -92,6 +95,7 @@ CREATE INDEX payment_refund_journal_refund_idx ON payment_refund_journal (refund
 
 COMMENT ON TABLE payment_refund_journal IS
     'Journal d''audit des remboursements : qui, quand, course, montant, motif, mode, résultat ; jamais modifié ni'
-    ' supprimé ; durée de conservation non fixée, aucune purge ; exposé par aucune route.';
+    ' supprimé ; durée de conservation à fixer par le titulaire (choix ouvert en cours), aucune purge ; exposé par'
+    ' aucune route.';
 COMMENT ON COLUMN payment_refund_journal.reason IS 'Motif, écrit à la création seulement.';
 COMMENT ON COLUMN payment_refund_journal.actor_user_id IS 'Auteur (sub du jeton) ; null pour une action du système.';

@@ -65,6 +65,16 @@ class RefundRulesTests {
                 .isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void theStubOnlyRefundsItsOwnCheckoutSessions() {
+        UUID refund = UUID.randomUUID();
+        FakeWaveRefundGateway stub = new FakeWaveRefundGateway();
+
+        assertThat(stub.refund(refund, FakeWaveCheckoutGateway.SESSION_PREFIX + PAYMENT))
+                .isEqualTo(new WaveRefundGateway.Outcome.Succeeded(FakeWaveRefundGateway.REFERENCE_PREFIX + refund));
+        assertThat(stub.refund(refund, "cos-reelle")).isEqualTo(new WaveRefundGateway.Outcome.NotSent());
+    }
+
     private static RefundRequest body(long amount, String reason, String mode, String details) {
         return new RefundRequest(JsonNodeFactory.instance.numberNode(amount), reason, mode, details);
     }

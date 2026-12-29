@@ -28,7 +28,8 @@ import sn.fidju.shared.IdGenerator;
  * <p>Un remboursement {@code UNCONFIRMED} reste réservé : le renvoi de la demande par le cœur n'est pas réalisé, ni la
  * saisie de son issue (contrat à amender).
  *
- * <p>Journaux : identifiants, montant, mode et statut ; jamais le motif, le détail ni une référence du fournisseur.
+ * <p>Journaux applicatifs : identifiants, montant, mode et statut ; jamais le motif, le détail ni une référence du
+ * fournisseur. Le motif est recopié au journal d'audit à la création.
  */
 @Service
 class RefundService {

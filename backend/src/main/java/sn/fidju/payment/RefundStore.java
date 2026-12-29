@@ -16,7 +16,8 @@ import org.springframework.stereotype.Repository;
 /**
  * Dépôt interne des remboursements ({@code payment_refunds}, {@code payment_refund_journal} et les cumuls de
  * {@code payments}, migration V74), dans la transaction en cours. Les écritures d'un paiement se font sous le verrou de
- * sa course. Aucun motif ni détail n'est journalisé.
+ * sa course. Motif et détail : jamais dans les journaux applicatifs ; le motif est recopié au journal d'audit à la
+ * création.
  */
 @Repository
 class RefundStore {
