@@ -142,6 +142,40 @@ final class PromoCodeRules {
         }
     }
 
+    /** Vrai si le code est actif et dans sa période de validité (début inclus, fin exclue). */
+    static boolean isRunning(PromoCode code, Instant now) {
+        return code.active()
+                && !now.isBefore(code.validFrom())
+                && (code.validUntil() == null || now.isBefore(code.validUntil()));
+    }
+
+    /** Vrai si le nombre total d'usages du code est atteint. */
+    static boolean isExhausted(PromoCode code) {
+        return code.maxTotalUses() != null && code.usageCount() >= code.maxTotalUses();
+    }
+
+    /** Vrai si un passager qui a déjà {@code uses} usages de ce code ne peut plus l'utiliser. */
+    static boolean passengerLimitReached(PromoCode code, int uses) {
+        return code.maxUsesPerPassenger() != null && uses >= code.maxUsesPerPassenger();
+    }
+
+    /**
+     * Réduction du code sur une course au prix {@code priceXof}, en XOF entiers (contrat, tag {@code pricing}) : un
+     * pourcentage est arrondi au franc inférieur ; un montant fixe est ramené sous le prix. Au plus {@code priceXof - 1}
+     * : pas de course gratuite.
+     */
+    static long discountXof(PromoCode code, long priceXof) {
+        long discount;
+        if (code.discountType().equals(FIXED_AMOUNT)) {
+            discount = code.discountAmountXof();
+        } else {
+            int percent = code.discountPercent();
+            // Découpage en centaines : exact, et sans dépassement de capacité quel que soit le prix.
+            discount = priceXof / 100 * percent + priceXof % 100 * percent / 100;
+        }
+        return Math.max(0L, Math.min(discount, priceXof - 1));
+    }
+
     /** La valeur de la réduction suit son type ; la fin de validité, exclue, suit strictement le début. */
     private static PromoCode.State coherent(PromoCode.State state) {
         boolean fixed = state.discountType().equals(FIXED_AMOUNT);

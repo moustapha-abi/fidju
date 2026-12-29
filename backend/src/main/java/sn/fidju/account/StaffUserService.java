@@ -73,6 +73,7 @@ class StaffUserService implements UserDirectory {
     private final StaffUserAccessTrace accessTrace;
     private final ObjectProvider<AccountDeactivationGuard> deactivationGuards;
     private final AccountSessions sessions;
+    private final AccountDeletionRepository deletions;
     private final Clock clock;
 
     StaffUserService(
@@ -81,12 +82,14 @@ class StaffUserService implements UserDirectory {
             StaffUserAccessTrace accessTrace,
             ObjectProvider<AccountDeactivationGuard> deactivationGuards,
             AccountSessions sessions,
+            AccountDeletionRepository deletions,
             Clock clock) {
         this.users = users;
         this.keycloak = keycloak;
         this.accessTrace = accessTrace;
         this.deactivationGuards = deactivationGuards;
         this.sessions = sessions;
+        this.deletions = deletions;
         this.clock = clock;
     }
 
@@ -230,11 +233,17 @@ class StaffUserService implements UserDirectory {
      * reste inactif, et ses jetons restent refusés.
      *
      * @param authorId administrateur ({@code sub} du jeton)
-     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu ou n'est qu'un passager
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu ou n'est qu'un passager ;
+     *     {@code 409 ACCOUNT_DELETION_IN_PROGRESS} si sa suppression est demandée (L1-ACC-03 : aucun retour)
      * @throws KeycloakAdminException échec de Keycloak
      */
     @Transactional(noRollbackFor = AccountException.class)
     public User activate(UUID userId, UUID authorId) {
+        if (deletions.hasPending(userId)) {
+            throw new AccountException(
+                    AccountException.Code.ACCOUNT_DELETION_IN_PROGRESS,
+                    "La suppression de ce compte est demandée : il ne peut pas être réactivé.");
+        }
         StoredUser user = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
         if (!user.enabled()) {
             users.updateEnabled(userId, true, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));

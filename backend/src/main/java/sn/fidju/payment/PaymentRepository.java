@@ -49,7 +49,7 @@ class PaymentRepository {
     private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
             + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role,"
             + " occurred_at, vehicle_id, vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at,"
-            + " completed_at, provider_reference, checkout_url, expires_at";
+            + " completed_at, provider_reference, checkout_url, expires_at, failure_reason";
 
     private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
@@ -69,6 +69,17 @@ class PaymentRepository {
 
     private static final String CLOSE_PENDING = "UPDATE fidju.payments SET status = :status, checkout_url = NULL,"
             + " revision = revision + 1 WHERE id = :id AND status = 'PENDING'";
+
+    private static final String ONLINE_WAVE_BY_REFERENCE = "SELECT " + PAYMENT_COLUMNS
+            + " FROM fidju.payments WHERE provider_reference = :reference AND method = 'WAVE'"
+            + " AND channel = 'ONLINE_CHECKOUT'";
+
+    private static final String PROVIDER_RESULT = "UPDATE fidju.payments SET status = :status, revision = :revision,"
+            + " completed_at = :completedAt, failure_reason = :failureReason, checkout_url = NULL"
+            + " WHERE id = :id AND revision = :revision - 1";
+
+    private static final String REQUIRE_RECONCILIATION =
+            "UPDATE fidju.payments SET reconciliation_required_at = :at WHERE id = :id";
 
     private static final String PAYMENT_BY_ID = "SELECT " + PAYMENT_COLUMNS + " FROM fidju.payments WHERE id = :id";
 
@@ -166,6 +177,37 @@ class PaymentRepository {
             throw new IllegalStateException("Paiement " + closed.id() + " non mis à jour.");
         }
         return closed;
+    }
+
+    /** Paiement Wave en ligne de la session donnée ; vide si la référence n'est pas connue. */
+    Optional<StoredPayment> findOnlineWaveByReference(String reference) {
+        return jdbc
+                .query(
+                        ONLINE_WAVE_BY_REFERENCE,
+                        new MapSqlParameterSource("reference", reference),
+                        (row, index) -> payment(row))
+                .stream()
+                .findFirst();
+    }
+
+    /** Écrit le résultat du fournisseur d'un paiement lu sous le verrou de sa course. */
+    void saveProviderResult(StoredPayment payment) {
+        int updated = jdbc.update(PROVIDER_RESULT, new MapSqlParameterSource()
+                .addValue("id", payment.id(), Types.OTHER)
+                .addValue("status", payment.status().name())
+                .addValue("revision", payment.revision())
+                .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("failureReason", payment.failureReason(), Types.VARCHAR));
+        if (updated != 1) {
+            throw new IllegalStateException("Paiement " + payment.id() + " non mis à jour.");
+        }
+    }
+
+    /** Met le paiement en rapprochement pour le support. */
+    void requireReconciliation(UUID paymentId, Instant at) {
+        jdbc.update(REQUIRE_RECONCILIATION, new MapSqlParameterSource()
+                .addValue("id", paymentId, Types.OTHER)
+                .addValue("at", utc(at), Types.TIMESTAMP_WITH_TIMEZONE));
     }
 
     /**
@@ -333,7 +375,8 @@ class PaymentRepository {
                 instant(row.getObject("completed_at", OffsetDateTime.class)),
                 row.getString("provider_reference"),
                 row.getString("checkout_url"),
-                instant(row.getObject("expires_at", OffsetDateTime.class)));
+                instant(row.getObject("expires_at", OffsetDateTime.class)),
+                row.getString("failure_reason"));
     }
 
     private static Instant instant(OffsetDateTime value) {

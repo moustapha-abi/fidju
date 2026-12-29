@@ -179,6 +179,10 @@ class RideApi {
         return OrderFailureKind.paymentUnavailable;
       case 'ACCOUNT_DISABLED':
         return OrderFailureKind.accountDisabled;
+      case 'PROMO_CODE_INVALID':
+      case 'PROMO_CODE_EXHAUSTED':
+      case 'PROMO_CODE_PASSENGER_LIMIT_REACHED':
+        return OrderFailureKind.promoRefused;
     }
     return switch (problem.kind) {
       ApiErrorKind.authRequired => OrderFailureKind.sessionExpired,

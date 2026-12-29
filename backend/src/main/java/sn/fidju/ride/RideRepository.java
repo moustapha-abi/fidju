@@ -76,6 +76,9 @@ class RideRepository {
             + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
             + " WHERE id = :id AND status = 'TERMINEE' AND revision = :fromRevision";
 
+    private static final String UPDATE_LAST_PAYMENT_STATUS = UPDATE_PAYMENT_ATTEMPT
+            + " AND last_payment_id = :lastPaymentId";
+
     /**
      * Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. Sur une course
      * anonymisée (V38), la destination effacée n'est pas réécrite : les trois colonnes restent nulles.
@@ -250,6 +253,31 @@ class RideRepository {
             + " AND status IN ("
             + OPEN_STATUSES.stream().map(status -> "'" + status + "'").collect(Collectors.joining(", "))
             + "))";
+
+    /** Vrai si le passager a une course de {@code DEMANDEE} à {@code EN_COURSE} (L1-ACC-03). */
+    boolean hasActiveRideOfPassenger(UUID passengerId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId AND status IN ('DEMANDEE',"
+                        + " 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))",
+                new MapSqlParameterSource("passengerId", passengerId),
+                Boolean.class));
+    }
+
+    /**
+     * Vrai si le passager a une course {@code TERMINEE} non payée terminée à {@code since} ou après, avec la même
+     * définition et la même heure de fin que {@link #findUnpaidPage}.
+     */
+    boolean hasUnpaidRideOfPassengerEndedSince(UUID passengerId, Instant since) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId AND status = 'TERMINEE'"
+                        + " AND payment_status IS DISTINCT FROM '" + PAYMENT_SUCCEEDED + "'"
+                        + " AND COALESCE((SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+                        + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1), created_at) >= :since)",
+                new MapSqlParameterSource()
+                        .addValue("passengerId", passengerId)
+                        .addValue("since", utc(since), Types.TIMESTAMP_WITH_TIMEZONE),
+                Boolean.class));
+    }
 
     /**
      * Vrai si le compte passager a une course ouverte ({@link RideStatus#isOpenForPassengerOrder}). Lecture préalable
@@ -427,6 +455,21 @@ class RideRepository {
         if (updated != 1) {
             throw new IllegalStateException("Course " + to.id() + " modifiée pendant sa demande de paiement.");
         }
+    }
+
+    /**
+     * Écrit le nouveau statut du dernier paiement d'une course {@code TERMINEE}.
+     *
+     * @return faux, sans rien écrire, si la course n'est pas {@code TERMINEE} ou si ce paiement n'est pas son dernier
+     */
+    boolean updateLastPaymentStatus(StoredRide from, StoredRide to, UUID paymentId) {
+        return jdbc.update(UPDATE_LAST_PAYMENT_STATUS, new MapSqlParameterSource()
+                        .addValue("id", to.id())
+                        .addValue("revision", to.revision())
+                        .addValue("paymentStatus", to.attemptStatus(), Types.VARCHAR)
+                        .addValue("lastPaymentId", paymentId, Types.OTHER)
+                        .addValue("fromRevision", from.revision()))
+                == 1;
     }
 
     /** Course anonymisée (V38) ; lue dans la transaction de l'écriture, course déjà verrouillée. */

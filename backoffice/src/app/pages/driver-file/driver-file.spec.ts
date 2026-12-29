@@ -253,7 +253,44 @@ describe('Dossier du chauffeur', () => {
     expect(text('[data-testid="file-notice"]')).toBe(
       'Pièce enregistrée. La pièce d’identité est ajoutée au dossier.',
     );
+    const notice = all('[data-testid="file-notice"]')[0];
+    expect(text(`#${notice.getAttribute('aria-labelledby')}`)).toContain('Pièce enregistrée.');
   });
+
+  it.each([
+    [403, 'FORBIDDEN'],
+    [401, 'UNAUTHENTICATED'],
+  ])(
+    'un %i pendant l’ajout ferme le volet, efface pièces et nom, sans nouvelle requête',
+    async (status, code) => {
+      await render();
+      await answer([driverDocument()]);
+      click('[data-testid="add-document"]');
+      await fixture.whenStable();
+      const input = all<HTMLInputElement>('[data-testid="file-input"]')[0];
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File(['x'], 'permis.jpg', { type: 'image/jpeg' })],
+      });
+      input.dispatchEvent(new Event('change'));
+      const expiry = all<HTMLInputElement>('#upload-expires')[0];
+      expiry.value = '08/01/2032';
+      expiry.dispatchEvent(new Event('input'));
+      click('fj-document-upload button[type="submit"]');
+      http
+        .expectOne('/api/v1/drivers/d-1/documents')
+        .flush(problem(status, code), { status, statusText: code });
+      await fixture.whenStable();
+
+      expect(all('fj-drawer')).toHaveLength(0);
+      expect(all('table')).toHaveLength(0);
+      expect(all('[data-testid="file-error-state"]')).toHaveLength(1);
+      expect(text()).not.toContain('Awa');
+      expect(text()).not.toContain('DEMO-CH-01');
+      expect(text()).not.toContain('Permis de conduire');
+      http.expectNone(() => true);
+    },
+  );
 
   it('ne propose pas de modifier la photo ni une pièce remplacée', async () => {
     await render();

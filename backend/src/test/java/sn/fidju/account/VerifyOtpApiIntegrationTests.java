@@ -1,6 +1,7 @@
 package sn.fidju.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -394,6 +395,37 @@ class VerifyOtpApiIntegrationTests {
 
         assertThat(consumed(second.id())).isTrue();
         assertThat(issuer.issuedFor()).isEmpty();
+    }
+
+    /** L1-ACC-03 : après la demande de suppression, le même numéro ne se reconnecte pas pendant le délai. */
+    @Test
+    void afterADeletionRequestTheSameNumberIs403AccountDisabled() throws Exception {
+        Pending first = pending(PHONE);
+        String body = verify(first, PHONE, first.code(), freshAddress())
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String userId = JsonPath.read(body, "$.userId");
+        mvc.perform(post("/api/v1/me/deletion-request")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor("PASSENGER").subject(userId).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isAccepted());
+        Pending second = pending(PHONE);
+        issuer.reset();
+
+        verify(second, PHONE, second.code(), freshAddress())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        assertThat(issuer.issuedFor()).isEmpty();
+        // La désactivation Keycloak, asynchrone, est terminée avant le nettoyage.
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication WHERE completion_date IS NULL"
+                                + " AND serialized_event LIKE ?",
+                        Integer.class, "%" + userId + "%"))
+                .isZero());
+        jdbc.update("DELETE FROM fidju.account_deletion_requests");
     }
 
     @Test

@@ -53,6 +53,11 @@ class PromoCodeStore {
         return query(SELECT + " WHERE id = :id", new MapSqlParameterSource("id", id)).stream().findFirst();
     }
 
+    /** @param code code en majuscules */
+    Optional<Row> findByCode(String code) {
+        return query(SELECT + " WHERE code = :code", new MapSqlParameterSource("code", code)).stream().findFirst();
+    }
+
     /** Ligne verrouillée jusqu'à la fin de la transaction : deux modifications passent l'une après l'autre. */
     Optional<Row> findForUpdate(UUID id) {
         return query(SELECT + " WHERE id = :id FOR UPDATE", new MapSqlParameterSource("id", id)).stream()

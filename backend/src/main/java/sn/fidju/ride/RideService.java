@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.ActivePassengerLock;
 import sn.fidju.account.Role;
 import sn.fidju.driver.AvailableDriver;
 import sn.fidju.driver.DriverAvailability;
@@ -122,6 +123,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final MobilePaymentTimeouts mobilePaymentTimeouts;
     private final RideDrivers drivers;
 
+    private final ActivePassengerLock passengers;
+
     RideService(
             RideRepository rides,
             ShiftQueries shifts,
@@ -136,7 +139,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             RideRealtimeMessages realtime,
             ObjectMapper mapper,
             MobilePaymentTimeouts mobilePaymentTimeouts,
-            RideDrivers drivers) {
+            RideDrivers drivers,
+            ActivePassengerLock passengers) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -151,6 +155,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.mapper = mapper;
         this.mobilePaymentTimeouts = mobilePaymentTimeouts;
         this.drivers = drivers;
+        this.passengers = passengers;
     }
 
     /**
@@ -282,6 +287,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
     public RideView createPassengerRide(UUID passenger, RideReader reader, PassengerRideOrder order) {
+        // Suppression du compte en concurrence (L1-ACC-03) : attendue, puis refusée.
+        passengers.lockActive(passenger);
         if (order.paymentMethod() == PaymentMethod.ORANGE_MONEY) {
             throw new RideException(
                     RideErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE,
@@ -768,6 +775,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         for (RidePaymentUpdates.PaymentMessage cancelled : payment.cancelledPayments()) {
             realtime.paymentStatusChanged(paid, cancelled);
         }
+        if (payment.statusChanged()) {
+            realtime.paymentStatusChanged(paid, payment.message());
+        }
         realtime.paymentReceived(paid, payment.message());
         RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
                 ? null
@@ -798,6 +808,23 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             realtime.paymentStatusChanged(awaiting, previous);
         }
         realtime.paymentStatusChanged(awaiting, pending);
+    }
+
+    /** Statut d'un paiement existant : voir {@link RidePaymentUpdates#applyPaymentStatus}. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyPaymentStatus(UUID rideId, RidePaymentUpdates.PaymentMessage payment) {
+        StoredRide ride = rides.lockById(rideId)
+                .orElseThrow(() -> new IllegalStateException("Course " + rideId + " absente."));
+        StoredRide published = ride;
+        // Une course PAYEE garde le statut de son paiement réussi : rien n'y est écrit.
+        if (ride.status() == RideStatus.TERMINEE) {
+            StoredRide changed = ride.withPaymentAttempt(payment.status());
+            if (rides.updateLastPaymentStatus(ride, changed, payment.id())) {
+                published = changed;
+            }
+        }
+        realtime.paymentStatusChanged(published, payment);
     }
 
     /**

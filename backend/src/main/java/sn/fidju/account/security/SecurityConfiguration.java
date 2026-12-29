@@ -462,6 +462,13 @@ class SecurityConfiguration {
      */
     static final String RIDE_WAVE_QR_PATH = "/api/v1/rides/*/payments/wave-qr";
 
+    /**
+     * Notification serveur de Wave ({@code receiveWaveWebhook}, {@code x-roles} vide) : sans jeton, en {@code POST} au
+     * chemin exact ; la signature du corps est vérifiée par le module {@code payment}. Un appel portant un jeton, quel
+     * que soit son rôle, est refusé ({@code 403}).
+     */
+    static final String WAVE_WEBHOOK_PATH = "/api/v1/payments/webhooks/wave";
+
     /** Paiement mobile lancé par le passager ({@code initiateMobileMoneyPayment}) : {@code x-roles: [PASSENGER]}. */
     static final String MOBILE_MONEY_PATH = "/api/v1/payments/mobile-money";
 
@@ -548,6 +555,7 @@ class SecurityConfiguration {
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
+            DeletionReplayAccess deletionReplays,
             AnonymousAccess anonymousAccess,
             OtpRequestAccess otpRequestAccess,
             PassengerLoginAccess passengerLoginAccess)
@@ -583,6 +591,8 @@ class SecurityConfiguration {
                         // valeur configurée, et sans clé de signature du ticket).
                         .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
                         .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
+                        // Notification de Wave : Wave n'a pas de jeton, la signature HMAC fait foi.
+                        .requestMatchers(HttpMethod.POST, WAVE_WEBHOOK_PATH).access(withoutTokenOnly())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -706,6 +716,9 @@ class SecurityConfiguration {
                         .requestMatchers(SHIFT_CLOSE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
+                        // Suppression de son compte (x-roles [PASSENGER]) : refus au filtre des autres rôles.
+                        .requestMatchers(DeletionReplayAccess.TERMS_PATH, DeletionReplayAccess.REQUEST_PATH)
+                        .hasRole(Role.PASSENGER.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -724,7 +737,7 @@ class SecurityConfiguration {
                 // Compte désactivé (403 ACCOUNT_DISABLED) d'abord, juste après l'authentification du jeton : les
                 // contrôles d'accès « suivent le contrôle du compte désactivé » (contrat, « Sécurité et rôles »).
                 .addFilterAfter(
-                        new DisabledAccountFilter(userDirectory, problemResponses),
+                        new DisabledAccountFilter(userDirectory, problemResponses, deletionReplays),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),
@@ -817,6 +830,14 @@ class SecurityConfiguration {
             boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
             return new AuthorizationDecision(withoutAccount
                     && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
+        };
+    }
+
+    /** Règle d'une route appelée par un serveur sans compte : tout appel authentifié est refusé. */
+    static AuthorizationManager<RequestAuthorizationContext> withoutTokenOnly() {
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
         };
     }
 

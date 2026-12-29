@@ -9,6 +9,8 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/return_location.dart';
 import '../price/price_providers.dart';
 import '../price/price_route.dart';
+import '../price/promo_controller.dart';
+import '../price/xof_format.dart';
 import '../tracking/tracking_route.dart';
 import 'busy_order_button.dart';
 import 'order_controller.dart';
@@ -75,11 +77,23 @@ class OrderBar extends ConsumerWidget {
     final OrderState order = ref.watch(orderProvider);
     final OrderController controller = ref.read(orderProvider.notifier);
     final OrderFailureKind? failure = order.phase == OrderPhase.failed ? order.failure : null;
+    // Prix en vigueur sans réduction, redit quand le code est refusé à la commande.
+    final String fullPrice = formatXofNumber(
+      ref.watch(priceEstimateProvider).value?.amountDueXof ?? 0,
+    );
     // « En attente de connexion » n'occupe pas le bouton : si le passager ferme la
     // connexion sans se connecter, il peut recommander (même clé).
     final bool busy = order.phase == OrderPhase.sending;
 
     void submit() {
+      // Visiteur qui a saisi un code (proposition 74) : « Commander » ouvre la
+      // connexion, le code est vérifié au retour et rien n'est commandé d'office.
+      if (ref.read(sessionControllerProvider).value is! SessionSignedIn &&
+          ref.read(promoProvider).holdsCodeForLogin) {
+        ref.read(promoProvider.notifier).waitForLogin();
+        pushLogin(context, returnTo: priceRoutePath);
+        return;
+      }
       final bool signedIn = requireSession(
         context,
         ref,
@@ -117,6 +131,11 @@ class OrderBar extends ConsumerWidget {
             ref.invalidate(priceEstimateProvider);
           },
         ),
+        OrderFailureKind.promoRefused => FidjuButton(
+          key: buttonKey,
+          label: l10n.priceOrderAt(fullPrice),
+          onPressed: submit,
+        ),
         OrderFailureKind.sessionExpired => FidjuButton(
           key: buttonKey,
           label: l10n.priceOrderLogin,
@@ -141,7 +160,7 @@ class OrderBar extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (failure != null) ...<Widget>[
-          _OrderFailureBanner(kind: failure),
+          _OrderFailureBanner(kind: failure, fullPrice: fullPrice),
           const SizedBox(height: FidjuSpacing.md),
         ],
         button,
@@ -152,9 +171,10 @@ class OrderBar extends ConsumerWidget {
 
 /// Message d'une commande qui n'a pas abouti, en français, tiré du fichier de traduction.
 class _OrderFailureBanner extends StatelessWidget {
-  const _OrderFailureBanner({required this.kind});
+  const _OrderFailureBanner({required this.kind, required this.fullPrice});
 
   final OrderFailureKind kind;
+  final String fullPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -196,6 +216,10 @@ class _OrderFailureBanner extends StatelessWidget {
       OrderFailureKind.accountDisabled => StatusBanner(
         message: l10n.loginErrorAccountDisabled,
         variant: StatusBannerVariant.error,
+      ),
+      OrderFailureKind.promoRefused => StatusBanner(
+        message: l10n.promoRefusedAtOrder(fullPrice),
+        variant: StatusBannerVariant.warning,
       ),
       OrderFailureKind.rejected => StatusBanner(
         message: l10n.orderErrorRejected,

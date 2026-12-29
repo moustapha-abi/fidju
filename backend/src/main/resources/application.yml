@@ -175,7 +175,7 @@ fidju:
     # test seulement). Avec « wave », base-url, api-key, success-url et error-url sont obligatoires (https ; http admis
     # pour base-url dans le seul profil dev). La clé ne vient que de l'environnement. connect-timeout et read-timeout :
     # réglages techniques, read-timeout bornant tout l'échange (course verrouillée pendant l'appel). Ne pas ouvrir hors
-    # développement tant que la notification serveur de Wave n'est pas reçue par le cœur. default-session-ttl : durée
+    # développement sans secret de webhook (ci-dessous) : aucun paiement ne serait confirmé. default-session-ttl : durée
     # d'une session dont Wave ne donne pas l'expiration, faux fournisseur compris (30 minutes, durée par défaut documentée
     # par Wave ; une autre valeur demande une décision du product owner titulaire, ADR 0096).
     wave:
@@ -188,6 +188,12 @@ fidju:
         connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
         read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
         default-session-ttl: PT30M
+      # Notification serveur de Wave (receiveWaveWebhook). secret : secret de signature du webhook, de l'environnement
+      # seulement ; vide, toute notification est refusée (401). tolerance : âge maximal de l'horodatage signé (5 minutes,
+      # demandé par la documentation de Wave).
+      webhook:
+        secret: ${FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET:}
+        tolerance: PT5M
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
@@ -217,6 +223,13 @@ fidju:
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
   account:
+    # Suppression du compte passager (L1-ACC-03). Délai de traitement (jours) et conservation des pièces comptables
+    # (mois) : aucune valeur décidée ; vides, le contrat répond null. retry-interval : valeur technique des reprises
+    # d'une désactivation Keycloak en échec. Détail : backend/README.md, « Suppression du compte passager ».
+    deletion:
+      processing-delay-days: ${FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS:}
+      accounting-records-retention-months: ${FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS:}
+      retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
     # RATE_LIMITED avec Retry-After. Valeur décidée pour la recette (ADR 0078) : 100 par 1h. Pas de valeur par défaut
@@ -322,6 +335,17 @@ fidju:
     # n'est jamais supprimée. Une valeur nulle ou négative empêche le cœur de démarrer.
     estimates:
       retention: 24h
+    promo-codes:
+      # Saisie des codes promotionnels à l'estimation (L1-PRC-02). Fermée, tout code est refusé (422 PROMO_CODE_INVALID).
+      # NE PAS OUVRIR avant que les DEUX conditions soient remplies :
+      #   1. le module ride appelle PromoCodeRedemptions à la création et à l'annulation de la course (sinon les limites
+      #      d'usage ne sont pas tenues) ;
+      #   2. une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les codes peuvent être
+      #      devinés par essais répétés).
+      enabled: ${FIDJU_PRICING_PROMO_CODES_ENABLED:false}
+      # Effacement du numéro du client dans le journal des usages (code saisi par l'opérateur) : 12 mois, la durée
+      # d'anonymisation des courses (ADR 0063).
+      redemption-phone-retention: P12M
   anonymous-access:
     # Limite de débit des appels SANS compte à createPriceEstimate (price-estimate) et listLandmarks (landmarks) (ADR 0061,
     # décision 3 ; ADR 0063, décision 7 ; question 51 du contrat). Pour chaque opération : un compteur par adresse IP

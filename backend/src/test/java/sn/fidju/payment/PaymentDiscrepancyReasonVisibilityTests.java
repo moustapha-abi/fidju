@@ -178,7 +178,14 @@ class PaymentDiscrepancyReasonVisibilityTests {
     @Test
     void theRideModuleNeverReceivesTheReason() {
         assertThat(Arrays.stream(SucceededPayment.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactly("paymentId", "amountXof", "recordedByDriverId", "occurredAt", "message", "cancelledPayments")
+                .containsExactly(
+                        "paymentId",
+                        "amountXof",
+                        "recordedByDriverId",
+                        "occurredAt",
+                        "message",
+                        "cancelledPayments",
+                        "statusChanged")
                 .noneMatch(component -> component.toLowerCase().contains("reason"));
         assertThat(Arrays.stream(RidePaymentUpdates.PaymentMessage.class.getRecordComponents())
                         .map(RecordComponent::getName))

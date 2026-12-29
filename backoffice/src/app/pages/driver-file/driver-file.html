@@ -14,8 +14,14 @@
 </header>
 
 @if (notice(); as done) {
-  <div class="alert alert-success" tabindex="-1" role="group" data-testid="file-notice">
-    <p class="alert-text">
+  <div
+    class="alert alert-success"
+    tabindex="-1"
+    role="group"
+    aria-labelledby="file-notice-text"
+    data-testid="file-notice"
+  >
+    <p class="alert-text" id="file-notice-text">
       <strong>{{ done.title | translate }}</strong>
       {{ done.text | translate: { date: done.date } }}
       @if (done.kept) {
@@ -53,7 +59,7 @@
     </p>
 
     @if (!online() && current.kind === 'loaded') {
-      <div class="alert alert-info" role="status" data-testid="file-offline">
+      <div class="alert alert-info offline-banner" role="status" data-testid="file-offline">
         <p class="alert-text">
           <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
           {{ 'bo.dc.horsReseauAffiche' | translate }}

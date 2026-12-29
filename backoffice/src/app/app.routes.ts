@@ -16,6 +16,7 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   'vehicules-tablettes': () =>
     import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
   'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
+  'codes-promotionnels': () => import('./pages/promo-codes/promo-codes').then((m) => m.PromoCodes),
   'reglages-attribution': () =>
     import('./pages/dispatch-settings/dispatch-settings').then((m) => m.DispatchSettingsPage),
   'parametres-paiement': () =>
