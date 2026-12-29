@@ -100,6 +100,38 @@ void main() {
     });
   }
 
+  test('trop de demandes : réessai possible sans rien modifier, même clé', () async {
+    gateway.answer = () => const ShareRateLimited();
+    final (ProviderContainer c, ShareController controller) = await start();
+    await controller.send();
+    expect(read(c).failure, ShareFailure.rateLimited);
+    expect(read(c).canSend, isTrue);
+    // Le cœur réapplique sa limite : toujours la même clé.
+    await controller.send();
+    gateway.answer = () => const ShareCreated(smsSent: true);
+    await controller.send();
+    expect(gateway.sent, hasLength(3));
+    expect(keys().toSet(), hasLength(1));
+    expect(read(c).step, ShareStep.sent);
+  });
+
+  test('réponse perdue puis trop de demandes : réessai possible, même numéro, même clé', () async {
+    gateway.answer = () => const ShareUnconfirmed();
+    final (ProviderContainer c, ShareController controller) = await start();
+    await controller.send();
+    expect(read(c).canSend, isTrue);
+    gateway.answer = () => const ShareRateLimited();
+    await controller.send();
+    expect(read(c).doubt, isTrue);
+    expect(read(c).canSend, isTrue);
+    gateway.answer = () => const ShareCreated(smsSent: true);
+    await controller.send();
+    expect(gateway.sent, hasLength(3));
+    expect(gateway.sent.map(((String, String, String) s) => s.$2).toSet(), <String>{sentPhone});
+    expect(keys().toSet(), hasLength(1));
+    expect(read(c).step, ShareStep.sent);
+  });
+
   test('le doute survit à la sortie de l\'écran : même numéro, même clé', () async {
     gateway.answer = () => const ShareUnconfirmed();
     final (ProviderContainer c, ShareController controller) = await start();

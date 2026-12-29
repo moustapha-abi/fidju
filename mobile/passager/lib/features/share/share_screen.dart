@@ -272,7 +272,10 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
         if (reason != null) ...<Widget>[reason, const SizedBox(height: FidjuSpacing.smPlus)],
         _Button(
           key: const ValueKey<String>('share-send'),
-          label: state.doubt || state.failure == ShareFailure.error
+          label:
+              state.doubt ||
+                  state.failure == ShareFailure.error ||
+                  state.failure == ShareFailure.rateLimited
               ? l10n.shareRetry
               : l10n.shareSend,
           primary: true,

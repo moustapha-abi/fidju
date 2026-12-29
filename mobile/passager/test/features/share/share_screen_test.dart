@@ -188,8 +188,38 @@ void main() {
     gateway.answer = () => const ShareRateLimited();
     await tapKey(tester, sendKey);
     expect(statusText(tester), fr.shareRateLimited);
-    expect(isActive(tester, sendKey), isFalse);
+    expect(find.text(fr.shareRetry), findsOneWidget);
+    expect(isActive(tester, sendKey), isTrue);
   });
+
+  for (final bool lost in <bool>[false, true]) {
+    testWidgets(
+      lost
+          ? 'réponse perdue puis trop de demandes : « Réessayer » envoie avec la même clé'
+          : 'trop de demandes : « Réessayer » envoie avec la même clé',
+      (WidgetTester tester) async {
+        gateway.answer = () => lost ? const ShareUnconfirmed() : const ShareRateLimited();
+        await pumpShareTracking(tester, gateway: gateway);
+        await openNumber(tester);
+        await tapKey(tester, sendKey);
+        if (lost) {
+          expect(statusText(tester), fr.shareDoubt);
+          expect(isActive(tester, sendKey), isTrue);
+          gateway.answer = () => const ShareRateLimited();
+          await tapKey(tester, sendKey);
+        }
+        expect(statusText(tester), lost ? fr.shareDoubtRateLimited : fr.shareRateLimited);
+        expect(find.text(fr.shareRetry), findsOneWidget);
+        expect(isActive(tester, sendKey), isTrue);
+        gateway.answer = () => const ShareCreated(smsSent: true);
+        await tapKey(tester, sendKey);
+        expect(find.text(fr.shareSentTitle), findsOneWidget);
+        expect(gateway.sent, hasLength(lost ? 3 : 2));
+        expect(gateway.sent.map(((String, String, String) s) => s.$2).toSet(), <String>{sentPhone});
+        expect(gateway.sent.map(((String, String, String) s) => s.$3).toSet(), hasLength(1));
+      },
+    );
+  }
 
   testWidgets('numéro refusé par le cœur : message sous le champ', (WidgetTester tester) async {
     gateway.answer = () => const ShareInvalidPhone();

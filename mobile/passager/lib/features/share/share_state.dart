@@ -57,13 +57,13 @@ class ShareState {
   /// Le numéro ne se modifie plus (envoi en cours ou doute gardé).
   bool get phoneLocked => sending || doubt;
 
-  /// Seul endroit où se décide si « Envoyer le SMS » (ou « Réessayer ») peut partir.
+  /// Seul endroit où se décide si « Envoyer le SMS » (ou « Réessayer ») peut partir. Après un
+  /// `429`, le bouton reste actif : aucun délai n'est fixé et le cœur réapplique sa limite.
   bool get canSend =>
       rideId != null &&
       step == ShareStep.number &&
       !sending &&
       !offline &&
-      failure != ShareFailure.rateLimited &&
       failure != ShareFailure.invalidPhone &&
       (doubt || normalizedPhone != null);
 
