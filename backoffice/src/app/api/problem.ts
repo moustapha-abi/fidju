@@ -55,6 +55,8 @@ export type FleetErrorCode =
   | 'PLANNED_SHIFT_START_IN_PAST'
   | 'CASH_HANDOVER_ALREADY_VALIDATED'
   | 'DISCREPANCY_COMMENT_REQUIRED'
+  | 'PROMO_CODE_ALREADY_EXISTS'
+  | 'PROMO_CODE_NOT_EDITABLE'
   | 'DISPATCH_SETTINGS_NOT_SET'
   | 'SAFETY_SETTINGS_NOT_SET'
   | 'TRACKING_SETTINGS_NOT_SET';
@@ -127,6 +129,8 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   PLANNED_SHIFT_START_IN_PAST: 'errors.plannedShiftStartInPast',
   CASH_HANDOVER_ALREADY_VALIDATED: 'errors.cashHandoverAlreadyValidated',
   DISCREPANCY_COMMENT_REQUIRED: 'errors.discrepancyCommentRequired',
+  PROMO_CODE_ALREADY_EXISTS: 'errors.promoCodeAlreadyExists',
+  PROMO_CODE_NOT_EDITABLE: 'errors.promoCodeNotEditable',
 };
 
 /**

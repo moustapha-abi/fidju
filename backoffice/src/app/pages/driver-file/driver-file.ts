@@ -32,6 +32,7 @@ import { dakarDay } from '../../shared/dakar-time';
 import { Drawer } from '../../shared/drawer';
 import { CalendarDayPipe, formatCalendarDay } from '../../shared/format.pipes';
 import { DocumentBadge } from './document-badge';
+import { DocumentUpload } from './document-upload/document-upload';
 import { DocumentView } from './document-view/document-view';
 import { daysSinceExpiry } from './driver-file-format';
 
@@ -39,6 +40,20 @@ type FileState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly items: readonly DriverDocument[] }
   | { readonly kind: 'error'; readonly error: ApiError };
+
+/** Contenu du volet : l'ajout d'une pièce ou la fiche d'une pièce. */
+type Panel =
+  | { readonly kind: 'upload'; readonly type: DriverDocumentType }
+  | { readonly kind: 'view'; readonly document: DriverDocument };
+
+/** Confirmation affichée après un ajout. */
+interface Notice {
+  readonly title: string;
+  readonly text: string;
+  readonly date?: string;
+  /** L'ancienne pièce est gardée. */
+  readonly kept?: string;
+}
 
 interface Row {
   readonly type: DriverDocumentType;
@@ -59,10 +74,10 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
 
 /**
  * « Dossier de {nom} » (L1-DRV-03) : une ligne par type de pièce attendu, pièces remplacées
- * repliées. Gestionnaire de flotte et administrateur (`DRIVER_DOCUMENT_ROLES`, garde de la route ;
- * l'API reste la seule garantie). Rien n'est gardé sur le poste. Un refus 401 ou 403 efface tout,
- * nom du chauffeur compris. Lecture seule : l'ajout, la modification et la suppression ne sont pas
- * encore proposés.
+ * repliées, ajout et consultation dans un volet. Gestionnaire de flotte et administrateur
+ * (`DRIVER_DOCUMENT_ROLES`, garde de la route ; l'API reste la seule garantie).
+ * Rien n'est gardé sur le poste. Un refus 401 ou 403 efface tout, nom du chauffeur compris. Sans
+ * réseau, le dossier déjà lu reste affiché avec un avertissement et les envois sont inactifs.
  */
 @Component({
   selector: 'fj-driver-file',
@@ -70,6 +85,7 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
     BackHome,
     CalendarDayPipe,
     DocumentBadge,
+    DocumentUpload,
     DocumentView,
     Drawer,
     NgTemplateOutlet,
@@ -79,6 +95,10 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
   templateUrl: './driver-file.html',
   styleUrls: ['../drivers-shifts/drivers-shifts.css', './driver-file.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(window:online)': 'online.set(true)',
+    '(window:offline)': 'online.set(false)',
+  },
 })
 export class DriverFile implements OnChanges {
   /** Paramètre de la route. */
@@ -101,9 +121,12 @@ export class DriverFile implements OnChanges {
     return state.kind === 'error' && isAccessDenied(state.error) ? null : this.foundDriver();
   });
   protected readonly showReplaced = signal(false);
-  /** Pièce dont la fiche est ouverte. */
-  protected readonly opened = signal<DriverDocument | null>(null);
+  protected readonly panel = signal<Panel | null>(null);
   protected readonly fileShown = signal(false);
+  /** Envoi en cours dans le volet : il ne se ferme pas. */
+  protected readonly panelBusy = signal(false);
+  protected readonly notice = signal<Notice | null>(null);
+  protected readonly online = signal(navigator.onLine);
   private stale = false;
 
   protected readonly rows = computed<Row[]>(() => {
@@ -116,6 +139,9 @@ export class DriverFile implements OnChanges {
     this.items()
       .filter((item) => item.status === 'REPLACED')
       .map((item) => row(item.type, item)),
+  );
+  protected readonly currents = computed(() =>
+    this.items().filter((item) => item.status === 'CURRENT'),
   );
   protected readonly license = computed(() =>
     this.rows().find((item) => item.type === 'DRIVING_LICENSE' && item.expiredSince !== null),
@@ -130,7 +156,10 @@ export class DriverFile implements OnChanges {
 
   ngOnChanges(): void {
     this.foundDriver.set(null);
-    this.opened.set(null);
+    this.panel.set(null);
+    this.panelBusy.set(false);
+    this.notice.set(null);
+    this.stale = false;
     this.showReplaced.set(false);
     this.load();
     this.loadDriver();
@@ -152,13 +181,17 @@ export class DriverFile implements OnChanges {
     }
   }
 
+  protected add(type: DriverDocumentType): void {
+    this.openPanel({ kind: 'upload', type });
+  }
+
   protected open(document: DriverDocument): void {
-    this.fileShown.set(false);
-    this.opened.set(document);
+    this.openPanel({ kind: 'view', document });
   }
 
   protected closeView(): void {
-    this.opened.set(null);
+    this.panel.set(null);
+    this.panelBusy.set(false);
     if (this.stale) {
       this.stale = false;
       this.load();
@@ -166,7 +199,9 @@ export class DriverFile implements OnChanges {
   }
 
   protected viewDenied(error: ApiError): void {
-    this.opened.set(null);
+    this.panel.set(null);
+    this.panelBusy.set(false);
+    this.notice.set(null);
     this.state.set({ kind: 'error', error });
   }
 
@@ -178,10 +213,18 @@ export class DriverFile implements OnChanges {
   protected refreshFile(): void {
     this.stale = true;
     this.closeView();
-    afterNextRender(
-      () => this.host.nativeElement.querySelector<HTMLElement>('#documents-title')?.focus(),
-      { injector: this.injector },
-    );
+    this.focusLater('#documents-title');
+  }
+
+  protected added({ document, replaced }: { document: DriverDocument; replaced: boolean }): void {
+    const type = document.type;
+    const expired = type === 'DRIVING_LICENSE' && daysSinceExpiry(document) !== null;
+    this.saved({
+      title: 'bo.dc.ajouteeOk',
+      text: expired ? 'bo.dc.ajoutExpireTexte' : `bo.dc.ajoutTexte.${type}`,
+      date: formatCalendarDay(document.expiresOn),
+      kept: replaced ? `bo.dc.gardeTexte.${type}` : undefined,
+    });
   }
 
   protected reconnect(): void {
@@ -212,6 +255,26 @@ export class DriverFile implements OnChanges {
       default:
         return 'bo.dc.erreurTitre';
     }
+  }
+
+  private openPanel(panel: Panel): void {
+    this.fileShown.set(false);
+    this.notice.set(null);
+    this.panel.set(panel);
+  }
+
+  /** La confirmation reçoit le focus : la ligne qui a ouvert le volet a pu changer. */
+  private saved(notice: Notice): void {
+    this.stale = true;
+    this.closeView();
+    this.notice.set(notice);
+    this.focusLater('[data-testid="file-notice"]');
+  }
+
+  private focusLater(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
+    });
   }
 
   private items(): readonly DriverDocument[] {

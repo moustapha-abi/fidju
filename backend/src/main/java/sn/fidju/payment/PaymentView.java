@@ -8,8 +8,8 @@ import sn.fidju.ride.RidePaymentUpdates;
 
 /**
  * Schéma {@code Payment} du contrat. Champs sans source dans cette partie : {@code refundedAmountXof} et
- * {@code pendingRefundAmountXof} valent 0 (remboursements, L1-PAY-03) ; {@code failureReason} est {@code null} (aucun
- * refus du fournisseur n'est encore reçu, L1-PAY-02) ; {@code providerReference}, {@code checkoutUrl} et
+ * {@code pendingRefundAmountXof} valent 0 (remboursements, L1-PAY-03) ; {@code failureReason} est le code d'échec
+ * donné par Wave, {@code null} hors d'un paiement {@code FAILED} ; {@code providerReference}, {@code checkoutUrl} et
  * {@code expiresAt} ne sont renseignés que pour un paiement en ligne ;
  * {@code recordedBy.displayName} est {@code null}, comme les autres auteurs servis par le cœur.
  *
@@ -122,7 +122,7 @@ record PaymentView(
                 payment.providerReference(),
                 withCheckout ? new Checkout(payment.checkoutUrl()) : null,
                 payment.expiresAt(),
-                null,
+                payment.failureReason(),
                 payment.recordedByRole() == null
                         ? null
                         : new ActorView(

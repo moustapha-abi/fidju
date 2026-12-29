@@ -129,6 +129,7 @@ describe('Fiche d’une pièce', () => {
     await fixture.whenStable();
     expect(gone).toHaveBeenCalled();
     expect(text()).toContain('Pièce introuvable');
+    expect(root().querySelector('[data-testid="sheet-error"]')?.classList).toContain('alert-info');
     const refresh = vi.fn();
     fixture.componentInstance.refresh.subscribe(refresh);
     button('[data-doc-refresh]')?.click();

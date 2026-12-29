@@ -175,7 +175,7 @@ fidju:
     # test seulement). Avec « wave », base-url, api-key, success-url et error-url sont obligatoires (https ; http admis
     # pour base-url dans le seul profil dev). La clé ne vient que de l'environnement. connect-timeout et read-timeout :
     # réglages techniques, read-timeout bornant tout l'échange (course verrouillée pendant l'appel). Ne pas ouvrir hors
-    # développement tant que la notification serveur de Wave n'est pas reçue par le cœur. default-session-ttl : durée
+    # développement sans secret de webhook (ci-dessous) : aucun paiement ne serait confirmé. default-session-ttl : durée
     # d'une session dont Wave ne donne pas l'expiration, faux fournisseur compris (30 minutes, durée par défaut documentée
     # par Wave ; une autre valeur demande une décision du product owner titulaire, ADR 0096).
     wave:
@@ -188,6 +188,12 @@ fidju:
         connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
         read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
         default-session-ttl: PT30M
+      # Notification serveur de Wave (receiveWaveWebhook). secret : secret de signature du webhook, de l'environnement
+      # seulement ; vide, toute notification est refusée (401). tolerance : âge maximal de l'horodatage signé (5 minutes,
+      # demandé par la documentation de Wave).
+      webhook:
+        secret: ${FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET:}
+        tolerance: PT5M
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:

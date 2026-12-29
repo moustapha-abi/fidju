@@ -22,8 +22,8 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Paiement Wave en ligne lancé par le passager après la course ({@code initiateMobileMoneyPayment}, L1-PAY-02,
- * ADR 0009). Le paiement reste {@code PENDING} : sa confirmation par la notification serveur de Wave
- * ({@code receiveWaveWebhook}) n'est pas encore réalisée.
+ * ADR 0009). Le paiement reste {@code PENDING} jusqu'à la notification serveur de Wave
+ * ({@link WaveWebhookService}).
  *
  * <p>Comme pour l'encaissement, une transaction en cours est exigée (celle de {@link PaymentIdempotency}). Un refus
  * ({@link PaymentException}) est mémorisé ; une erreur du fournisseur ({@link PaymentProviderException}) annule tout,

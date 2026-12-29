@@ -568,6 +568,125 @@
   "@orderErrorRejected": {
     "description": "Autre refus du cœur à la commande."
   },
+  "promoAdd": "Ajouter un code promo",
+  "@promoAdd": {
+    "description": "Ligne qui ouvre la saisie du code promotionnel (L1-PRC-02)."
+  },
+  "promoFieldLabel": "Code promo",
+  "@promoFieldLabel": {
+    "description": "Libellé du champ du code promotionnel."
+  },
+  "promoApply": "Appliquer",
+  "@promoApply": {
+    "description": "Bouton qui vérifie le code saisi."
+  },
+  "promoApplied": "Code {code} appliqué",
+  "@promoApplied": {
+    "description": "Code accepté par le serveur.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "promoDiscount": "−{amount} FCFA",
+  "@promoDiscount": {
+    "description": "Montant de la réduction, à côté du code appliqué.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRemove": "Retirer",
+  "@promoRemove": {
+    "description": "Retire le code appliqué."
+  },
+  "promoDueLabel": "montant dû",
+  "@promoDueLabel": {
+    "description": "Mention sous le montant à payer quand une réduction s'applique."
+  },
+  "promoFullPriceSemantics": "Prix sans réduction : {amount} FCFA",
+  "@promoFullPriceSemantics": {
+    "description": "Lu à la place du prix barré.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRecapDiscount": "Réduction −{amount} FCFA",
+  "@promoRecapDiscount": {
+    "description": "Rappel de la réduction au-dessus de « Commander ».",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoRecapDue": "À payer {amount} FCFA",
+  "@promoRecapDue": {
+    "description": "Rappel du montant dû au-dessus de « Commander ».",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoVerifying": "Vérification du code…",
+  "@promoVerifying": {
+    "description": "Pendant la vérification."
+  },
+  "promoEmpty": "Saisissez un code.",
+  "@promoEmpty": {
+    "description": "« Appliquer » touché sans code."
+  },
+  "promoInvalid": "Ce code n'est pas valable : il est inconnu, expiré ou pas encore actif. Vous pouvez commander sans réduction.",
+  "@promoInvalid": {
+    "description": "Refus PROMO_CODE_INVALID : un seul message pour inconnu, inactif et hors période."
+  },
+  "promoExhausted": "Ce code a atteint son nombre total d'utilisations. Vous pouvez commander sans réduction.",
+  "@promoExhausted": {
+    "description": "Refus PROMO_CODE_EXHAUSTED."
+  },
+  "promoAlreadyUsed": "Vous avez déjà utilisé ce code autant de fois que permis. Vous pouvez commander sans réduction.",
+  "@promoAlreadyUsed": {
+    "description": "Refus PROMO_CODE_PASSENGER_LIMIT_REACHED."
+  },
+  "promoOffline": "Sans réseau, le code ne peut pas être vérifié. Aucune réduction n'est appliquée.",
+  "@promoOffline": {
+    "description": "Code saisi sans réseau."
+  },
+  "promoUnverified": "Le code n'a pas pu être vérifié. Aucune réduction n'est appliquée. Touchez « Appliquer » pour réessayer.",
+  "@promoUnverified": {
+    "description": "Pas de réponse ou erreur du serveur."
+  },
+  "promoVisitor": "Connectez-vous pour utiliser un code promo. Vous pouvez aussi commander sans réduction.",
+  "@promoVisitor": {
+    "description": "Visiteur sans compte (ADR 0063, décision 9)."
+  },
+  "promoSignedIn": "Vous êtes connecté. Vérifiez le montant, puis commandez.",
+  "@promoSignedIn": {
+    "description": "Code appliqué après la connexion."
+  },
+  "promoRefusedAtOrder": "Ce code ne peut plus être utilisé. La course n'est pas commandée. Sans réduction, le prix est de {amount} FCFA.",
+  "@promoRefusedAtOrder": {
+    "description": "Code refusé au moment de commander.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "priceOrderAt": "Commander à {amount} FCFA",
+  "@priceOrderAt": {
+    "description": "Bouton de commande après le refus d'un code.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "trackingSearchingTitle": "Recherche d'un chauffeur…",
   "@trackingSearchingTitle": {
     "description": "Titre du premier état du suivi, juste après la commande (statut RECHERCHE)."

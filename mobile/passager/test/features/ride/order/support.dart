@@ -94,6 +94,17 @@ class OrderBackend {
   /// Prix rendu à l'estimation avec jeton (celui de [price] par défaut).
   final int? authenticatedPrice;
 
+  /// Réduction rendue quand l'estimation porte un code promotionnel.
+  int discount = 100;
+
+  /// Refus ou panne de l'estimation qui porte un code (`null` : code accepté).
+  Object? promoFailure;
+
+  /// Estimations qui portent un code promotionnel.
+  List<PostedCall> get promoEstimates => estimates
+      .where((PostedCall c) => (c.body! as Map<String, Object?>).containsKey('promoCode'))
+      .toList();
+
   /// Vrai : l'estimation avec jeton est rendue sans identifiant.
   bool omitEstimateId = false;
 
@@ -159,8 +170,16 @@ class OrderBackend {
       throw failure;
     }
     if (!call.authenticated) return estimateResponse(price: price);
+    final String? code = (call.body! as Map<String, Object?>)['promoCode'] as String?;
+    final Object? refusal = promoFailure;
+    if (code != null && refusal != null) {
+      if (refusal is Completer<ApiResponse>) return refusal.future;
+      throw refusal;
+    }
     final ApiResponse response = estimateResponse(
       price: authenticatedPrice ?? price,
+      discount: code == null ? 0 : discount,
+      promoCode: code,
       id: authEstimateId,
     );
     if (!omitEstimateId) return response;
