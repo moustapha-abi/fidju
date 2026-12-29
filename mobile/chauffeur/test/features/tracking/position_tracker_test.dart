@@ -717,6 +717,43 @@ void main() {
       expect(h.tracker.status, isNot(TrackingStatus.locationUnavailable));
     });
 
+    test('révocation ou cadence effacée pendant une lecture : aucun point gardé, aucun problème affiché', () async {
+      final Map<String, PositionBatchOutcome> answers = <String, PositionBatchOutcome>{
+        'révocation': const BatchRevoked(),
+        'cadence effacée': const BatchAccepted(carriesIntervals: true),
+      };
+      for (final MapEntry<String, PositionBatchOutcome> answer in answers.entries) {
+        final TrackerHarness h = TrackerHarness();
+        // Premier envoi lent : sa réponse arrive pendant la lecture suivante.
+        h.gateway
+          ..submitGate = Completer<void>()
+          ..fallback = answer.value;
+        final Future<void> sending = h.advance(Duration.zero);
+        await pumpEventQueue();
+        final int stored = h.memory.rows.length;
+
+        h.location.readGate = Completer<void>();
+        final Future<void> reading = h.advance(const Duration(seconds: 15));
+        await pumpEventQueue();
+        expect(h.location.reads, 2, reason: answer.key);
+        h.gateway.submitGate!.complete();
+        await sending;
+
+        await h.advance(const Duration(seconds: 1));
+        expect(h.location.updating, isFalse, reason: answer.key);
+
+        h.location.readGate!.complete();
+        await reading;
+        expect(h.memory.rows.length, lessThanOrEqualTo(stored), reason: answer.key);
+        expect(
+          h.memory.rows.where((StoredPosition row) => row.recordedAt.isAfter(DateTime.utc(2026, 12, 6, 8, 0, 10))),
+          isEmpty,
+          reason: answer.key,
+        );
+        expect(h.tracker.status, isNot(TrackingStatus.locationUnavailable), reason: answer.key);
+      }
+    });
+
     test('arrière-plan : GPS arrêté tout de suite, aucune mesure, les envois continuent ; reprise au retour', () async {
       final TrackerHarness h = TrackerHarness();
       h.gateway.fallback = const BatchRetry();

@@ -360,14 +360,14 @@ class PositionTracker {
       return;
     }
     // Les attentes ci-dessus ont pu durer : plus de lecture si le service est fermé ou le compte changé.
-    if (_background || !_sameService(userId, shiftId)) return;
+    if (!_mayKeep(userId, shiftId)) return;
     final LocationFix fix;
     try {
       _updates?.startUpdates();
       fix = await _location.read(timeLimit: positionTimeLimit);
     } on LocationReadException catch (error) {
-      // Lecture interrompue par la fin du service ou le passage en arrière-plan : pas un problème de GPS.
-      if (_background || !_sameService(userId, shiftId)) return;
+      // Lecture interrompue (service fermé, révocation, arrière-plan…) : pas un problème de GPS.
+      if (!_mayKeep(userId, shiftId)) return;
       _status = switch (error.failure) {
         LocationFailure.denied => TrackingStatus.locationDenied,
         LocationFailure.serviceDisabled => TrackingStatus.locationServiceDisabled,
@@ -376,7 +376,7 @@ class PositionTracker {
       return;
     }
     // Le service a pu se fermer pendant la lecture : aucun point n'est gardé hors service ouvert.
-    if (_background || !_sameService(userId, shiftId)) return;
+    if (!_mayKeep(userId, shiftId)) return;
     // Heure de la mesure : à la milliseconde, strictement croissante (un point par `recordedAt`).
     // Heure de la mesure GPS si le lecteur la donne (jamais dans le futur), sinon l'horloge.
     final int nowMs = _now().millisecondsSinceEpoch;
@@ -396,6 +396,10 @@ class PositionTracker {
     );
     _status = TrackingStatus.measuring;
   }
+
+  /// Vrai si la mesure commencée pour ce chauffeur et ce service est encore permise : rien n'est lu
+  /// ni gardé après une révocation, une cadence effacée ou un passage en arrière-plan.
+  bool _mayKeep(String userId, String shiftId) => _mayMeasure() && _sameService(userId, shiftId);
 
   /// Vrai si les entrées actuelles sont encore celles de la mesure : même chauffeur, même service ouvert.
   bool _sameService(String userId, String shiftId) {
