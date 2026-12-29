@@ -1,4 +1,4 @@
-import { type Alerte, type EtatVehicule, type PointPosition } from '../outils/api';
+import { type Alerte, type ClientApi, type EtatVehicule, type ParametresSuivi, type PointPosition } from '../outils/api';
 import { pause } from '../outils/attente';
 import { lireConfig } from '../outils/config';
 import { expect, test, type SceneChauffeur } from '../outils/fixtures';
@@ -39,7 +39,36 @@ const RANG_QUI_SE_TAIT = TAILLE_DE_LA_FLOTTE - 1;
 /** Positions acceptées, par rang de tricycle, dans l’ordre d’envoi. */
 type Envois = Map<number, PointPosition[]>;
 
+/** Paramètres à remettre tant que le délai d'essai peut être en vigueur. */
+let aRemettre: { admin: ClientApi; parametres: ParametresSuivi } | undefined;
+
+/** Remet le délai d'avant l'essai. Sans effet après un succès ; une remise sans `200` fait échouer le test. */
+async function remettreLeDelai(): Promise<void> {
+  if (!aRemettre) {
+    return;
+  }
+  const { admin, parametres } = aRemettre;
+  let issue: number | string;
+  try {
+    issue = (await admin.modifierParametresSuivi(parametres)).statut;
+  } catch (erreur) {
+    issue = erreur instanceof Error ? erreur.message : 'erreur inconnue';
+  }
+  if (issue === 200) {
+    aRemettre = undefined;
+    return;
+  }
+  const description = `délai de tablette silencieuse non remis à ${parametres.silentTabletThresholdSeconds} s (updateTrackingSettings : ${issue})`;
+  test.info().annotations.push({ type: 'delai-non-remis', description });
+  expect.soft(issue, description).toBe(200);
+}
+
 test.describe('Critère 5 — les huit tricycles ensemble', () => {
+  // Tourne aussi quand le test dépasse son délai, ce qu'un `finally` dans le test ne garantit pas.
+  test.afterEach(async () => {
+    await remettreLeDelai();
+  });
+
   test('G2-5.2 · huit services ouverts, positions aux cadences en vigueur : huit repères à jour, aucun grisé ni alerte parasite ; un seul tricycle qui se tait est le seul signalé [L1-TRK-01, L1-TRK-02, ADR 0061]', async ({
     scene,
   }, testInfo) => {
@@ -142,7 +171,9 @@ test.describe('Critère 5 — les huit tricycles ensemble', () => {
     for (const rang of plan.pas[0] as number[]) {
       await envoyer(rang);
     }
-    const reglage = await fixerDelaiDeTabletteSilencieuse(admin, delaiSilenceSecondes, config);
+    // Enregistré avant l'écriture : un dépassement pendant celle-ci laisse de quoi remettre.
+    aRemettre = { admin, parametres };
+    await fixerDelaiDeTabletteSilencieuse(admin, delaiSilenceSecondes, config);
     try {
       await test.step('Début du service : huit repères', async () => {
         await controlerLaFlotte('début');
@@ -212,7 +243,7 @@ test.describe('Critère 5 — les huit tricycles ensemble', () => {
         await attendreMiseAJour(alertes, (alerte as Alerte).id, 'RESOLVED');
       });
     } finally {
-      await reglage.restaurer();
+      await remettreLeDelai();
     }
 
     expect(positions.erreurs, 'session des positions sans trame ERROR').toEqual([]);
