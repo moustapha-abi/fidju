@@ -326,8 +326,11 @@ void main() {
     testWidgets('autre installation : l\'appel est refusé, l\'app revient à l\'écran du numéro', (
       WidgetTester tester,
     ) async {
-      final AccountRig core = AccountRig(core: coreRefusing((http.Request r) => true));
+      // Le compte est supprimé ailleurs pendant que cette installation est ouverte.
+      bool deleted = false;
+      final AccountRig core = AccountRig(core: coreRefusing((http.Request r) => deleted));
       await pumpAccountApp(tester, core);
+      deleted = true;
       await openAccount(tester);
 
       expect(find.text(fr.loginPhoneTitle), findsOneWidget);
