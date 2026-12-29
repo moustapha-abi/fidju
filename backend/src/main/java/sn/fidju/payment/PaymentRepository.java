@@ -49,7 +49,8 @@ class PaymentRepository {
     private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
             + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role,"
             + " occurred_at, vehicle_id, vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at,"
-            + " completed_at, provider_reference, checkout_url, expires_at, failure_reason";
+            + " completed_at, provider_reference, checkout_url, expires_at, failure_reason, refunded_amount_xof,"
+            + " pending_refund_amount_xof";
 
     private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
@@ -376,7 +377,9 @@ class PaymentRepository {
                 row.getString("provider_reference"),
                 row.getString("checkout_url"),
                 instant(row.getObject("expires_at", OffsetDateTime.class)),
-                row.getString("failure_reason"));
+                row.getString("failure_reason"),
+                row.getLong("refunded_amount_xof"),
+                row.getLong("pending_refund_amount_xof"));
     }
 
     private static Instant instant(OffsetDateTime value) {

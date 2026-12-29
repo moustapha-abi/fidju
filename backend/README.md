@@ -1218,6 +1218,16 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 - **Envoi** : `payment` publie `RideReceiptSmsRequested`, `notification` envoie après `SmsSendPolicy` (liste fermée et plafond quotidien avec un fournisseur réel). Un SMS au plus par demande, jamais retenté ; un échec reste compté dans la limite.
 - **Journaux** : identifiants seulement, ni numéro ni texte.
 
+### Remboursement (L1-PAY-03, partie 1, migration V74 ; contrat 3.37.0)
+
+`createRefund` (`POST /api/v1/payments/{paymentId}/refunds`) et `listRefunds` (`GET /api/v1/refunds`), rôles `SUPPORT` et `ADMIN`. Remboursement total seulement. Pour un remboursement par le fournisseur, le remboursement `PENDING` et sa réservation sont validés en base avant l'appel, fait hors transaction ; tout doute donne `UNCONFIRMED`, montant réservé. Au démarrage, un `PENDING` dont l'appel n'a pas abouti passe `UNCONFIRMED`. Deux gardes en base contre un double remboursement : cumuls du paiement bornés au montant payé, et un seul remboursement non `FAILED` par paiement. Journal d'audit : `payment_refund_journal`.
+
+| Variable | Rôle |
+| --- | --- |
+| `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
+
+Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
+
 ## Module Attribution (`sn.fidju.dispatch`)
 
 L1-DSP-02, partie 1. `OperatorHandover` écoute `RideStatusChanged` (`@ApplicationModuleListener` : après validation de la transaction de l'émetteur, de façon asynchrone, dans une nouvelle transaction, livraison enregistrée au registre de publications) : pour toute course qui passe en `RECHERCHE`, il appelle `RideAssignment.handOverToOperator(rideId)`, même si un chauffeur est disponible. Décision du product owner du 1er novembre 2026 : tant que l'attribution automatique (L1-DSP-01) n'existe pas, seul l'opérateur peut attribuer une course, qui entre donc aussitôt dans sa file. La transition est journalisée avec l'auteur `SYSTEM` et reste idempotente. La règle « faute de candidat » (bascule seulement quand aucun chauffeur n'est disponible, `DriverAvailability.availableDrivers()`) reviendra avec L1-DSP-01, qui remplacera la décision `OperatorHandover.handsOverAtOnce` ; c'est la règle cible du contrat (`RECHERCHE` → `DISPATCH_OPERATEUR` « automatique, faute de candidat »), que la bascule immédiate n'enfreint pas tant qu'aucun candidat ne peut être proposé. Dépendances déclarées : `ride`, et `driver` gardée pour L1-DSP-01 (aucun usage aujourd'hui).

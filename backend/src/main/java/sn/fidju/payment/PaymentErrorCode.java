@@ -34,6 +34,18 @@ enum PaymentErrorCode {
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : montant encaissé différent du montant dû, sans motif. */
     CASH_DISCREPANCY_REASON_REQUIRED(422, "Motif d'écart obligatoire"),
+    /** 409 : paiement non réussi, rien à rembourser. */
+    REFUND_NOT_ALLOWED(409, "Remboursement impossible"),
+    /** 409 : paiement déjà remboursé. */
+    REFUND_ALREADY_REFUNDED(409, "Paiement déjà remboursé"),
+    /** 409 : remboursement en attente ou à vérifier. */
+    REFUND_PENDING(409, "Remboursement en attente"),
+    /** 422 : montant différent du montant payé. */
+    REFUND_PARTIAL_NOT_ALLOWED(422, "Remboursement total seulement"),
+    /** 422 : remboursement par le fournisseur indisponible pour ce paiement. */
+    REFUND_PROVIDER_NOT_SUPPORTED(422, "Remboursement par le fournisseur indisponible"),
+    /** 422 : remboursement manuel sans description. */
+    REFUND_DETAILS_REQUIRED(422, "Description obligatoire"),
     /** 422 : course sans numéro de téléphone pour l'envoi du reçu ({@code sendRideReceiptSms}). */
     RECEIPT_RECIPIENT_UNKNOWN(422, "Destinataire du reçu inconnu"),
     /** 429 : envoi du reçu non ouvert ou limite atteinte ; jamais mémorisé avec une clé d'idempotence. */

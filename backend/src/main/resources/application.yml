@@ -192,6 +192,11 @@ fidju:
         connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
         read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
         default-session-ttl: PT30M
+      # Remboursement par l'API marchande (createRefund, mode PROVIDER, L1-PAY-03). provider : vide, mode fermé (422
+      # REFUND_PROVIDER_NOT_SUPPORTED) ; « fake » : bouchon, développement et tests seulement, refusé avec le paiement
+      # « wave ». Aucun fournisseur réel avant l'essai en recette du comportement de Wave.
+      refund:
+        provider: ${FIDJU_PAYMENT_WAVE_REFUND_PROVIDER:}
       # Notification serveur de Wave (receiveWaveWebhook). secret : secret de signature du webhook, de l'environnement
       # seulement ; vide, toute notification est refusée (401). tolerance : âge maximal de l'horodatage signé (5 minutes,
       # demandé par la documentation de Wave).
