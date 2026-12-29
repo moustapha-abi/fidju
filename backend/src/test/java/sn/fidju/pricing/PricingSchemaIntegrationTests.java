@@ -33,7 +33,7 @@ import sn.fidju.TestDatabaseConfiguration;
  */
 @SpringBootTest
 @Import(TestDatabaseConfiguration.class)
-class PricingSchemaIntegrationTests {
+public class PricingSchemaIntegrationTests {
 
     static final UUID INITIAL_FARE = UUID.fromString("01a15bc1-f400-7000-8000-000000000500");
 
@@ -62,7 +62,7 @@ class PricingSchemaIntegrationTests {
      * session ne voit la table sans déclencheur ; en cas d'échec, la transaction est annulée et le déclencheur reste
      * actif.
      */
-    static void resetToInitialFare() {
+    public static void resetToInitialFare() {
         try (Connection connection = DriverManager.getConnection(
                 TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD)) {
             connection.setAutoCommit(false);

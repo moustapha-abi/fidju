@@ -32,6 +32,8 @@ import sn.fidju.pricing.CurrentFare;
 import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
 import sn.fidju.pricing.PriceEstimates;
+import sn.fidju.pricing.PromoCodeRedemption;
+import sn.fidju.pricing.PromoCodeRedemptions;
 import sn.fidju.ride.RideRepository.NewRideEvent;
 import sn.fidju.ride.RideViews.RideEventPage;
 import sn.fidju.ride.RideViews.RideEventView;
@@ -96,6 +98,11 @@ import sn.fidju.tracking.ServiceZones;
  * la tablette ({@code occurredAt}) est une information conservée telle quelle sur l'événement de course et dans
  * {@link RideStatusChanged} ; elle n'est jamais un motif de refus (ADR 0015, point 6).
  *
+ * <p>Code promotionnel (L1-PRC-02) : une course créée sur une estimation qui en porte un enregistre son usage par
+ * {@link PromoCodeRedemptions#redeem}, dans la même transaction, avec une nouvelle vérification des usages restants
+ * ({@code 422 PROMO_CODE_EXHAUSTED}, {@code 422 PROMO_CODE_PASSENGER_LIMIT_REACHED}) ; refusée, aucune course n'est
+ * créée. Code, réduction et montant dû sont figés sur la course. Une course hélée n'en porte jamais.
+ *
  * <p>Journaux : identifiants de la course, des comptes ({@code sub}), du service, du véhicule et de l'estimation, et
  * compteurs ; jamais une coordonnée, un libellé de lieu, un nom, un numéro ni une indication saisie.
  */
@@ -113,6 +120,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final DriverAvailability availability;
     private final FareService fares;
     private final PriceEstimates estimates;
+    private final PromoCodeRedemptions promoCodes;
     private final FleetService fleet;
     private final ServiceZones serviceZones;
     private final IdGenerator ids;
@@ -131,6 +139,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             DriverAvailability availability,
             FareService fares,
             PriceEstimates estimates,
+            PromoCodeRedemptions promoCodes,
             FleetService fleet,
             ServiceZones serviceZones,
             IdGenerator ids,
@@ -146,6 +155,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.availability = availability;
         this.fares = fares;
         this.estimates = estimates;
+        this.promoCodes = promoCodes;
         this.fleet = fleet;
         this.serviceZones = serviceZones;
         this.ids = ids;
@@ -229,7 +239,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
         Instant now = now();
         RideStatusChanged.Actor actor = new RideStatusChanged.Actor(operator, Role.OPERATOR);
-        StoredRide requested = StoredRide.requestedByOperator(ids.newId(), order, estimate, now);
+        UUID rideId = ids.newId();
+        // Avant toute écriture de la course : un refus du code n'a rien à annuler et est mémorisé avec la clé.
+        String promoCode = redeemPromoCode(estimate.estimateId(), rideId);
+        StoredRide requested = StoredRide.requestedByOperator(rideId, order, estimate, now, promoCode);
         rides.insert(requested);
         recordTransition(null, requested, actor, null, now);
 
@@ -278,7 +291,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *       {@code RECHERCHE}.
      * </ol>
      *
-     * <p>Hors de cette partie : code promotionnel (L1-PRC-02), contrôle du repère ({@code landmarkId}), lecture de la
+     * <p>Code promotionnel : usage enregistré après le contrôle de la course ouverte, avant l'insertion (voir la
+     * description de la classe).
+     *
+     * <p>Hors de cette partie : contrôle du repère ({@code landmarkId}), lecture de la
      * course par le passager, SMS et notifications (L1-NOT-01).
      *
      * @param passenger passager auteur ({@code sub} du jeton), qui doit avoir demandé l'estimation
@@ -313,16 +329,24 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
         Instant now = now();
         RideStatusChanged.Actor actor = new RideStatusChanged.Actor(passenger, Role.PASSENGER);
-        StoredRide requested = StoredRide.requestedByPassenger(ids.newId(), passenger, order, estimate, now);
+        UUID rideId = ids.newId();
         // Une seule course ouverte par passager (ADR 0069). La lecture évite d'écrire pour un refus évident ; la
         // garantie est l'index rides_open_passenger_uk (V45) : deux commandes simultanées passent la lecture, la seconde
         // insertion le viole. L'insertion se fait dans un point de sauvegarde, annulé sur cette violation : la
-        // transaction reste utilisable et le refus est mémorisé avec la clé, comme tout refus métier. Aucun code
-        // promotionnel n'est enregistré avant ce point (L1-PRC-02 non réalisée) ; son usage s'écrira après l'insertion.
-        if (rides.hasOpenRide(passenger) || !rides.insertUnlessPassengerHasOpenRide(requested)) {
-            // Ni l'identifiant du compte ni le message de la base, ni dans ce journal ni dans le corps.
-            log.info("Commande d'un passager refusée : une course est déjà ouverte.");
-            throw new RideException(RideErrorCode.PASSENGER_RIDE_ALREADY_OPEN, ALREADY_OPEN_DETAIL);
+        // transaction reste utilisable et le refus est mémorisé avec la clé, comme tout refus métier.
+        if (rides.hasOpenRide(passenger)) {
+            throw alreadyOpen();
+        }
+        // Usage du code après la lecture ci-dessus (une course déjà ouverte prime sur un code épuisé) et avant
+        // l'insertion : un refus du code n'a rien à annuler. Le point de sauvegarde rend l'usage si l'insertion perd
+        // contre une commande simultanée.
+        rides.markBeforePromoCodeUsage();
+        String promoCode = redeemPromoCode(estimate.estimateId(), rideId);
+        StoredRide requested =
+                StoredRide.requestedByPassenger(rideId, passenger, order, estimate, now, promoCode);
+        if (!rides.insertUnlessPassengerHasOpenRide(requested)) {
+            rides.undoPromoCodeUsage();
+            throw alreadyOpen();
         }
         recordTransition(null, requested, actor, null, now);
 
@@ -340,6 +364,31 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 searching.version(),
                 searching.revision());
         return view(searching, reader, new HashMap<>());
+    }
+
+    private static RideException alreadyOpen() {
+        // Ni l'identifiant du compte ni le message de la base, ni dans ce journal ni dans le corps.
+        log.info("Commande d'un passager refusée : une course est déjà ouverte.");
+        return new RideException(RideErrorCode.PASSENGER_RIDE_ALREADY_OPEN, ALREADY_OPEN_DETAIL);
+    }
+
+    /**
+     * Enregistre l'usage du code de l'estimation pour la course {@code rideId}, dans la transaction en cours.
+     *
+     * @return le code appliqué, ou {@code null} si l'estimation n'en porte pas
+     * @throws RideException code épuisé ou limite du passager atteinte depuis l'estimation : rien n'est écrit
+     */
+    private String redeemPromoCode(UUID estimateId, UUID rideId) {
+        PromoCodeRedemption redemption = promoCodes.redeem(estimateId, rideId);
+        return switch (redemption) {
+            case PromoCodeRedemption.NoCode none -> null;
+            case PromoCodeRedemption.Redeemed redeemed -> redeemed.code();
+            case PromoCodeRedemption.Exhausted exhausted -> throw new RideException(
+                    RideErrorCode.PROMO_CODE_EXHAUSTED, "Ce code promotionnel a atteint son nombre d'utilisations.");
+            case PromoCodeRedemption.PassengerLimitReached limit -> throw new RideException(
+                    RideErrorCode.PROMO_CODE_PASSENGER_LIMIT_REACHED,
+                    "Ce code promotionnel a déjà été utilisé le nombre de fois permis pour ce passager.");
+        };
     }
 
     /**
@@ -360,7 +409,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *
      * <p>Messages WebSocket : publiés par {@link #recordTransition} ({@code realtime.statusChanged}), dans les vues du
      * back-office, du passager et du chauffeur. Hors de cette partie : information du passager et du chauffeur (push,
-     * SMS, L1-NOT-01 : l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
+     * SMS, L1-NOT-01 : l'événement suffit à ses futurs consommateurs).
+     *
+     * <p>Code promotionnel (L1-PRC-02) : l'usage de la course annulée est libéré dans la même transaction ; la réduction
+     * et le code restent écrits sur la course.
      *
      * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal (aucun consommateur) ; elle n'est
      * conservée qu'au travers de l'empreinte d'idempotence calculée par le contrôleur ; c'est une pseudonymisation,
@@ -382,6 +434,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         Instant now = now();
         StoredRide cancelled = rides.updateStatus(ride, ride.cancelled(reader.userId(), role, order.reason(), now));
         recordTransition(ride, cancelled, new RideStatusChanged.Actor(reader.userId(), role), order.occurredAt(), now);
+        // L'usage du code est rendu dans la même transaction (L1-PRC-02) ; sans effet sur une course sans code.
+        promoCodes.release(cancelled.id());
         log.info(
                 "Course {} annulée par {} ({}) depuis le statut {} : version {}, révision {}.",
                 cancelled.id(),

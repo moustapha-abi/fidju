@@ -197,7 +197,8 @@ final class RideViews {
      *       pour un chauffeur inconnu de l'annuaire, pour le passager dans tout autre statut (limité aux trois statuts de suivi par
      *       l'issue #714 ; {@code TERMINEE} à traiter avec #56) et toujours pour le chauffeur. Une course anonymisée garde son chauffeur (pseudonymisée, ADR 0063).
      *       {@code driver.contactPhoneNumber} n'est jamais écrit (#56) ;
-     *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
+     *   <li>{@code promoCode} : code appliqué à la création de la course (L1-PRC-02), figé sur elle et servi à tout
+     *       lecteur, comme la réduction ; {@code null} sans code ;
      * </ul>
      *
      * <p>Échéance du paiement mobile ({@code mobilePaymentDeadlineAt}, L1-PAY-02, partie 4) : servie telle qu'elle a été
@@ -281,7 +282,7 @@ final class RideViews {
                     PlaceView.of(ride.dropoff()),
                     ride.priceEstimateId(),
                     ride.announcedPriceXof(),
-                    null,
+                    ride.promoCode(),
                     ride.discountXof(),
                     ride.amountDueXof(),
                     paid == null ? null : paid.finalPriceXof(),

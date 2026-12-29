@@ -157,7 +157,7 @@ class OperatorRideRulesTests {
                 ESTIMATE, fare, 650L, 150L, 500L, new GeoPoint(0.1, 0.2), new GeoPoint(0.1, 0.2));
         UUID id = UUID.randomUUID();
 
-        StoredRide requested = StoredRide.requestedByOperator(id, order, estimate, NOW);
+        StoredRide requested = StoredRide.requestedByOperator(id, order, estimate, NOW, null);
 
         assertThat(requested.id()).isEqualTo(id);
         assertThat(requested.origin()).isEqualTo(RideOrigin.OPERATEUR);
@@ -301,7 +301,7 @@ class OperatorRideRulesTests {
                 order,
                 new EstimateCheck.Valid(
                         ESTIMATE, UUID.randomUUID(), 500L, 0L, 500L, new GeoPoint(0.1, 0.2), new GeoPoint(0.1, 0.2)),
-                NOW);
+                NOW, null);
         RideView view = RideView.of(ride, null, new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR)));
         RideFilter filter = new RideFilter(
                 Set.of(), null, null, null, null, RideRules.customerPhoneFilter(PHONE), null, null);
@@ -341,7 +341,7 @@ class OperatorRideRulesTests {
                 RideRules.operatorOrder(full(null)),
                 new EstimateCheck.Valid(
                         ESTIMATE, UUID.randomUUID(), 500L, 0L, 500L, new GeoPoint(0.1, 0.2), new GeoPoint(0.1, 0.2)),
-                NOW);
+                NOW, null);
     }
 
     private static void assertRefusedOn(OperatorRideRequest request, String field) {

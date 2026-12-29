@@ -337,11 +337,8 @@ fidju:
       retention: 24h
     promo-codes:
       # Saisie des codes promotionnels à l'estimation (L1-PRC-02). Fermée, tout code est refusé (422 PROMO_CODE_INVALID).
-      # NE PAS OUVRIR avant que les DEUX conditions soient remplies :
-      #   1. le module ride appelle PromoCodeRedemptions à la création et à l'annulation de la course (sinon les limites
-      #      d'usage ne sont pas tenues) ;
-      #   2. une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les codes peuvent être
-      #      devinés par essais répétés).
+      # NE PAS OUVRIR avant qu'une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les
+      # codes peuvent être devinés par essais répétés).
       enabled: ${FIDJU_PRICING_PROMO_CODES_ENABLED:false}
       # Effacement du numéro du client dans le journal des usages (code saisi par l'opérateur) : 12 mois, la durée
       # d'anonymisation des courses (ADR 0063).
