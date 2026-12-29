@@ -17,7 +17,8 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  *   <li>{@code ALERT_UPDATED} à tout changement de statut : accusé de réception ({@code acknowledgeAlert}) et fermeture
  *       automatique par le serveur (retour des positions d'une tablette silencieuse, {@link SilentTabletAlerts} ;
  *       alerte d'entretien close ou remplacée par une nouvelle échéance, {@link MaintenanceDueAlerts}, qui publie alors
- *       {@code ALERT_UPDATED} pour l'ancienne puis {@code ALERT_RAISED} pour la nouvelle).
+ *       {@code ALERT_UPDATED} pour l'ancienne puis {@code ALERT_RAISED} pour la nouvelle ; alerte de permis close ou
+ *       remplacée, {@link DriverLicenseAlerts}).
  * </ul>
  *
  * <p><strong>Destination selon le type</strong> ({@link #destination}) : {@code TABLET_SILENT}, {@code OUT_OF_ZONE},
@@ -26,8 +27,8 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * jamais par {@code /topic/alerts}. {@code HELD_DRIVER_ACTIONS} passe par
  * {@code /topic/alerts/driver-activity} (section 3.8, {@code FLEET_MANAGER} seul ; L1-DRV-01, issue #779). La section
  * 3.8 y place aussi {@code OFF_DUTY_MOVEMENT} et {@code OFF_SCHEDULE_SHIFT}, que rien ne produit encore : leurs stories
- * les y publieront. {@code DRIVER_LICENSE_EXPIRING} (section 3.7, {@code /topic/alerts/driver-records}) n'est pas encore
- * servi. Le courtier en mémoire ne filtre pas un sujet selon le rôle de l'abonné : sur chaque destination ne passe que
+ * les y publieront. {@code DRIVER_LICENSE_EXPIRING} (dossier chauffeur) passe par
+ * {@code /topic/alerts/driver-records} (section 3.7, {@code FLEET_MANAGER} et {@code ADMIN} ; L1-DRV-03). Le courtier en mémoire ne filtre pas un sujet selon le rôle de l'abonné : sur chaque destination ne passe que
  * ce qui est servi par REST à <em>tous</em> ses abonnés admis.
  *
  * <p><strong>Même vue que {@code getAlert}</strong> : {@code data.alert} est construit par {@link AlertViews}, la
@@ -48,6 +49,9 @@ class AlertMessages {
 
     /** Alertes sur l'activité des chauffeurs ({@code websocket.md}, section 3.8). */
     static final String DRIVER_ACTIVITY = "/topic/alerts/driver-activity";
+
+    /** Alertes du dossier chauffeur ({@code websocket.md}, section 3.7). */
+    static final String DRIVER_RECORDS = "/topic/alerts/driver-records";
 
     static final String ALERT_RAISED = "ALERT_RAISED";
 
@@ -73,9 +77,9 @@ class AlertMessages {
             case HELD_DRIVER_ACTIONS -> Optional.of(DRIVER_ACTIVITY);
             // Mêmes lecteurs que SAFETY, donc même destination (ADR 0093).
             case HELD_SAFETY_ALERT -> destination(AlertType.SAFETY);
-            // Section 3.7 pas encore servie ; les deux autres types de la section 3.8 ne sont pas encore produits.
-            // Jamais /topic/alerts.
-            case DRIVER_LICENSE_EXPIRING, OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> Optional.empty();
+            case DRIVER_LICENSE_EXPIRING -> Optional.of(DRIVER_RECORDS);
+            // Les deux autres types de la section 3.8 ne sont pas encore produits. Jamais /topic/alerts.
+            case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> Optional.empty();
         };
     }
 

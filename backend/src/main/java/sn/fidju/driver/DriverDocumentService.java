@@ -36,6 +36,7 @@ class DriverDocumentService {
     private final DriverDocumentAccessTrace trace;
     private final DriverDocumentCipher cipher;
     private final DriverDocumentProperties properties;
+    private final DriverLicenses licenses;
     private final UserDirectory users;
     private final IdGenerator ids;
     private final Clock clock;
@@ -45,6 +46,7 @@ class DriverDocumentService {
             DriverDocumentAccessTrace trace,
             DriverDocumentCipher cipher,
             DriverDocumentProperties properties,
+            DriverLicenses licenses,
             UserDirectory users,
             IdGenerator ids,
             Clock clock) {
@@ -52,6 +54,7 @@ class DriverDocumentService {
         this.trace = trace;
         this.cipher = cipher;
         this.properties = properties;
+        this.licenses = licenses;
         this.users = users;
         this.ids = ids;
         this.clock = clock;
@@ -125,6 +128,9 @@ class DriverDocumentService {
                 .ifPresent(previous -> trace.record(Action.REPLACED, driverId, previous, uploader.userId(), now));
         store.insert(row, file);
         trace.record(Action.ADDED, driverId, id, uploader.userId(), now);
+        if (upload.type() == DriverDocumentType.DRIVING_LICENSE) {
+            licenses.licenseChanged(driverId, id);
+        }
         return views(List.of(row)).get(0);
     }
 

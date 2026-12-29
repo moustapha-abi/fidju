@@ -135,6 +135,12 @@ fidju:
   # fleet:
   #   maintenance-due-by-date:
   #     enabled: true
+  # Vérification des permis de conduire (L1-DRV-03), alerte DRIVER_LICENSE_EXPIRING : chaque jour à 00:05 dans le fuseau
+  # business-zone et au démarrage. Réglage technique ; désactivé dans les tests. Le préavis n'est pas ici : il se saisit
+  # par updateDriverSettings.
+  # driver:
+  #   license-expiry-check:
+  #     enabled: true
   # Livraisons d'événements en échec (sn.fidju.shared.EventPublicationResubmission). Détail : backend/README.md,
   # « Registre de publications des événements ».
   # - alert-after, retry-for, delete-after : fixés par la décision du product owner du 1er novembre 2026 (option A).

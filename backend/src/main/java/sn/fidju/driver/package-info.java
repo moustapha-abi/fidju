@@ -23,7 +23,12 @@
  *
  * <p>Paramètres du module chauffeurs (routes {@code /api/v1/admin/driver/settings}, {@code getDriverSettings} et
  * {@code updateDriverSettings}, tables {@code driver_settings} et {@code driver_settings_changes}, V70), sans valeur par
- * défaut. Leur effet sur le rattachement au planning et sur l'alerte du permis n'est pas encore codé.
+ * défaut. Leur effet sur le rattachement au planning n'est pas encore codé.
+ *
+ * <p>L1-DRV-03, alerte d'expiration du permis : API publique {@link sn.fidju.driver.DriverLicenseStatus} (date
+ * d'expiration du permis en vigueur, et rien d'autre du dossier) et événement
+ * {@link sn.fidju.driver.DriverLicenseExpiryChanged}, publié à l'enregistrement d'un permis, à la saisie ou à la
+ * modification du préavis et par la vérification quotidienne ; le module Suivi en tient l'alerte.
  *
  * <p>L1-SAF-02, partie 1 : note moyenne du chauffeur ({@code Driver.averageRating} de {@code listDrivers}, ADR 0033).
  * Le module applique la fenêtre (12 mois glissants), le seuil (5 notes) et l'arrondi entier ({@code DriverRatingRules})

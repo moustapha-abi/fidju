@@ -795,9 +795,9 @@ class AlertApiIntegrationTests {
         Instant createdAt = t0.minusSeconds(secondsAgo);
         jdbc.update(
                 "INSERT INTO fidju.alerts (id, type, status, vehicle_id, driver_id, shift_id, position,"
-                        + " position_recorded_at, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?,"
-                        + " ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?::timestamptz, ?::timestamptz,"
-                        + " ?::timestamptz)",
+                        + " position_recorded_at, created_at, resolved_at, driver_document_id, due_date)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?::timestamptz,"
+                        + " ?::timestamptz, ?::timestamptz, ?::uuid, ?::date)",
                 id,
                 type,
                 status,
@@ -808,6 +808,9 @@ class AlertApiIntegrationTests {
                 withPosition ? LAT : null,
                 withPosition ? t0.minusSeconds(400).toString() : null,
                 createdAt.toString(),
-                "RESOLVED".equals(status) ? createdAt.plusSeconds(5).toString() : null);
+                "RESOLVED".equals(status) ? createdAt.plusSeconds(5).toString() : null,
+                // Une alerte de permis porte sa pièce et sa date d'expiration (V76).
+                "DRIVER_LICENSE_EXPIRING".equals(type) ? UUID.randomUUID().toString() : null,
+                "DRIVER_LICENSE_EXPIRING".equals(type) ? "2026-12-01" : null);
     }
 }
