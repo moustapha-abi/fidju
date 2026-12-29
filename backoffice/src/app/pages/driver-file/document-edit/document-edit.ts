@@ -30,7 +30,9 @@ interface Errors {
 /**
  * « Modifier la pièce » (`updateDriverDocument`, L1-DRV-03) : numéro et dates, seuls les champs
  * changés sont envoyés. Le numéro n'est pas dans la liste : sans pièce déjà lue par la fiche, elle
- * est relue ici (consultation journalisée).
+ * est relue ici (consultation journalisée). Après un résultat inconnu, la saisie est verrouillée :
+ * seul le renvoi à l'identique, même clé, reste possible. La changer demande d'actualiser le
+ * dossier, ce qui relit la pièce : la différence ne se calcule jamais contre une référence périmée.
  */
 @Component({
   selector: 'fj-document-edit',
@@ -67,7 +69,7 @@ export class DocumentEdit implements OnInit {
 
   protected readonly errors = signal<Errors>({});
   protected readonly saving = signal(false);
-  /** Ni réponse ni refus : la modification peut avoir été appliquée. */
+  /** Résultat inconnu : la modification peut avoir été appliquée, `piece` n'est plus sûre. */
   protected readonly unconfirmed = signal(false);
   protected readonly error = signal<ApiError | null>(null);
 
@@ -144,15 +146,22 @@ export class DocumentEdit implements OnInit {
   private failed(failure: ApiError): void {
     this.key.afterFailure(failure);
     this.saving.set(false);
-    this.unconfirmed.set(false);
     const error = this.refused(failure);
     if (!error) {
       this.busy.emit(false);
       return;
     }
-    if (error.status === 0 || error.status >= 500) {
-      this.unconfirmed.set(true);
+    // Un `429` sur un renvoi ne dit rien du premier envoi.
+    const limited = error.status === 429 && this.unconfirmed();
+    const unknown =
+      error.status === 0 ||
+      error.status >= 500 ||
+      error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS' ||
+      limited;
+    this.unconfirmed.set(unknown);
+    if (unknown) {
       this.stale.emit();
+      this.error.set(limited ? error : null);
     } else if (error.code === 'DOCUMENT_EXPIRY_REQUIRED') {
       this.errors.set({ expiresOn: 'bo.dc.f.errExpiration' });
     } else {

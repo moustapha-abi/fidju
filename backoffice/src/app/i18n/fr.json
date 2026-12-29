@@ -2697,7 +2697,7 @@
         "aucunChangement": "Modifiez une information pour enregistrer.",
         "horsReseau": "La modification n’est pas possible. Votre saisie est gardée tant que ce volet reste ouvert.",
         "echecTitre": "Modification non confirmée",
-        "echecTexte": "Erreur du serveur ou réponse non reçue. Réessayez\u00a0: la même demande ne s’applique jamais deux fois."
+        "echecTexte": "Erreur du serveur ou réponse non reçue. Réessayez\u00a0: la même demande ne s’applique jamais deux fois. Pour changer la saisie, actualisez d’abord le dossier."
       }
     }
   }

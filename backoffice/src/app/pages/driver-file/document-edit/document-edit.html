@@ -86,7 +86,7 @@
         autocomplete="off"
         maxlength="50"
         [value]="documentNumber()"
-        [readOnly]="saving()"
+        [readOnly]="saving() || unconfirmed()"
         (input)="documentNumber.set(number.value)"
       />
     </div>
@@ -105,7 +105,7 @@
           autocomplete="off"
           [placeholder]="'bo.dc.f.formatDate' | translate"
           [value]="issuedOn()"
-          [readOnly]="saving()"
+          [readOnly]="saving() || unconfirmed()"
           [attr.aria-invalid]="errors().issuedOn ? true : null"
           aria-describedby="edit-issued-error"
           (input)="typed('issuedOn', issued.value)"
@@ -131,7 +131,7 @@
           autocomplete="off"
           [placeholder]="'bo.dc.f.formatDate' | translate"
           [value]="expiresOn()"
-          [readOnly]="saving()"
+          [readOnly]="saving() || unconfirmed()"
           [attr.aria-required]="current.type === 'DRIVING_LICENSE'"
           [attr.aria-invalid]="errors().expiresOn ? true : null"
           aria-describedby="edit-expires-error"
@@ -151,14 +151,26 @@
     }
 
     <div class="form-actions">
-      <button
-        type="button"
-        class="btn btn-secondary"
-        [disabled]="saving()"
-        (click)="cancelled.emit()"
-      >
-        {{ 'common.cancel' | translate }}
-      </button>
+      @if (unconfirmed()) {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="edit-refresh"
+          [disabled]="saving() || !online()"
+          (click)="refresh.emit()"
+        >
+          {{ 'bo.dc.f.actualiser' | translate }}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="saving()"
+          (click)="cancelled.emit()"
+        >
+          {{ 'common.cancel' | translate }}
+        </button>
+      }
       <button
         type="submit"
         class="btn btn-primary"

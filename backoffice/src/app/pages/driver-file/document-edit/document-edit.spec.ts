@@ -87,6 +87,49 @@ describe('Modification d’une pièce', () => {
     second.flush(driverDocument());
   });
 
+  // Premier envoi appliqué, réponse perdue : la référence du formulaire est périmée.
+  it.each([
+    [0, 'UNKNOWN'],
+    [500, 'INTERNAL_ERROR'],
+    [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'],
+  ])(
+    'après un résultat inconnu (%i), verrouille la saisie sur la demande envoyée',
+    async (status, code) => {
+      await open();
+      const refresh = vi.fn();
+      fixture.componentInstance.refresh.subscribe(refresh);
+      await type('#edit-number', 'DEMO-PERMIS-0170');
+      save().click();
+      const first = http.expectOne(URL);
+      if (status === 0) {
+        first.error(new ProgressEvent('error'));
+      } else {
+        first.flush(problem(status, code), { status, statusText: code });
+      }
+      await fixture.whenStable();
+
+      for (const id of ['#edit-number', '#edit-issued', '#edit-expires']) {
+        expect(find<HTMLInputElement>(id)!.readOnly).toBe(true);
+      }
+      expect(text()).toContain('Pour changer la saisie, actualisez d’abord le dossier.');
+      expect(text()).not.toContain('Annuler');
+
+      // Seul envoi possible : le même corps et la même clé, même après un `429`.
+      save().click();
+      const second = http.expectOne(URL);
+      expect(second.request.body).toEqual(first.request.body);
+      expect(second.request.headers.get('Idempotency-Key')).toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      second.flush(problem(429, 'RATE_LIMITED'), { status: 429, statusText: 'limite' });
+      await fixture.whenStable();
+      expect(find<HTMLInputElement>('#edit-number')!.readOnly).toBe(true);
+
+      find<HTMLButtonElement>('[data-testid="edit-refresh"]')!.click();
+      expect(refresh).toHaveBeenCalledOnce();
+    },
+  );
+
   async function connection(online: boolean): Promise<void> {
     fixture.componentRef.setInput('online', online);
     await fixture.whenStable();

@@ -12,8 +12,8 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 | `04-modification-sans-date` | Date d'expiration du permis effacée |
 | `05-modification-sans-reseau` | Réseau coupé avant l'envoi |
 | `06-modification-refusee` | Refus `409` du serveur |
-| `07-modification-non-confirmee` | Réponse non reçue |
-| `08-modification-non-confirmee-sans-reseau` | Réponse non reçue puis réseau coupé : renvoi inactif |
+| `07-modification-non-confirmee` | Réponse non reçue : saisie verrouillée, « Réessayer » renvoie la même demande, « Actualiser le dossier » permet de relire avant de changer |
+| `08-modification-non-confirmee-sans-reseau` | Réponse non reçue puis réseau coupé : renvoi et actualisation inactifs |
 | `09-dossier-piece-modifiee` | Confirmation de modification |
 | `10-suppression-confirmation` | Demande de confirmation |
 | `11-suppression-sans-reseau` | Réseau coupé avant la confirmation |

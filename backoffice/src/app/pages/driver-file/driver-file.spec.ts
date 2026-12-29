@@ -360,6 +360,41 @@ describe('Dossier du chauffeur', () => {
     );
   });
 
+  it('modification appliquée mais réponse perdue : la nouvelle saisie part de la pièce relue', async () => {
+    const applied = driverDocument({ documentNumber: 'DEMO-PERMIS-0170' });
+    await startEdit();
+    http.expectOne(PIECE).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(all<HTMLInputElement>('#edit-number')[0].readOnly).toBe(true);
+
+    click('[data-testid="edit-refresh"]');
+    http.expectOne(DOCUMENTS).flush({ items: [applied], nextCursor: null });
+    await fixture.whenStable();
+    rowButton('DRIVING_LICENSE', 'Modifier').click();
+    await fixture.whenStable();
+    http.expectOne(PIECE).flush(applied);
+    await fixture.whenStable();
+
+    // Le gestionnaire remet l'ancien numéro et change une date : les deux champs partent.
+    for (const [selector, value] of [
+      ['#edit-number', 'DEMO-PERMIS-0042'],
+      ['#edit-expires', '09/01/2033'],
+    ]) {
+      const input = all<HTMLInputElement>(selector)[0];
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    await fixture.whenStable();
+    click('fj-document-edit button[type="submit"]');
+    const request = http.expectOne(PIECE);
+    expect(request.request.body).toEqual({
+      documentNumber: 'DEMO-PERMIS-0042',
+      expiresOn: '2033-01-09',
+    });
+    request.flush(driverDocument({ expiresOn: '2033-01-09' }));
+    http.expectOne(DOCUMENTS).flush({ items: [driverDocument()], nextCursor: null });
+  });
+
   it.each([
     ['la modification', startEdit, 403, 'FORBIDDEN'],
     ['la modification', startEdit, 401, 'UNAUTHENTICATED'],
