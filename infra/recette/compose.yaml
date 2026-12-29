@@ -230,7 +230,7 @@ services:
   # récepteur remote_write laissés désactivés (défauts) : ne pas les activer. Version 3.13, à support long (LTS).
   # Conservation : 30 jours et 512 Mo au plus ; plafond de 256 Mo dans la ligne « Supervision » de 1 Go (L0-H6).
   prometheus:
-    image: prom/prometheus:v3.13.7
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     # Compte `nobody` de l'image, écrit ici pour ne pas dépendre d'elle.
     user: "65534:65534"
     command:
