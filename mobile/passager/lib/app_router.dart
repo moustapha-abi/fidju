@@ -14,6 +14,8 @@ import 'features/ride/price/price_route.dart';
 import 'features/ride/price/price_screen.dart';
 import 'features/ride/tracking/searching_screen.dart';
 import 'features/ride/tracking/tracking_route.dart';
+import 'features/share/share_route.dart';
+import 'features/share/share_screen.dart';
 import 'home/home_screen.dart';
 
 part 'app_router.g.dart';
@@ -59,6 +61,12 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: cancelRoutePath,
       builder: (context, state) => const CancelScreen(),
+    ),
+    // Partage du trajet par lien (L1-RID-04) : ouvert par-dessus le suivi. Rien ne passe par
+    // l'adresse : ni course, ni numéro, ni clé.
+    GoRoute(
+      path: shareRoutePath,
+      builder: (context, state) => const ShareScreen(),
     ),
     // Compte et suppression du compte (L1-ACC-03).
     GoRoute(

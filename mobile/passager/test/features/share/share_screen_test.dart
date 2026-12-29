@@ -1,0 +1,200 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/share/share_gateway.dart';
+import 'package:passager/l10n/generated/app_localizations.dart';
+
+import '../ride/tracking/support.dart';
+import 'share_fakes.dart';
+
+void main() {
+  late FakeShareGateway gateway;
+  late AppLocalizations fr;
+
+  setUp(() {
+    gateway = FakeShareGateway();
+    fr = frTexts();
+  });
+
+  group('porte du suivi', () {
+    for (final String status in <String>['ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+      testWidgets('$status : « Partager mon trajet » à gauche d\'« Alerte », 48 dp au moins', (
+        WidgetTester tester,
+      ) async {
+        await pumpShareTracking(tester, gateway: gateway, status: status);
+        expect(find.text(fr.shareTitle), findsOneWidget);
+        final Rect share = tester.getRect(find.byKey(shareDoorKey));
+        final Rect alert = tester.getRect(find.byKey(const ValueKey<String>('tracking-alert')));
+        expect(share.height, greaterThanOrEqualTo(48));
+        expect(share.right, lessThan(alert.left));
+        expect(share.top, alert.top);
+      });
+    }
+
+    for (final String status in <String>['RECHERCHE', 'TERMINEE', 'ANNULEE']) {
+      testWidgets('absente en $status', (WidgetTester tester) async {
+        await pumpShareTracking(tester, gateway: gateway, status: status);
+        expect(find.byKey(shareDoorKey), findsNothing);
+      });
+    }
+  });
+
+  testWidgets('le choix dit ce que verra le proche, sans rien envoyer', (
+    WidgetTester tester,
+  ) async {
+    await pumpShareTracking(tester, gateway: gateway);
+    await tapKey(tester, shareDoorKey);
+    for (final String text in <String>[
+      fr.shareSeenTitle,
+      fr.shareSeenPosition,
+      fr.shareNoPhone,
+      fr.shareAnyoneWithLink,
+      fr.shareDuration,
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(gateway.sent, isEmpty);
+  });
+
+  testWidgets('bouton inactif avec sa raison, puis « SMS envoyé » et retour au suivi', (
+    WidgetTester tester,
+  ) async {
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester, phone: null);
+    expect(statusText(tester), fr.shareNumberEmpty);
+    expect(isActive(tester, sendKey), isFalse);
+    await tester.enterText(find.byKey(phoneKey), typedPhone);
+    await pumpFrames(tester);
+    expect(statusText(tester), fr.shareNumberReady);
+    expect(find.text(fr.shareSmsPreview), findsOneWidget);
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareSentTitle), findsOneWidget);
+    expect(
+      find.text(fr.shareSentText('+221\u00a077\u00a0000\u00a000\u00a021')),
+      findsOneWidget,
+    );
+    await tapKey(tester, backToTrackingKey);
+    expect(find.byKey(shareDoorKey), findsOneWidget);
+    // Numéro non gardé après l'envoi.
+    await openNumber(tester, phone: null);
+    expect(statusText(tester), fr.shareNumberEmpty);
+  });
+
+  testWidgets('envoi en cours : champ et boutons verrouillés', (WidgetTester tester) async {
+    gateway.gate = Completer<void>();
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(statusText(tester), fr.shareSending);
+    expect(isActive(tester, sendKey), isFalse);
+    expect(isActive(tester, backToTrackingKey), isFalse);
+    expect(tester.widget<TextField>(find.byKey(phoneKey)).readOnly, isTrue);
+    gateway.gate!.complete();
+    await pumpFrames(tester);
+  });
+
+  testWidgets('réponse perdue puis réessai en échec : doute gardé, aussi après le suivi', (
+    WidgetTester tester,
+  ) async {
+    gateway.answer = () => const ShareUnconfirmed();
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(statusText(tester), fr.shareDoubt);
+    expect(find.text(fr.shareRetry), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(phoneKey)).readOnly, isTrue);
+    gateway.answer = () => const ShareServerError();
+    await tapKey(tester, sendKey);
+    expect(statusText(tester), fr.shareDoubtRetryFailed);
+    await tapKey(tester, backToTrackingKey);
+    await openNumber(tester, phone: null);
+    expect(statusText(tester), fr.shareDoubt);
+    expect(tester.widget<TextField>(find.byKey(phoneKey)).controller!.text, typedPhone);
+    expect(gateway.sent.map(((String, String, String) s) => s.$3).toSet(), hasLength(1));
+  });
+
+  testWidgets('sans réseau : rien ne part et le texte le dit', (WidgetTester tester) async {
+    final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+    await pumpShareTracking(tester, gateway: gateway, network: network);
+    await tapKey(tester, shareDoorKey);
+    expect(find.byKey(const ValueKey<String>('share-offline')), findsOneWidget);
+    expect(statusText(tester), fr.shareOffline);
+    expect(isActive(tester, bySmsKey), isFalse);
+    expect(gateway.sent, isEmpty);
+  });
+
+  testWidgets('erreur et trop de demandes', (WidgetTester tester) async {
+    gateway.answer = () => const ShareServerError();
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(statusText(tester), fr.shareSmsFailed);
+    expect(isActive(tester, sendKey), isTrue);
+    gateway.answer = () => const ShareRateLimited();
+    await tapKey(tester, sendKey);
+    expect(statusText(tester), fr.shareRateLimited);
+    expect(isActive(tester, sendKey), isFalse);
+  });
+
+  testWidgets('numéro refusé par le cœur : message sous le champ', (WidgetTester tester) async {
+    gateway.answer = () => const ShareInvalidPhone();
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareNumberInvalid), findsOneWidget);
+    expect(isActive(tester, sendKey), isFalse);
+  });
+
+  testWidgets('smsSent faux : « Le SMS n\'est pas parti »', (WidgetTester tester) async {
+    gateway.answer = () => const ShareCreated(smsSent: false);
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareNotSentTitle), findsOneWidget);
+  });
+
+  testWidgets('409 : « Partage impossible », « Voir ma course » relit la course', (
+    WidgetTester tester,
+  ) async {
+    gateway.answer = () => const ShareRideNotActive();
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.addAll(<Object>[
+        trackedRideJson(status: 'EN_COURSE', revision: 3, driver: driverJson()),
+        trackedRideJson(status: 'TERMINEE', revision: 4),
+      ]);
+    await pumpShareTracking(tester, gateway: gateway, backend: backend);
+    await openNumber(tester);
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareInactiveText), findsOneWidget);
+    await tapKey(tester, const ValueKey<String>('share-see-ride'));
+    expect(find.text(fr.trackingCompletedTitle), findsOneWidget);
+  });
+
+  testWidgets('« Retour » : du numéro au choix, puis au suivi', (WidgetTester tester) async {
+    await pumpShareTracking(tester, gateway: gateway);
+    await openNumber(tester);
+    await tapKey(tester, backKey);
+    expect(find.byKey(bySmsKey), findsOneWidget);
+    await tapKey(tester, backKey);
+    expect(find.byKey(shareDoorKey), findsOneWidget);
+  });
+
+  testWidgets('texte à 200 % : tout défile, indicatif au-dessus, aucune erreur', (
+    WidgetTester tester,
+  ) async {
+    await pumpShareTracking(tester, gateway: gateway, textScale: 2);
+    final Rect share = tester.getRect(find.byKey(shareDoorKey));
+    expect(share.width, greaterThan(300));
+    await openNumber(tester);
+    expect(find.text(fr.sharePhonePrefix), findsOneWidget);
+    expect(
+      tester.getRect(find.text(fr.sharePhonePrefix)).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byKey(phoneKey)).top),
+    );
+    await tapKey(tester, sendKey);
+    expect(find.text(fr.shareSentTitle), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

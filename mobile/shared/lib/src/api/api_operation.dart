@@ -277,6 +277,15 @@ class ApiOperation {
     path: '/api/v1/me/deletion-request',
   );
 
+  /// Lien de partage du trajet (L1-RID-04), envoyé par SMS quand le corps porte
+  /// `recipientPhone`. Porte `Idempotency-Key`, obligatoire. Chemin à paramètre : `rideId`.
+  /// L'app passager l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation createRideShareLink = ApiOperation(
+    operationId: 'createRideShareLink',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/share-links',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -314,6 +323,7 @@ class ApiOperation {
     getRideReceipt,
     getAccountDeletionTerms,
     requestMyAccountDeletion,
+    createRideShareLink,
   ];
 
   @override

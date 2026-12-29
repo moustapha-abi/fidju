@@ -59,9 +59,23 @@ Troisième écran du parcours, à l'adresse `/suivi` (`lib/features/ride/trackin
 | Course anonymisée | `pickup` absent, `dropoff` à `null` : pas de nom d'arrivée, pas de drapeau, aucune erreur. |
 | Fin | « Retour à l'accueil » (course terminée, payée ou annulée) arrête la relecture et remet la commande à zéro (`OrderController.finish`). |
 | Données personnelles | Rien du chauffeur au-delà de ce que le contrat sert au passager ; le numéro de contact n'est pas lu ; aucun journal. |
-| Non fait ici (autres parties de L1-RID-04 et autres stories) | Partage du trajet par SMS ; bouton Appeler ; heure d'arrivée à destination et tracé de l'itinéraire (non servis par le cœur) ; paiement Wave depuis l'app ; reçu ; écran « tous les tricycles sont occupés » (`p_aucun`, DSP-02). La carte, la position du chauffeur et le temps d'arrivée sont décrits dans la section suivante. |
+| Non fait ici (autres parties de L1-RID-04 et autres stories) | Partage avec une autre application ; bouton Appeler ; heure d'arrivée à destination et tracé de l'itinéraire (non servis par le cœur) ; paiement Wave depuis l'app ; reçu ; écran « tous les tricycles sont occupés » (`p_aucun`, DSP-02). La carte, la position du chauffeur et le temps d'arrivée sont décrits dans la section suivante. |
 
 Captures des golden tests : `docs/design/captures/2026-12-06-mobile-suivi-course/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/ride/tracking/ride_tracking_captures_test.dart`).
+
+## Partage du trajet par SMS (L1-RID-04, issue #822, partie passager 1)
+
+`lib/features/share/`, maquette : proposition 75 de `docs/design/README.md`. « Partager mon trajet » est à côté d'« Alerte » de `ACCEPTEE` à `EN_COURSE` et ouvre `/suivi/partage` : ce que verra le proche, puis le numéro du proche.
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Appel | `createRideShareLink` (`POST /api/v1/rides/{rideId}/share-links`) avec `recipientPhone` et `Idempotency-Key`. Appel direct, jamais en file locale. Le cœur n'est pas encore codé : les tests utilisent un bouchon (`test/features/share/share_fakes.dart`). |
+| Sans réseau | Rien ne part, rien n'est gardé sur l'appareil ni renvoyé. |
+| Réponse perdue | Ni « envoyé » ni « non parti » : numéro verrouillé, réessai avec la même clé, jusqu'à un `201`, aussi après un retour au suivi (en mémoire seulement). Sont traités ainsi : coupure, délai, redirection, `408`, `502`, `504`, `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`, succès illisible. |
+| Numéro du proche | En mémoire seulement, oublié à la sortie de l'écran (sauf doute), à la déconnexion et au changement de compte. Jamais journalisé. |
+| Non fait ici | « Partager avec une application » (feuille de partage du téléphone), bouton « Appeler ». |
+
+Captures des golden tests : `docs/design/captures/2026-12-29-passager-partage-trajet-app/`.
 
 ## Position du chauffeur, carte et temps d'arrivée (L1-RID-04, issue #730)
 
