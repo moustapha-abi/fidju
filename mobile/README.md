@@ -527,15 +527,16 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 
 La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec un repli sur Roboto puis la police du système ; les fichiers de la police ne sont pas encore embarqués.
 
-## Passager : reçu de paiement (L1-PAY-04, partie 1)
+## Passager : reçu de paiement (L1-PAY-04)
 
 `passager/lib/features/receipt/`. L'écran « Course payée » porte le lien « Voir mon reçu » ; le reçu s'ouvre par-dessus, la note en cours reste en place.
 
 - **Lecture** : `getRideReceipt`, appel direct, sans file locale. Le dernier reçu lu reste en mémoire tant que l'app tourne et que le même compte est connecté (consultable sans réseau) ; il n'est jamais écrit sur l'appareil. `receiptSessionGuardProvider`, regardé par `app.dart`, l'efface à la déconnexion, à la fin de session ou au changement de compte.
 - **Montant dû** : prix annoncé moins réduction, affiché seulement pour un paiement en espèces dont le montant payé diffère (ADR 0023).
 - **Référence** : paiement mobile seulement, quand le cœur la sert (aucune pour le QR fixe).
-- **Pas encore fait** : envoi par SMS, accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
-- **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, par l'action `captures-tests`.
+- **Envoi par SMS** (partie 2) : « Recevoir le reçu par SMS », sous le reçu. `sendRideReceiptSms` sans corps : aucun destinataire saisi. Avec la base locale, la demande passe par la file (`OutboxReceiptSmsSender`), avec sa clé d'idempotence ; sans base, envoi direct avec la clé gardée en mémoire. Un `429` laisse la demande en file (ADR 0014). Action ordinaire de la file : elle ne retarde pas l'alerte de sécurité, mais une demande retenue retient les demandes de reçu suivantes.
+- **Pas encore fait** : accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
+- **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, et `receipt_sms_captures_test.dart` vers `docs/design/captures/2026-12-29-passager-recu-sms-app/`, par l'action `captures-tests`.
 
 ## Chauffeur connecté sur l'accueil « Hors service » (L1-DRV-04, issue #837)
 

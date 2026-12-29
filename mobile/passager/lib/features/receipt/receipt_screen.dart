@@ -8,6 +8,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../ride/price/xof_format.dart';
 import 'receipt_controller.dart';
 import 'receipt_models.dart';
+import 'receipt_sms_controller.dart';
+import 'receipt_sms_section.dart';
 
 /// Lien « Voir mon reçu » de l'écran « Course payée ». Le reçu s'ouvre par-dessus : la note en
 /// cours de saisie reste en place dessous, et rien ne passe par une adresse.
@@ -34,7 +36,7 @@ class ReceiptLink extends StatelessWidget {
 }
 
 /// Reçu d'une course payée (L1-PAY-04, maquette `p_recu`) : chargement, reçu, reçu déjà chargé
-/// sans réseau, et erreurs. L'envoi par SMS n'est pas dans cet écran.
+/// sans réseau, erreurs et demande d'envoi par SMS ([ReceiptSmsSection]).
 class ReceiptScreen extends ConsumerStatefulWidget {
   const ReceiptScreen({super.key, required this.rideId});
 
@@ -54,6 +56,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    ref.read(receiptSmsProvider.notifier).open(widget.rideId);
     await ref.read(receiptProvider.notifier).load(widget.rideId);
   }
 
@@ -121,6 +124,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                         ),
                       const SizedBox(height: FidjuSpacing.md),
                       _ReceiptCard(receipt: receipt),
+                      const SizedBox(height: FidjuSpacing.md),
+                      ReceiptSmsSection(rideId: widget.rideId),
                     ] else if (loading)
                       LoadingState(
                         key: const ValueKey<String>('receipt-loading'),
@@ -158,7 +163,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       key: const ValueKey<String>('receipt-retry'),
                       label: l10n.receiptRetry,
                       icon: Icons.refresh,
-                      onPressed: () => unawaited(_load()),
+                      onPressed: () =>
+                          unawaited(ref.read(receiptProvider.notifier).load(widget.rideId)),
                     ),
                     const SizedBox(height: FidjuSpacing.sm),
                   ],

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'receipt_gateway.dart';
 import 'receipt_models.dart';
+import 'receipt_sms_controller.dart';
 
 /// Compte connecté, ou `null` sans session.
 String? receiptUserId(AsyncValue<SessionState> session) => switch (session.value) {
@@ -110,6 +111,9 @@ final Provider<void> receiptSessionGuardProvider = Provider<void>((Ref ref) {
     String? previous,
     String? next,
   ) {
-    if (previous != null && previous != next) ref.read(receiptProvider.notifier).clear();
+    if (previous != null && previous != next) {
+      ref.read(receiptProvider.notifier).clear();
+      ref.read(receiptSmsProvider.notifier).clear();
+    }
   });
 });

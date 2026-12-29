@@ -1831,5 +1831,62 @@
   "accountDeletedLogin": "Revenir à la connexion",
   "@accountDeletedLogin": {
     "description": "Ouvre l’écran du numéro."
+  },
+  "receiptSmsButton": "Recevoir le reçu par SMS",
+  "@receiptSmsButton": {
+    "description": "Demande d'envoi du reçu au numéro du compte (maquette p_recu)."
+  },
+  "receiptSmsSending": "Demande en cours…",
+  "@receiptSmsSending": {
+    "description": "La demande du reçu par SMS est en cours."
+  },
+  "receiptSmsSent": "Envoi demandé : le reçu part par SMS au {phone}.",
+  "@receiptSmsSent": {
+    "description": "Réponse 202. {phone} est le numéro masqué rendu par le cœur.",
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptSmsSentNoNumber": "Envoi demandé : le reçu part par SMS au numéro de votre compte.",
+  "@receiptSmsSentNoNumber": {
+    "description": "Réponse 202 sans numéro lisible."
+  },
+  "receiptSmsKeptOffline": "Pas de réseau : votre demande est gardée. Gardez FIDJU ouverte, elle partira au retour du réseau.",
+  "@receiptSmsKeptOffline": {
+    "description": "Demande en file locale, sans réseau."
+  },
+  "receiptSmsKeptPending": "Votre demande est gardée. Gardez FIDJU ouverte, elle partira dès que possible.",
+  "@receiptSmsKeptPending": {
+    "description": "Demande en file locale, en attente d'un nouvel essai."
+  },
+  "receiptSmsKeptLimited": "Envoi par SMS impossible pour le moment : limite d’envois atteinte ou service pas encore ouvert. Votre demande est gardée et sera renvoyée plus tard.",
+  "@receiptSmsKeptLimited": {
+    "description": "Réponse 429, demande gardée en file (ADR 0014)."
+  },
+  "receiptSmsLimited": "Envoi par SMS impossible pour le moment : limite d’envois atteinte ou service pas encore ouvert. Réessayez plus tard.",
+  "@receiptSmsLimited": {
+    "description": "Réponse 429 sans file locale."
+  },
+  "receiptSmsOffline": "Pas de réseau : la demande n’est pas confirmée. Vérifiez votre connexion, puis réessayez.",
+  "@receiptSmsOffline": {
+    "description": "Coupure sans file locale."
+  },
+  "receiptSmsNotPaid": "La course n’est pas encore payée : le reçu ne peut pas être envoyé par SMS.",
+  "@receiptSmsNotPaid": {
+    "description": "409 RIDE_NOT_PAID."
+  },
+  "receiptSmsNoRecipient": "Aucun numéro n’est connu pour cette course : le reçu ne peut pas être envoyé par SMS.",
+  "@receiptSmsNoRecipient": {
+    "description": "422 RECEIPT_RECIPIENT_UNKNOWN."
+  },
+  "receiptSmsForbidden": "Votre compte ne permet pas d’envoyer ce reçu.",
+  "@receiptSmsForbidden": {
+    "description": "403."
+  },
+  "receiptSmsUnavailable": "La demande n’a pas pu être envoyée. Réessayez dans un instant.",
+  "@receiptSmsUnavailable": {
+    "description": "Panne ou réponse inattendue."
   }
 }

@@ -16,9 +16,9 @@ import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
 ///   (`IDEMPOTENCY_REQUEST_IN_PROGRESS`) ou 429 sans `Retry-After`.
 /// - [OutboxConfig.cycleInterval], 30 s : cycles réguliers de la file, en filet.
 ///
-/// [OutboxConfig.independentOperations] : l'alerte de sécurité (`triggerSafetyAlert`) est la
-/// seule action de la file passager ; elle est déclarée indépendante comme côté chauffeur, pour
-/// qu'aucune action plus ancienne retenue ne la fasse attendre. Sa clé, son compte, son âge
+/// [OutboxConfig.independentOperations] : l'alerte de sécurité (`triggerSafetyAlert`) est
+/// déclarée indépendante comme côté chauffeur, pour qu'aucune action plus ancienne retenue
+/// (la demande du reçu par SMS, `sendRideReceiptSms`) ne la fasse attendre. Sa clé, son compte, son âge
 /// maximal et ses règles d'erreur sont ceux de la file.
 const OutboxConfig passengerOutboxConfig = OutboxConfig(
   maxAge: Duration(hours: 72),
