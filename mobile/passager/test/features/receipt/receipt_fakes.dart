@@ -48,6 +48,9 @@ class FakeReceiptSmsSender implements ReceiptSmsSender {
   /// Demande déjà gardée, rendue à l'abonnement de [watch].
   ReceiptSmsKept? stored;
 
+  /// Si posé, le premier événement de [watch] attend ce signal.
+  Completer<void>? watchGate;
+
   final StreamController<ReceiptSmsKept?> kept = StreamController<ReceiptSmsKept?>.broadcast();
   final StreamController<ReceiptSmsOutcome> results =
       StreamController<ReceiptSmsOutcome>.broadcast();
@@ -63,7 +66,10 @@ class FakeReceiptSmsSender implements ReceiptSmsSender {
 
   @override
   Stream<ReceiptSmsKept?> watch(String rideId) async* {
-    yield stored;
+    final ReceiptSmsKept? first = stored;
+    final Completer<void>? held = watchGate;
+    if (held != null) await held.future;
+    yield first;
     yield* kept.stream;
   }
 

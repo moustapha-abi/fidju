@@ -242,6 +242,28 @@ void main() {
     expect(state.failure, ReceiptSmsFailure.forbidden);
   });
 
+  test('demande gardée purgée après 72 h : retour au repos, nouvelle demande possible', () async {
+    final ProviderContainer c = phone.container!;
+    c.listen<ReceiptSmsState>(receiptSmsProvider, (_, _) {});
+    c.read(receiptSmsProvider.notifier).open(_rideId);
+    phone.offline = true;
+    await c.read(receiptSmsProvider.notifier).send();
+    await _settle();
+    expect(c.read(receiptSmsProvider).phase, ReceiptSmsPhase.kept);
+
+    phone.now = phone.now.add(const Duration(hours: 73));
+    await phone.outbox.process();
+    await _settle();
+
+    expect(await phone.outbox.pendingCount(), 0);
+    expect(c.read(receiptSmsProvider).phase, ReceiptSmsPhase.idle);
+
+    phone.offline = false;
+    await c.read(receiptSmsProvider.notifier).send();
+    expect(c.read(receiptSmsProvider).phase, ReceiptSmsPhase.sent);
+    expect(phone.smsKeys, hasLength(2));
+  });
+
   test('une demande retenue ne retarde pas l\'alerte de sécurité', () async {
     phone.problem = (503, 'SERVICE_UNAVAILABLE');
     await phone.sender.send(_rideId);

@@ -155,13 +155,28 @@ class ReceiptSmsController extends Notifier<ReceiptSmsState> {
   }
 
   void _onKept(ReceiptSmsKept? kept) {
-    // Une demande sortie de la file est dite par son résultat définitif.
-    if (kept == null || state.phase == ReceiptSmsPhase.sending) return;
-    if (_settled.containsKey(kept.idempotencyKey)) return;
+    if (state.phase == ReceiptSmsPhase.sending) return;
+    if (kept == null) {
+      _onGone();
+      return;
+    }
+    final ReceiptSmsResult? settled = _settled[kept.idempotencyKey];
+    // Résultat déjà appliqué à la demande suivie : un événement en retard ne change rien.
+    if (settled != null && _key == kept.idempotencyKey) return;
     _key = kept.idempotencyKey;
     final String? rideId = state.rideId;
     if (rideId != null) _rideOfKey[kept.idempotencyKey] = rideId;
-    _apply(kept);
+    // Demande retrouvée dont le résultat est arrivé avant elle : rattachée, puis appliqué.
+    _apply(settled ?? kept);
+  }
+
+  /// La demande gardée a quitté la file sans résultat connu (âge maximal dépassé) : retour au
+  /// repos, le passager peut la refaire. La clé reste suivie, un résultat encore en route est
+  /// appliqué. En fin de session, c'est [endSession] qui décide.
+  void _onGone() {
+    if (state.phase != ReceiptSmsPhase.kept) return;
+    if (receiptUserId(ref.read(sessionControllerProvider)) != state.ownerId) return;
+    state = ReceiptSmsState(rideId: state.rideId, ownerId: state.ownerId);
   }
 
   void _onOutcome(ReceiptSmsOutcome outcome) {

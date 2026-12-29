@@ -153,6 +153,54 @@ void main() {
     expect(sms.sent, hasLength(1));
   });
 
+  testWidgets('demande gardée disparue sans résultat : bouton de nouveau là', (
+    WidgetTester tester,
+  ) async {
+    sms.stored = const ReceiptSmsKept('k-1', ReceiptSmsWait.offline);
+    await open(tester);
+    expect(find.byKey(smsKey), findsNothing);
+
+    sms.kept.add(null);
+    await pumpFrames(tester);
+    expect(find.byKey(smsKeptKey), findsNothing);
+    expect(find.byKey(smsKey), findsOneWidget);
+
+    await ask(tester);
+    expect(sms.sent, <String>[rideId]);
+  });
+
+  testWidgets('sortie de la file vue avant le résultat : le résultat est appliqué', (
+    WidgetTester tester,
+  ) async {
+    sms.stored = const ReceiptSmsKept('k-1', ReceiptSmsWait.pending);
+    await open(tester);
+
+    sms.kept.add(null);
+    await pumpFrames(tester);
+    sms.results.add((idempotencyKey: 'k-1', result: const ReceiptSmsSent(null)));
+    await pumpFrames(tester);
+
+    expect(find.text(fr.receiptSmsSentNoNumber), findsOneWidget);
+    expect(find.byKey(smsKey), findsNothing);
+  });
+
+  testWidgets('résultat arrivé avant la demande retrouvée : appliqué, pas de seconde demande', (
+    WidgetTester tester,
+  ) async {
+    sms
+      ..stored = const ReceiptSmsKept('k-1', ReceiptSmsWait.pending)
+      ..watchGate = Completer<void>();
+    await open(tester);
+    sms.results.add((idempotencyKey: 'k-1', result: const ReceiptSmsSent(null)));
+    await pumpFrames(tester);
+    sms.watchGate!.complete();
+    await pumpFrames(tester);
+
+    expect(find.text(fr.receiptSmsSentNoNumber), findsOneWidget);
+    expect(find.byKey(smsKey), findsNothing);
+    expect(sms.sent, isEmpty);
+  });
+
   testWidgets('résultat arrivé avant le retour de l\'envoi : il n\'est pas perdu', (
     WidgetTester tester,
   ) async {
