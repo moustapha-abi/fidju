@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,7 +59,7 @@ Future<void> _shoot(WidgetTester tester, String name) async {
   await _png(tester, '$name-bas');
 }
 
-const Map<double, String> _scales = <double, String>{1: '100', 1.3: '130', 2: '200'};
+const List<(double, String)> _scales = <(double, String)>[(1, '100'), (1.3, '130'), (2, '200')];
 
 void main() {
   // Aucune bannière de débogage sur les captures.
@@ -91,10 +90,7 @@ void main() {
     await _shoot(tester, '00-accueil-entree-compte-100');
   });
 
-  for (final MapEntry<double, String> scale in _scales.entries) {
-    final double s = scale.key;
-    final String x = scale.value;
-
+  for (final (double s, String x) in _scales) {
     testWidgets('capture : compte, $x %', (WidgetTester tester) async {
       await pumpAccountApp(tester, AccountRig(), textScale: s);
       await openAccount(tester);
