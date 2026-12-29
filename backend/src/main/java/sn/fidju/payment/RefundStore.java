@@ -15,18 +15,23 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Dépôt interne des remboursements ({@code payment_refunds}, {@code payment_refund_journal} et les cumuls de
- * {@code payments}, migration V74), dans la transaction en cours. Les écritures d'un paiement se font sous le verrou de
- * sa course. Motif et détail : jamais dans les journaux applicatifs ; le motif est recopié au journal d'audit à la
- * création.
+ * {@code payments}, migrations V74 et V79), dans la transaction en cours. Les écritures d'un paiement se font sous le
+ * verrou de sa course. Motif, détail et commentaire : jamais dans les journaux applicatifs ; au journal d'audit, le motif est
+ * recopié à la création et le commentaire à la saisie de l'issue.
  */
 @Repository
 class RefundStore {
 
-    private static final String COLUMNS = "id, payment_id, ride_id, method, mode, status, amount_xof, reason,"
+    private static final String INSERTED_COLUMNS = "id, payment_id, ride_id, method, mode, status, amount_xof, reason,"
             + " manual_details, provider_reference, failure_reason, unconfirmed_reason, provider_answered,"
             + " requested_by_user_id, requested_by_role, created_at, completed_at";
 
-    private static final String INSERT = "INSERT INTO fidju.payment_refunds (" + COLUMNS + ") VALUES (:id,"
+    /** Colonnes lues : celles de la création, puis celles du suivi par le support, vides à la création. */
+    private static final String COLUMNS = INSERTED_COLUMNS
+            + ", support_check_required_at, outcome_recorded_by_user_id, outcome_recorded_by_role, outcome_comment";
+
+    private static final String INSERT = "INSERT INTO fidju.payment_refunds (" + INSERTED_COLUMNS
+            + ") VALUES (:id,"
             + " :paymentId, :rideId, :method, :mode, :status, :amountXof, :reason, :manualDetails, :providerReference,"
             + " :failureReason, :unconfirmedReason, :providerAnswered, :requestedByUserId, :requestedByRole,"
             + " :createdAt, :completedAt)";
@@ -36,7 +41,9 @@ class RefundStore {
     private static final String SAVE_OUTCOME = "UPDATE fidju.payment_refunds SET status = :status,"
             + " provider_reference = :providerReference, failure_reason = :failureReason,"
             + " unconfirmed_reason = :unconfirmedReason, provider_answered = :providerAnswered,"
-            + " completed_at = :completedAt WHERE id = :id AND status IN ('PENDING', 'UNCONFIRMED')";
+            + " completed_at = :completedAt, outcome_recorded_by_user_id = :outcomeRecordedByUserId,"
+            + " outcome_recorded_by_role = :outcomeRecordedByRole, outcome_comment = :outcomeComment"
+            + " WHERE id = :id AND status IN ('PENDING', 'UNCONFIRMED')";
 
     private static final String INTERRUPT = "UPDATE fidju.payment_refunds SET status = 'UNCONFIRMED',"
             + " unconfirmed_reason = 'CALL_INTERRUPTED'"
@@ -51,6 +58,12 @@ class RefundStore {
             + " ride_id, mode, status, amount_xof, reason, cause, actor_user_id, actor_role, occurred_at)"
             + " VALUES (:id, :refundId, :paymentId, :rideId, :mode, :status, :amountXof, :reason, :cause,"
             + " :actorUserId, :actorRole, :occurredAt)";
+
+    private static final String JOURNAL_OUTCOME = "INSERT INTO fidju.payment_refund_journal (id, refund_id,"
+            + " payment_id, ride_id, mode, status, amount_xof, cause, actor_user_id, actor_role, occurred_at,"
+            + " provider_reference, outcome_comment, previous_unconfirmed_reason)"
+            + " VALUES (:id, :refundId, :paymentId, :rideId, :mode, :status, :amountXof, :cause, :actorUserId,"
+            + " :actorRole, :occurredAt, :providerReference, :outcomeComment, :previousUnconfirmedReason)";
 
     private static final String SUCCEEDED_OF_RIDE = SELECT
             + " WHERE ride_id = :rideId AND status = 'SUCCEEDED' ORDER BY completed_at, id";
@@ -129,6 +142,28 @@ class RefundStore {
                 .addValue("occurredAt", utc(occurredAt), Types.TIMESTAMP_WITH_TIMEZONE));
     }
 
+    /**
+     * Écrit la ligne du journal d'audit d'une issue notée par le support : auteur, issue, référence chez Wave,
+     * commentaire et dernière cause « à vérifier ».
+     */
+    void journalOutcome(UUID id, StoredRefund refund, RefundUnconfirmedReason previous) {
+        jdbc.update(JOURNAL_OUTCOME, new MapSqlParameterSource()
+                .addValue("id", id, Types.OTHER)
+                .addValue("refundId", refund.id(), Types.OTHER)
+                .addValue("paymentId", refund.paymentId(), Types.OTHER)
+                .addValue("rideId", refund.rideId(), Types.OTHER)
+                .addValue("mode", refund.mode().name())
+                .addValue("status", refund.status().name())
+                .addValue("amountXof", refund.amountXof())
+                .addValue("cause", refund.failureReason(), Types.VARCHAR)
+                .addValue("actorUserId", refund.outcomeRecordedByUserId(), Types.OTHER)
+                .addValue("actorRole", refund.outcomeRecordedByRole())
+                .addValue("occurredAt", utc(refund.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("providerReference", refund.providerReference(), Types.VARCHAR)
+                .addValue("outcomeComment", refund.outcomeComment())
+                .addValue("previousUnconfirmedReason", previous.name()));
+    }
+
     Optional<StoredRefund> findById(UUID id) {
         return jdbc
                 .query(
@@ -189,12 +224,16 @@ class RefundStore {
                         refund.unconfirmedReason() == null ? null : refund.unconfirmedReason().name(),
                         Types.VARCHAR)
                 .addValue("providerAnswered", refund.providerAnswered())
-                .addValue("completedAt", utc(refund.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("completedAt", utc(refund.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("outcomeRecordedByUserId", refund.outcomeRecordedByUserId(), Types.OTHER)
+                .addValue("outcomeRecordedByRole", refund.outcomeRecordedByRole(), Types.VARCHAR)
+                .addValue("outcomeComment", refund.outcomeComment(), Types.VARCHAR);
     }
 
     private static StoredRefund refund(ResultSet row) throws SQLException {
         String unconfirmed = row.getString("unconfirmed_reason");
         OffsetDateTime completed = row.getObject("completed_at", OffsetDateTime.class);
+        OffsetDateTime supportCheck = row.getObject("support_check_required_at", OffsetDateTime.class);
         return new StoredRefund(
                 row.getObject("id", UUID.class),
                 row.getObject("payment_id", UUID.class),
@@ -212,7 +251,11 @@ class RefundStore {
                 row.getObject("requested_by_user_id", UUID.class),
                 row.getString("requested_by_role"),
                 row.getObject("created_at", OffsetDateTime.class).toInstant(),
-                completed == null ? null : completed.toInstant());
+                completed == null ? null : completed.toInstant(),
+                supportCheck == null ? null : supportCheck.toInstant(),
+                row.getObject("outcome_recorded_by_user_id", UUID.class),
+                row.getString("outcome_recorded_by_role"),
+                row.getString("outcome_comment"));
     }
 
     private static OffsetDateTime utc(Instant instant) {

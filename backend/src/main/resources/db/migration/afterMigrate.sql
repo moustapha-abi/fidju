@@ -523,6 +523,20 @@ BEGIN
 END
 $$;
 
+-- Saisie de l'issue d'un remboursement par le support (L1-PAY-03, V79) : colonnes de l'issue ajoutées à celles que
+-- fidju_app réécrit. Bloc à part, conditionné à la colonne, pour une base migrée en deçà de V79.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = '${flyway:defaultSchema}' AND table_name = 'payment_refunds'
+            AND column_name = 'support_check_required_at') THEN
+        GRANT UPDATE (support_check_required_at, outcome_recorded_by_user_id, outcome_recorded_by_role, outcome_comment)
+            ON TABLE "${flyway:defaultSchema}".payment_refunds TO fidju_app;
+    END IF;
+END
+$$;
+
 -- Essais de code promotionnel refusés (V75, limite par compte sur createPriceEstimate.promoCode). Une ligne est écrite
 -- une fois et jamais modifiée : fidju_app garde SELECT, INSERT et DELETE (effacement des essais sortis de la période),
 -- perd UPDATE et TRUNCATE. Retrait conditionnel, pour une base migrée en deçà de V75.

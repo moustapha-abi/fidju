@@ -84,9 +84,11 @@ class PaymentProblemHandler {
     public ResponseEntity<Map<String, Object>> invalidParameter(
             MethodArgumentTypeMismatchException e, HttpServletRequest request) {
         if (e.getParameter().hasParameterAnnotation(PathVariable.class)) {
-            PaymentException notFound = "rideId".equals(e.getName())
-                    ? PaymentException.rideNotFound()
-                    : PaymentException.paymentNotFound();
+            PaymentException notFound = switch (e.getName()) {
+                case "rideId" -> PaymentException.rideNotFound();
+                case "refundId" -> PaymentException.refundNotFound();
+                default -> PaymentException.paymentNotFound();
+            };
             return problem(notFound.code(), notFound.getMessage(), null, request);
         }
         return problem(

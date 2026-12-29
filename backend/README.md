@@ -1240,7 +1240,11 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 | --- | --- |
 | `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
 
-Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
+Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, alerte `REFUND_UNCONFIRMED`, notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
+
+#### Issue notée par le support (migration V79 ; contrat 3.38.0)
+
+`recordRefundOutcome` (`POST /api/v1/refunds/{refundId}/outcome`), rôle `SUPPORT` seul, `Idempotency-Key` facultatif : `SUCCEEDED` (référence chez Wave obligatoire) ou `FAILED` (montant libéré), commentaire obligatoire, sous le même verrou qu'une réponse de Wave, sans appel à Wave. Ouverte seulement pour un remboursement `UNCONFIRMED` dont `support_check_required_at` est renseigné. Tant que le renvoi par le cœur n'est pas réalisé, rien ne le renseigne : la route répond `409 REFUND_OUTCOME_NOT_ALLOWED`. Journal d'audit : auteur, issue, référence, commentaire et dernière cause « à vérifier ».
 
 ## Module Attribution (`sn.fidju.dispatch`)
 

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Règles de {@code createRefund} et choix de la passerelle de remboursement. */
+/** Règles de {@code createRefund} et de {@code recordRefundOutcome}, choix de la passerelle de remboursement. */
 class RefundRulesTests {
 
     private static final UUID PAYMENT = UUID.randomUUID();
@@ -52,6 +52,24 @@ class RefundRulesTests {
     }
 
     @Test
+    void theOutcomeTextLimitsAreThoseOfTheContract() {
+        String comment = "é".repeat(RefundRules.TEXT_MAX_LENGTH);
+        String reference = "r".repeat(RefundRules.PROVIDER_REFERENCE_MAX_LENGTH);
+
+        assertThat(outcome("SUCCEEDED", comment, reference).providerReference()).isEqualTo(reference);
+        assertThatThrownBy(() -> outcome("SUCCEEDED", comment + "é", reference))
+                .isInstanceOf(PaymentException.class);
+        assertThatThrownBy(() -> outcome("SUCCEEDED", comment, reference + "r"))
+                .isInstanceOf(PaymentException.class);
+    }
+
+    @Test
+    void theOutcomeOrderShowsNoFreeTextInItsStringForm() {
+        assertThat(outcome("SUCCEEDED", "Commentaire libre", "ref-wave").toString())
+                .doesNotContain("Commentaire libre", "ref-wave");
+    }
+
+    @Test
     void theGatewayIsClosedUnlessTheStubIsChosen() {
         assertThat(WaveRefundConfiguration.gateway("", "wave").isAvailable()).isFalse();
         assertThat(WaveRefundConfiguration.gateway("fake", "fake")).isInstanceOf(FakeWaveRefundGateway.class);
@@ -73,6 +91,10 @@ class RefundRulesTests {
         assertThat(stub.refund(refund, FakeWaveCheckoutGateway.SESSION_PREFIX + PAYMENT))
                 .isEqualTo(new WaveRefundGateway.Outcome.Succeeded(FakeWaveRefundGateway.REFERENCE_PREFIX + refund));
         assertThat(stub.refund(refund, "cos-reelle")).isEqualTo(new WaveRefundGateway.Outcome.NotSent());
+    }
+
+    private static RefundOutcomeOrder outcome(String outcome, String comment, String reference) {
+        return RefundRules.outcomeOrder(PAYMENT, new RefundOutcomeRequest(outcome, comment, reference));
     }
 
     private static RefundRequest body(long amount, String reason, String mode, String details) {
