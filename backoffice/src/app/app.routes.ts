@@ -25,6 +25,8 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
     import('./pages/safety-settings/safety-settings').then((m) => m.SafetySettingsPage),
   'parametres-suivi': () =>
     import('./pages/tracking-settings/tracking-settings').then((m) => m.TrackingSettingsPage),
+  'parametres-chauffeurs': () =>
+    import('./pages/driver-settings/driver-settings').then((m) => m.DriverSettingsPage),
   comptes: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
   support: () =>
     import('./pages/account-deletions/account-deletions').then((m) => m.AccountDeletions),

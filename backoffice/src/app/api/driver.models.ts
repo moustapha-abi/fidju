@@ -290,3 +290,31 @@ export type CashPaymentLine = Pick<
 export interface CashHandoverPaymentPage extends PageInfo {
   items: CashPaymentLine[];
 }
+
+/**
+ * `components.schemas.DriverSettings` : deux entiers `int32`, tous les deux obligatoires. Le contrat
+ * ne fixe aucune valeur par défaut ni aucune borne haute métier.
+ */
+export interface DriverSettings {
+  /** Préavis de l'alerte d'expiration du permis, en jours. */
+  licenseExpiryNoticeDays: number;
+  /** Écart admis entre l'ouverture du service et le créneau planifié, en minutes. */
+  plannedShiftToleranceMinutes: number;
+}
+
+/** Bornes du contrat : `minimum` de chaque champ et `format: int32`. */
+export const DRIVER_SETTINGS_LIMITS = {
+  licenseExpiryNoticeDaysMin: 1,
+  plannedShiftToleranceMinutesMin: 0,
+  max: 2_147_483_647,
+} as const;
+
+/** Réponse de `updateDriverSettings` et indication d'un rejeu de la réponse mémorisée. */
+export interface DriverSettingsSaved {
+  readonly settings: DriverSettings;
+  /**
+   * En-tête `Idempotent-Replayed: true` : réponse mémorisée de la requête d'origine, dont les
+   * valeurs ne sont pas forcément celles en vigueur : l'écran les relit par `GET`.
+   */
+  readonly replayed: boolean;
+}
