@@ -337,6 +337,9 @@ class SecurityConfiguration {
     /** Annulation d'une course ({@code cancelRide}). */
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
 
+    /** Lien de partage du trajet ({@code createRideShareLink}, L1-RID-04) : {@code x-roles: [PASSENGER]}. */
+    static final String RIDE_SHARE_LINK_PATH = "/api/v1/rides/*/share-links";
+
     /**
      * Transitions du chauffeur ({@code markRideArrived}, {@code startRide} et {@code completeRide}, L1-RID-04) :
      * {@code x-roles: [DRIVER]}.
@@ -665,6 +668,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.POST, RIDE_SHARE_LINK_PATH).hasRole(Role.PASSENGER.name())
                         // Propositions de course au chauffeur (x-roles [DRIVER]) : refus au filtre des autres rôles, avant
                         // toute lecture de l'en-tête Idempotency-Key ou du corps (même principe que C57).
                         .requestMatchers(DISPATCH_OFFER_PATHS).hasRole(Role.DRIVER.name())

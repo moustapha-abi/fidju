@@ -419,6 +419,14 @@ fidju:
       # Valeur technique, pas une règle métier : le délai d'attente du paiement est le paramètre d'administration
       # mobilePaymentTimeoutSeconds, sans valeur par défaut. Le message part au plus tard un intervalle après l'échéance.
       interval: ${FIDJU_RIDE_PAYMENT_TIMEOUT_INTERVAL:5s}
+    # Partage du trajet (L1-RID-04). Validité : 2 h, décidée. Adresse de la page (avec {token}) et plafonds : non
+    # décidés, aucune valeur ; tant qu'un seul manque, createRideShareLink répond 429 RATE_LIMITED.
+    share-link:
+      validity: ${FIDJU_RIDE_SHARE_LINK_VALIDITY:2h}
+      url-template: ${FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE:}
+      max-links-per-ride: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_RIDE:}
+      max-links-per-passenger: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_PASSENGER:}
+      limit-window: ${FIDJU_RIDE_SHARE_LINK_LIMIT_WINDOW:}
   notification:
     # Notifications push des étapes d'une course (L1-NOT-01, partie 2). Détail : backend/README.md, « Notifications push
     # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, admis dans le seul profil dev ; hors dev il se replie sur aucun envoi),
@@ -432,6 +440,8 @@ fidju:
         credentials-file: ${FIDJU_NOTIFICATION_PUSH_FCM_CREDENTIALS_FILE:}
         api-base-url: ${FIDJU_NOTIFICATION_PUSH_FCM_API_BASE_URL:https://fcm.googleapis.com}
     sms:
+      # Texte du SMS du lien de partage (L1-RID-04), avec {url}, sans accent. Non décidé : sans lui, aucun SMS de partage.
+      share-link-text: ${FIDJU_NOTIFICATION_SMS_SHARE_LINK_TEXT:}
       # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou
       # « lafricamobile » (adaptateur réel, paramètres fidju.notification.sms.lafricamobile.*, variables
       # FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_*, voir ci-dessous et backend/README.md, « Adaptateur LAfricaMobile »).
