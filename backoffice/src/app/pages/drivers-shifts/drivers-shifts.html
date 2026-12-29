@@ -3,6 +3,9 @@
   <p class="page-intro">{{ 'shifts.intro' | translate }}</p>
 </header>
 
+<!-- Alertes du dossier et de l'activité des chauffeurs (L1-DRV-03, L1-DRV-04) -->
+<fj-driver-alerts />
+
 <!-- Planning des services : gestionnaire de flotte et administrateur (L1-DRV-04) -->
 @if (canPlan()) {
   <fj-planned-shifts

@@ -26,6 +26,8 @@ const INTRO_TYPES: readonly AlertType[] = [
   'MAINTENANCE_DUE',
   'SAFETY',
   'OUT_OF_ZONE',
+  'DRIVER_LICENSE_EXPIRING',
+  'OFF_SCHEDULE_SHIFT',
 ];
 
 /**
