@@ -87,6 +87,104 @@ describe('Modification d’une pièce', () => {
     second.flush(driverDocument());
   });
 
+  async function connection(online: boolean): Promise<void> {
+    fixture.componentRef.setInput('online', online);
+    await fixture.whenStable();
+  }
+
+  async function send(): Promise<void> {
+    await type('#edit-number', 'DEMO-PERMIS-0170');
+    save().click();
+  }
+
+  async function refuse(status: number, code: string): Promise<string | null> {
+    const request = http.expectOne(URL);
+    request.flush(problem(status, code), { status, statusText: code });
+    await fixture.whenStable();
+    return request.request.headers.get('Idempotency-Key');
+  }
+
+  it('n’envoie qu’une demande sur un double clic, et ne se ferme pas pendant l’envoi', async () => {
+    await open();
+    const busy = vi.fn();
+    fixture.componentInstance.busy.subscribe(busy);
+    await send();
+    save().click();
+    const request = http.expectOne(URL);
+    expect(busy).toHaveBeenLastCalledWith(true);
+    request.flush(driverDocument());
+    expect(busy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('sans réseau, n’envoie rien et garde la saisie', async () => {
+    await open();
+    await type('#edit-number', 'DEMO-PERMIS-0170');
+    await connection(false);
+    expect(save().disabled).toBe(true);
+    expect(text()).toContain('La modification n’est pas possible.');
+    find('form')!.dispatchEvent(new Event('submit'));
+    http.expectNone(URL);
+    expect(find<HTMLInputElement>('#edit-number')!.value).toBe('DEMO-PERMIS-0170');
+  });
+
+  it('envoi non confirmé puis réseau coupé : dit que le renvoi n’est pas possible', async () => {
+    await open();
+    await send();
+    http.expectOne(URL).error(new ProgressEvent('error'));
+    await connection(false);
+    expect(text()).toContain(
+      'Le renvoi n’est pas possible. La demande est gardée tant que ce volet reste ouvert.',
+    );
+    expect(save().disabled).toBe(true);
+
+    await connection(true);
+    expect(save().disabled).toBe(false);
+    expect(text()).not.toContain('Le renvoi n’est pas possible.');
+  });
+
+  it.each([
+    [409, 'CONFLICT'],
+    [422, 'VALIDATION_ERROR'],
+  ])('affiche un refus %i et prend une nouvelle clé au renvoi', async (status, code) => {
+    await open();
+    await send();
+    const first = await refuse(status, code);
+    expect(find('fj-error-alert .alert-error')).not.toBeNull();
+    expect(text()).not.toContain('Modification non confirmée');
+
+    save().click();
+    expect(await refuse(status, code)).not.toBe(first);
+  });
+
+  it('garde la clé tant que la première demande est en cours de traitement', async () => {
+    await open();
+    await send();
+    const first = await refuse(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS');
+    save().click();
+    expect(await refuse(500, 'INTERNAL_ERROR')).toBe(first);
+  });
+
+  it('rattache le refus d’expiration obligatoire du serveur au champ', async () => {
+    await open();
+    await send();
+    await refuse(422, 'DOCUMENT_EXPIRY_REQUIRED');
+    expect(find('#edit-expires-error')?.textContent).toContain(
+      'La date d’expiration est obligatoire pour le permis.',
+    );
+  });
+
+  it.each([
+    [401, 'UNAUTHENTICATED'],
+    [403, 'FORBIDDEN'],
+  ])('remonte un %i à la page', async (status, code) => {
+    await open();
+    const denied = vi.fn();
+    fixture.componentInstance.denied.subscribe(denied);
+    await send();
+    await refuse(status, code);
+    expect(denied).toHaveBeenCalledOnce();
+  });
+
   it('dit qu’une pièce supprimée entre-temps est introuvable', async () => {
     await open();
     await type('#edit-number', 'X');
@@ -97,5 +195,8 @@ describe('Modification d’une pièce', () => {
     });
     await fixture.whenStable();
     expect(find('[data-testid="edit-gone"]')?.classList).toContain('alert-info');
+
+    await connection(false);
+    expect(find<HTMLButtonElement>('[data-testid="edit-refresh"]')!.disabled).toBe(true);
   });
 });

@@ -246,7 +246,7 @@
                   type="button"
                   class="btn btn-link"
                   [attr.aria-label]="
-                    (replaced ? 'bo.dc.consulterRemplaceeAria' : 'bo.dc.actionAria')
+                    'bo.dc.actionAria'
                       | translate
                         : {
                             action: ('bo.dc.modifier' | translate),
@@ -350,6 +350,7 @@
         <fj-document-view
           [driverId]="driverId()"
           [documentId]="view.document.id"
+          [online]="online()"
           (showingFile)="fileShown.set($event)"
           (edit)="edit($event, true)"
           (remove)="remove($event)"

@@ -27,7 +27,21 @@
       }
     </div>
     @if (state.error.status === 404) {
-      <button type="button" class="btn btn-primary" data-doc-refresh (click)="refresh.emit()">
+      @if (!online()) {
+        <div class="alert alert-info" role="status">
+          <p class="alert-text">
+            <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+            {{ 'bo.dc.horsReseauAffiche' | translate }}
+          </p>
+        </div>
+      }
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-doc-refresh
+        [disabled]="!online()"
+        (click)="refresh.emit()"
+      >
         {{ 'bo.dc.f.actualiser' | translate }}
       </button>
     } @else {

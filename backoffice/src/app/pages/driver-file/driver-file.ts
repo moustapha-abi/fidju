@@ -102,7 +102,7 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
   styleUrls: ['../drivers-shifts/drivers-shifts.css', './driver-file.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(window:online)': 'online.set(true)',
+    '(window:online)': 'reconnected()',
     '(window:offline)': 'online.set(false)',
   },
 })
@@ -207,9 +207,13 @@ export class DriverFile implements OnChanges {
   protected closeView(): void {
     this.panel.set(null);
     this.panelBusy.set(false);
-    if (this.stale) {
-      this.stale = false;
-      this.load();
+    this.reloadIfStale();
+  }
+
+  protected reconnected(): void {
+    this.online.set(true);
+    if (!this.panel()) {
+      this.reloadIfStale();
     }
   }
 
@@ -278,6 +282,14 @@ export class DriverFile implements OnChanges {
         return 'bo.dc.refusTitre';
       default:
         return 'bo.dc.erreurTitre';
+    }
+  }
+
+  /** Sans réseau, le dossier déjà lu reste affiché : la relecture attend le retour du réseau. */
+  private reloadIfStale(): void {
+    if (this.stale && this.online()) {
+      this.stale = false;
+      this.load();
     }
   }
 

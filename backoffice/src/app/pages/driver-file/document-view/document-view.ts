@@ -49,6 +49,7 @@ type FileAction = 'show' | 'download';
 export class DocumentView implements OnInit {
   readonly driverId = input.required<Uuid>();
   readonly documentId = input.required<Uuid>();
+  readonly online = input(true);
   readonly denied = output<ApiError>();
   /** La pièce n'existe plus : la liste de la page est à relire. */
   readonly gone = output<void>();

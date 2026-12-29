@@ -323,6 +323,93 @@ describe('Dossier du chauffeur', () => {
     );
   });
 
+  const PIECE = '/api/v1/drivers/d-1/documents/doc-permis';
+
+  async function startDelete(): Promise<void> {
+    await render();
+    await answer([driverDocument()]);
+    rowButton('DRIVING_LICENSE', 'Supprimer').click();
+    await fixture.whenStable();
+    click('[data-testid="delete-confirm"]');
+  }
+
+  async function startEdit(): Promise<void> {
+    await render();
+    await answer([driverDocument()]);
+    rowButton('DRIVING_LICENSE', 'Modifier').click();
+    await fixture.whenStable();
+    http.expectOne(PIECE).flush(driverDocument());
+    await fixture.whenStable();
+    const number = all<HTMLInputElement>('#edit-number')[0];
+    number.value = 'DEMO-PERMIS-0170';
+    number.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    click('fj-document-edit button[type="submit"]');
+  }
+
+  it('confirme une modification après la relecture, confirmation nommée', async () => {
+    await startEdit();
+    http.expectOne(PIECE).flush(driverDocument({ documentNumber: 'DEMO-PERMIS-0170' }));
+    http.expectOne(DOCUMENTS).flush({ items: [driverDocument()], nextCursor: null });
+    await fixture.whenStable();
+
+    expect(all('fj-drawer')).toHaveLength(0);
+    const notice = all('[data-testid="file-notice"]')[0];
+    expect(text(`#${notice.getAttribute('aria-labelledby')}`)).toBe(
+      'Pièce modifiée. Les informations du permis de conduire sont à jour.',
+    );
+  });
+
+  it.each([
+    ['la modification', startEdit, 403, 'FORBIDDEN'],
+    ['la modification', startEdit, 401, 'UNAUTHENTICATED'],
+    ['la suppression', startDelete, 403, 'FORBIDDEN'],
+    ['la suppression', startDelete, 401, 'UNAUTHENTICATED'],
+  ])(
+    'un refus pendant %s ferme le volet et efface pièces et nom (%#)',
+    async (_, start, status, code) => {
+      await start();
+      http.expectOne(PIECE).flush(problem(status, code), { status, statusText: code });
+      await fixture.whenStable();
+
+      expect(all('fj-drawer')).toHaveLength(0);
+      expect(all('table')).toHaveLength(0);
+      expect(text()).not.toContain('Awa');
+      expect(text()).not.toContain('DEMO-CH-01');
+      http.expectNone(() => true);
+    },
+  );
+
+  it('fermé sans réseau après un résultat inconnu, garde le dossier et le relit au retour', async () => {
+    await startDelete();
+    http.expectOne(PIECE).error(new ProgressEvent('error'));
+    window.dispatchEvent(new Event('offline'));
+    await fixture.whenStable();
+    click('fj-drawer .drawer-head button');
+    await fixture.whenStable();
+
+    http.expectNone(DOCUMENTS);
+    expect(all('fj-drawer')).toHaveLength(0);
+    expect(all('tbody tr')).toHaveLength(3);
+    expect(all('[data-testid="file-offline"]')).toHaveLength(1);
+
+    window.dispatchEvent(new Event('online'));
+    http.expectOne(DOCUMENTS).flush({ items: [], nextCursor: null });
+    await fixture.whenStable();
+    expect(all('[data-testid="file-empty"]')).toHaveLength(1);
+  });
+
+  it('au retour du réseau, ne relit pas le dossier tant que le volet est ouvert', async () => {
+    await startDelete();
+    http.expectOne(PIECE).error(new ProgressEvent('error'));
+    window.dispatchEvent(new Event('offline'));
+    await fixture.whenStable();
+    window.dispatchEvent(new Event('online'));
+    await fixture.whenStable();
+    http.expectNone(DOCUMENTS);
+    expect(all('fj-drawer')).toHaveLength(1);
+  });
+
   it('passe de la fiche à la modification sans relire la pièce', async () => {
     await render();
     await answer([driverDocument()]);
