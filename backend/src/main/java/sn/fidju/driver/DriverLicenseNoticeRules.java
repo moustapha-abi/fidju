@@ -29,8 +29,8 @@ final class DriverLicenseNoticeRules {
     }
 
     /**
-     * Préavis jamais saisi : question ouverte 121 du contrat, non tranchée. Appliqué ici, l'option B recommandée par
-     * l'architecte (permis expiré seulement). Option A (aucune alerte) : rendre {@code false}.
+     * Préavis jamais saisi : question 121 du contrat, option B retenue par le product owner titulaire le 29 décembre
+     * 2026 (alerte pour un permis déjà expiré seulement).
      */
     private static boolean needsAlertWithoutNotice(LocalDate expiresOn, LocalDate today) {
         return expiresOn.isBefore(today);
