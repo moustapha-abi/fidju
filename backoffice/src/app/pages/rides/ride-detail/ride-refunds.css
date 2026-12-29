@@ -1,0 +1,50 @@
+/* Cartes des remboursements : mêmes cartes que les paiements ; textes longs sur toute la largeur. */
+.refund-rows .recap-item {
+  justify-content: space-between;
+}
+
+.refund-action {
+  align-self: flex-start;
+}
+
+/* « À vérifier » : avertissement de la charte (#6E5200 sur jaune clair, AA), avec la cause en clair. */
+.refund-check {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.refund-check p {
+  margin: 0;
+}
+
+.refund-check-title {
+  color: var(--fj-on-yellow-light);
+  font-weight: 700;
+}
+
+.refund-PENDING,
+.refund-UNCONFIRMED {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.refund-SUCCEEDED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.refund-FAILED {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+}
+
+.refund-unknown {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}

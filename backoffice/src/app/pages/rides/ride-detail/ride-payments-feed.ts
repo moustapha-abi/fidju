@@ -52,6 +52,7 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
   const completedAt = raw['completedAt'];
   const amountDueXof = raw['amountDueXof'];
   const channel = raw['channel'];
+  const pendingRefundAmountXof = raw['pendingRefundAmountXof'];
   return {
     id,
     rideId,
@@ -67,6 +68,7 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
         : null,
     // Champ optionnel : une valeur invalide est omise, sans rejeter le paiement.
     ...(safeInteger(amountDueXof) || amountDueXof === null ? { amountDueXof } : {}),
+    ...(safeInteger(pendingRefundAmountXof) ? { pendingRefundAmountXof } : {}),
     // Canal : toute chaîne est gardée (une valeur inconnue est tolérée à l'affichage).
     ...(typeof channel === 'string' ? { channel } : {}),
     ...(channel === 'MERCHANT_QR_DECLARATION' ? declarationFields(raw) : {}),

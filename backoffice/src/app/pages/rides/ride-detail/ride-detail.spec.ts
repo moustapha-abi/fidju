@@ -9,6 +9,7 @@ import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
+import { payment } from '../../../../testing/payment-fixtures';
 import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RideCancellationInfo } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
@@ -889,5 +890,42 @@ describe('Courses : détail d’une course', () => {
       expectGetRide(ONGOING.id).flush(ONGOING);
       await settle();
     });
+  });
+
+  it('garde le volet ouvert pendant l’envoi d’un remboursement (L1-PAY-03)', async () => {
+    const paid = { ...ONGOING, status: 'PAYEE' as const, paymentStatus: 'SUCCEEDED' as const };
+    await render([paid], ['SUPPORT']);
+    opener(paid.id).click();
+    await settle();
+    expectGetRide(paid.id).flush(paid);
+    await settle();
+    http
+      .expectOne((r) => r.url === `${RIDES_URL}/${paid.id}/payments`)
+      .flush({
+        items: [payment({ id: 'p-1', rideId: paid.id, method: 'CASH', status: 'SUCCEEDED' })],
+        nextCursor: null,
+      });
+    http.expectOne((r) => r.url === '/api/v1/refunds').flush({ items: [], nextCursor: null });
+    await settle();
+
+    const press = async (id: string) => {
+      root.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click();
+      await settle();
+    };
+    await press('ride-payment-refund');
+    for (const id of ['refund-reason', 'refund-details']) {
+      const field = root.querySelector<HTMLTextAreaElement>(`#${id}`)!;
+      field.value = 'Texte démo';
+      field.dispatchEvent(new Event('input'));
+    }
+    await settle();
+    await press('refund-check');
+    await press('refund-send');
+
+    const close = drawer().querySelector<HTMLButtonElement>('.drawer-head button')!;
+    expect(close.disabled).toBe(true);
+    http.expectOne('/api/v1/payments/p-1/refunds').flush({}, { status: 500, statusText: 'x' });
+    await settle();
+    expect(close.disabled).toBe(false);
   });
 });

@@ -6,6 +6,12 @@ import {
   Payment,
   PaymentChannel,
 } from '../../api/payment.models';
+import {
+  Refund,
+  REFUND_MODES,
+  REFUND_STATUSES,
+  REFUND_UNCONFIRMED_REASONS,
+} from '../../api/refund.models';
 import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
 import { BackofficeRole } from '../../auth/roles';
 
@@ -44,6 +50,84 @@ export const RIDE_PAYMENT_ROLES: readonly BackofficeRole[] = [
  * portait par erreur.
  */
 export const RIDE_PAYMENT_REASON_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
+
+/** Rôles de `createRefund` et de `listRefunds` (`x-roles`). */
+export const RIDE_REFUND_ROLES: readonly BackofficeRole[] = ['SUPPORT', 'ADMIN'];
+
+/** Ce qui interdit une nouvelle demande de remboursement sur un paiement réussi. */
+export type RefundBlock = 'unconfirmed' | 'pending' | 'unknownStatus' | 'refunded' | 'reserved';
+
+/**
+ * Remboursement total seulement : un remboursement réussi, en attente, à vérifier ou d'un statut
+ * inconnu du client interdit toute nouvelle demande, qu'il soit lu dans l'historique ou dans les
+ * montants du paiement. `null` : rien ne s'y oppose.
+ */
+export function ridePaymentRefundBlock(
+  payment: Payment,
+  refunds: readonly Refund[],
+): RefundBlock | null {
+  const statuses: readonly string[] = refunds
+    .filter((refund) => refund.paymentId === payment.id)
+    .map((refund) => refund.status);
+  if (statuses.includes('UNCONFIRMED')) {
+    return 'unconfirmed';
+  }
+  if (statuses.includes('PENDING')) {
+    return 'pending';
+  }
+  if (statuses.some((status) => !(REFUND_STATUSES as readonly string[]).includes(status))) {
+    return 'unknownStatus';
+  }
+  if (statuses.includes('SUCCEEDED') || payment.refundedAmountXof > 0) {
+    return 'refunded';
+  }
+  return (payment.pendingRefundAmountXof ?? 0) > 0 ? 'reserved' : null;
+}
+
+/** Paiement réussi d'un montant exact : le seul qui se rembourse (`409 REFUND_NOT_ALLOWED`). */
+export function isRefundablePayment(payment: Payment): boolean {
+  return payment.status === 'SUCCEEDED' && (exactXof(payment.amountXof) ?? 0) > 0;
+}
+
+/**
+ * `mode: PROVIDER` n'est proposé que pour un paiement Wave en ligne : espèces et QR du marchand se
+ * tracent à la main (`createRefund`).
+ */
+export function canRefundThroughProvider(payment: Payment): boolean {
+  return payment.method === 'WAVE' && ridePaymentChannel(payment) === 'ONLINE_CHECKOUT';
+}
+
+/** Moyen du paiement remboursé, avec la déclaration par le QR du marchand à part. */
+export function rideRefundPaymentKey(payment: Pick<Payment, 'channel' | 'method'>): string {
+  return ridePaymentChannel(payment) === 'MERCHANT_QR_DECLARATION'
+    ? 'rides.detail.refunds.waveQr'
+    : ridePaymentMethodKey(payment.method);
+}
+
+export function rideRefundStatusKey(status: string): string {
+  return (REFUND_STATUSES as readonly string[]).includes(status)
+    ? `rides.detail.refunds.status.${status}`
+    : 'rides.detail.refunds.status.unknown';
+}
+
+export function rideRefundStatusClass(status: string): string {
+  return (REFUND_STATUSES as readonly string[]).includes(status)
+    ? `refund-${status}`
+    : 'refund-unknown';
+}
+
+export function rideRefundModeKey(mode: string): string {
+  return (REFUND_MODES as readonly string[]).includes(mode)
+    ? `rides.detail.refunds.mode.${mode}`
+    : 'rides.detail.refunds.mode.unknown';
+}
+
+/** Libellé de la cause « à vérifier » ; absente ou inconnue du client : « Cause non précisée ». */
+export function rideRefundUnconfirmedKey(reason: string | null | undefined): string {
+  return reason && (REFUND_UNCONFIRMED_REASONS as readonly string[]).includes(reason)
+    ? `rides.detail.refunds.unconfirmedReason.${reason}`
+    : 'rides.detail.refunds.unconfirmedReason.unknown';
+}
 
 /** Clé de traduction du statut d'un paiement ; un statut inconnu du client a un libellé fixe. */
 export function ridePaymentStatusKey(status: string): string {
