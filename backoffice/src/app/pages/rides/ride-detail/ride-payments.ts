@@ -9,6 +9,7 @@ import {
   Injector,
   input,
   OnInit,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -37,6 +38,10 @@ import {
   ridePaymentVehicleLabel,
 } from '../ride-format';
 import { reducedRestPayment, RidePaymentsFeed } from './ride-payments-feed';
+
+/** Sous un paiement : le bouton « Rembourser », ou la raison pour laquelle il n'y en a pas. */
+export type RefundOffer =
+  { readonly kind: 'offer' } | { readonly kind: 'blocked'; readonly messageKey: string };
 
 /** Taille d'une page des paiements (`limit`, de 1 à 100 dans le contrat) : une course en a peu. */
 export const RIDE_PAYMENTS_PAGE_SIZE = 50;
@@ -112,6 +117,15 @@ export class RidePayments implements OnInit {
    * section n'a que ses propres lectures.
    */
   readonly feed = input<RidePaymentsFeed | undefined>(undefined);
+  /**
+   * Remboursement d'un paiement (L1-PAY-03) : `null` ou absent, rien n'est montré sous le paiement
+   * (rôle sans l'action, course non payée).
+   */
+  readonly refundOffer = input<((payment: Payment) => RefundOffer | null) | null>(null);
+  /** « Rembourser » sur un paiement. */
+  readonly refundRequested = output<Payment>();
+  /** La première page vient d'être lue (`true`) ou se relit (`false`). */
+  readonly read = output<boolean>();
 
   private readonly paymentApi = inject(PaymentApi);
   private readonly auth = inject(AuthService);
@@ -158,13 +172,17 @@ export class RidePayments implements OnInit {
     return count === 1 ? 'rides.detail.payments.countOne' : 'rides.detail.payments.countMany';
   }
 
-  /** Première page (aussi « Réessayer » après l'échec de la première page). */
-  protected load(): void {
+  /**
+   * Première page (aussi « Réessayer » après l'échec de la première page, et la relecture demandée
+   * par la section « Remboursements »).
+   */
+  load(): void {
     this.request?.unsubscribe();
     if (!this.allowed()) {
       return;
     }
     this.state.set(INITIAL);
+    this.read.emit(false);
     this.announcement.set({ key: 'rides.detail.payments.loading' });
     this.request = this.paymentApi
       .listRidePayments(this.rideId(), { limit: RIDE_PAYMENTS_PAGE_SIZE })
@@ -173,6 +191,7 @@ export class RidePayments implements OnInit {
           // Les paiements déjà reçus par message gardent leur état s'il est plus récent (règle 4).
           this.absorb(page.items);
           this.state.set({ ...INITIAL, kind: 'loaded', nextCursor: page.nextCursor });
+          this.read.emit(true);
           this.announcement.set(this.summary(this.source().items().length));
         },
         error: (failure: unknown) => {

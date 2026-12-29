@@ -516,11 +516,9 @@ void main() {
       expect(find.text(fr.priceAmount(formatXofNumber(1500))), findsOneWidget);
       expect(find.text(fr.priceOfferFixed), findsOneWidget);
       expect(find.text('Gare routière'), findsOneWidget);
-      // Wave : le paiement n'est pas encore proposé dans l'app, la consigne dit de payer en espèces.
-      expect(
-        find.text(fr.trackingWavePending(fr.priceAmount(formatXofNumber(1500)))),
-        findsOneWidget,
-      );
+      // Wave : le paiement en ligne et le repli en espèces sont proposés (L1-PAY-02).
+      expect(find.text(fr.wavePay(fr.priceAmount(formatXofNumber(1500)))), findsOneWidget);
+      expect(find.text(fr.wavePayCash), findsOneWidget);
       expect(find.byType(StatusBanner), findsNothing);
     });
 

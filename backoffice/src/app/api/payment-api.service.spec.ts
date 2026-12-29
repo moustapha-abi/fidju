@@ -114,6 +114,34 @@ describe('PaymentApi', () => {
     });
   });
 
+  describe('remboursements', () => {
+    it('lit les remboursements d’une course (listRefunds)', async () => {
+      const result = firstValueFrom(api.listRefunds({ rideId: 'r-1', limit: 100 }));
+
+      const request = http.expectOne((r) => r.url === '/api/v1/refunds');
+      expect(request.request.method).toBe('GET');
+      expect(request.request.params.get('rideId')).toBe('r-1');
+      expect(request.request.params.get('limit')).toBe('100');
+      expect(request.request.params.has('status')).toBe(false);
+      expect(request.request.params.has('cursor')).toBe(false);
+      request.flush({ items: [], nextCursor: null });
+
+      expect((await result).items).toEqual([]);
+    });
+
+    it('rembourse un paiement avec la clé d’idempotence (createRefund)', () => {
+      const body = { amountXof: 500, reason: 'Motif démo', mode: 'PROVIDER' as const };
+
+      api.createRefund('p/1', body, 'cle-1').subscribe();
+
+      const request = http.expectOne('/api/v1/payments/p%2F1/refunds');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+      request.flush({}, { status: 201, statusText: 'Created' });
+    });
+  });
+
   describe('paramètres de paiement', () => {
     const SETTINGS_URL = '/api/v1/admin/payment/settings';
     /** Valeurs d'exemple des tests : aucune n'est une valeur recommandée. */

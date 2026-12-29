@@ -125,3 +125,14 @@
 .payments-more {
   align-self: flex-start;
 }
+
+.payment-refund {
+  align-self: flex-start;
+}
+
+.payment-refund-blocked {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}

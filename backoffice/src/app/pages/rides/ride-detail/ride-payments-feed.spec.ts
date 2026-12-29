@@ -50,6 +50,13 @@ describe('paymentFromMessage', () => {
     }
   });
 
+  it('garde le montant réservé par un remboursement, qui interdit une nouvelle demande', () => {
+    const reserved = { ...WAVE, status: 'SUCCEEDED', pendingRefundAmountXof: 500 };
+    expect(
+      paymentFromMessage(message({ payment: reserved }), RIDE_ID)?.pendingRefundAmountXof,
+    ).toBe(500);
+  });
+
   it('garde canal, auteur sans identifiant, véhicule et heure d’une déclaration par le QR', () => {
     const declared = {
       ...WAVE,

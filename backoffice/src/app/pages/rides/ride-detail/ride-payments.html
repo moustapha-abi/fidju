@@ -191,6 +191,30 @@
                     <p class="payment-reason-text">{{ reasonText }}</p>
                   </div>
                 }
+                @if (refundOffer()?.(payment); as offer) {
+                  @if (offer.kind === 'offer') {
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-small payment-refund"
+                      data-testid="ride-payment-refund"
+                      [attr.aria-label]="
+                        'rides.detail.refunds.refundAria'
+                          | translate
+                            : {
+                                method: (methodKey(payment.method) | translate),
+                                amount: (payment.amountXof | fjInteger),
+                              }
+                      "
+                      (click)="refundRequested.emit(payment)"
+                    >
+                      {{ 'rides.detail.refunds.refund' | translate }}
+                    </button>
+                  } @else {
+                    <p class="payment-refund-blocked" data-testid="ride-payment-refund-blocked">
+                      {{ offer.messageKey | translate }}
+                    </p>
+                  }
+                }
               </li>
             }
           </ul>
