@@ -25,7 +25,12 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   'parametres-suivi': () =>
     import('./pages/tracking-settings/tracking-settings').then((m) => m.TrackingSettingsPage),
   comptes: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
+  support: () =>
+    import('./pages/account-deletions/account-deletions').then((m) => m.AccountDeletions),
 };
+
+/** Écrans qui disent eux-mêmes leur refus aux autres rôles du back-office (L1-ACC-03). */
+const PAGES_WITH_OWN_REFUSAL: ReadonlySet<string> = new Set(['support']);
 
 const comingSoon: Routes[number]['loadComponent'] = () =>
   import('./pages/coming-soon/coming-soon').then((m) => m.ComingSoon);
@@ -40,7 +45,11 @@ export const routes: Routes = [
       ...NAVIGATION.map((item) => ({
         path: item.path,
         title: item.labelKey,
-        data: { titleKey: item.labelKey, roles: item.roles },
+        data: {
+          titleKey: item.labelKey,
+          roles: item.roles,
+          refusedByPage: PAGES_WITH_OWN_REFUSAL.has(item.path),
+        },
         canActivate: [roleGuard],
         loadComponent: SCREENS[item.path] ?? comingSoon,
       })),

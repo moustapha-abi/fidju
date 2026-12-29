@@ -2475,6 +2475,75 @@
         "copie": "La copie enregistrée sur cet ordinateur n’est plus protégée par FIDJU.",
         "apercuAlt": "Aperçu du fichier\u00a0: {{piece}}"
       }
+    },
+    "sup": {
+      "page": "Support",
+      "sousTitre": "Demandes de suppression de compte",
+      "nouvelle": "Nouvelle demande reçue par courriel",
+      "numero": "Numéro de téléphone du compte",
+      "rechercher": "Rechercher",
+      "consigne": "Vérifiez que la demande vient du titulaire avant de lancer la suppression. Procédure\u00a0: {{procedure}}. Répondez par courriel sous {{delai}}.",
+      "aFixerProcedure": "[procédure à fixer]",
+      "aFixerDelai": "[délai à fixer]",
+      "numeroInvalide": "Saisissez un numéro sénégalais à 9\u00a0chiffres.",
+      "aucun": "Aucun compte passager pour ce numéro.",
+      "trouve": "Compte passager trouvé",
+      "creeLe": "Créé le {{date}}",
+      "ouvrir": "Supprimer ce compte",
+      "dejaLancee": "Suppression déjà lancée\u00a0: voir la liste.",
+      "volet": {
+        "titre": "Supprimer ce compte passager",
+        "effet": "Le compte est désactivé tout de suite, puis les données sont effacées sous {{delai}}. C’est définitif."
+      },
+      "canal": {
+        "titre": "Canal",
+        "courriel": "Courriel",
+        "app": "Application"
+      },
+      "recuLe": "Courriel reçu le",
+      "recuFutur": "La date de réception ne peut pas être dans le futur.",
+      "reference": "Référence de la demande",
+      "referenceAide": "Une référence seulement\u00a0: ne copiez ni le courriel, ni l’adresse, ni le nom.",
+      "referenceInvalide": "Lettres sans accent, chiffres et les signes . _ # / - seulement, sans espace.",
+      "referenceNumero": "La référence ne doit pas contenir le numéro du compte.",
+      "titulaire": "J’ai vérifié que la demande vient du titulaire du compte.",
+      "confirmer": "Supprimer définitivement",
+      "annuler": "Ne pas supprimer",
+      "pret": "Indiquez la date de réception, la référence et cochez la vérification pour continuer.",
+      "envoi": "Suppression en cours…",
+      "lancee": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel sous {{delai}}.",
+      "lanceeAvant": "Suppression lancée\u00a0: le compte est désactivé. Répondez au demandeur par courriel avant le {{date}}.",
+      "courseActive": "Ce passager a une course en cours. La suppression n’est pas lancée. Réessayez après la fin ou l’annulation de la course.",
+      "courseImpayee": "Ce passager a une course dans «\u00a0Courses non payées\u00a0», blocage non levé. La suppression n’est pas lancée. Réessayez après le paiement, la levée du blocage par un opérateur ou un administrateur, ou la sortie de la course de la liste.",
+      "erreur": "La suppression n’a pas été lancée. Le compte reste actif. Réessayez.",
+      "incertain": "La réponse n’est pas arrivée\u00a0: la suppression n’est pas confirmée. Un nouvel essai ne l’enregistre pas deux fois.",
+      "reessayer": "Réessayer",
+      "liste": "Suivi des demandes",
+      "listeAide": "Demandes reçues hors de l’application, et effacements en échec ou en retard. Le courriel n’est jamais copié ici.",
+      "chargement": "Chargement des demandes…",
+      "plus": "Afficher plus",
+      "col": {
+        "recue": "Enregistrée le",
+        "canal": "Canal",
+        "reference": "Référence",
+        "numero": "Numéro",
+        "etat": "État",
+        "desactive": "Compte désactivé le",
+        "efface": "Données effacées le"
+      },
+      "etat": {
+        "recue": "Reçue",
+        "desactive": "Compte désactivé",
+        "efface": "Données effacées",
+        "echec": "Échec de l’effacement",
+        "echecDesactivation": "Échec de la désactivation"
+      },
+      "repris": "Repris automatiquement",
+      "retard": "Délai dépassé",
+      "numeroEfface": "Effacé",
+      "vide": "Aucune demande enregistrée.",
+      "listeErreur": "La liste n’a pas pu être lue.",
+      "refus": "Seuls le support client et l’administrateur traitent les demandes de suppression. Rien n’a été enregistré."
     }
   }
 }
