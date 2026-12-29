@@ -10987,8 +10987,17 @@ components:
             (0 sans remboursement) : `getRide`, `listRides`, toute autre opération qui lui rend
             une course, et `data.ride` des messages de `/topic/rides/{rideId}/status` reçus par le
             passager (`websocket.md`, section 3.4). **Absent** (clé non écrite) des vues du
-            chauffeur et du back-office, REST comme WebSocket : le support et l'administrateur
-            lisent les remboursements par `listRefunds` et `getRefund`. Un client qui le reçoit
+            chauffeur et du back-office, REST comme WebSocket. Ce n'est pas une donnée cachée à
+            ces rôles : le même total y est déjà lisible hors de `Ride`, et l'absence évite un
+            doublon. Voies existantes :
+            - `Payment.refundedAmountXof` (et `pendingRefundAmountXof`), par `listRidePayments` et
+              `getPayment`, ouvertes à `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et
+              `ADMIN` (et au passager) ;
+            - `Receipt.refundedAmountXof` et `Receipt.refunds`, par `getRideReceipt`, ouverte à
+              `OPERATOR` et `SUPPORT` (et au passager) ;
+            - l'objet `Refund`, par `listRefunds` et `getRefund`, et par la réponse de
+              `createRefund` (`SUPPORT`, `ADMIN`) et de `recordRefundOutcome` (`SUPPORT`).
+            Un client qui le reçoit
             absent dans une vue du passager (réponse mémorisée avant 3.39.0 et rejouée) le lit
             comme 0.
 
