@@ -19,8 +19,11 @@ part of 'share_controller.dart';
 /// - **doute gardé** : une demande partie sans réponse verrouille le numéro. Le même numéro et la
 ///   même clé servent au réessai, aussi après un retour au suivi, jusqu'à un `201` ; un réessai
 ///   en échec ne lève rien ;
-/// - le numéro du proche reste en mémoire : oublié à la sortie de l'écran (sauf doute), à la
-///   déconnexion et au changement de compte.
+/// - le numéro du proche et la clé restent en mémoire : oubliés à la sortie de l'écran (sauf
+///   doute), à la déconnexion et au changement de compte ;
+/// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
+///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
+///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
 
 @ProviderFor(ShareController)
 const shareControllerProvider = ShareControllerProvider._();
@@ -36,8 +39,11 @@ const shareControllerProvider = ShareControllerProvider._();
 /// - **doute gardé** : une demande partie sans réponse verrouille le numéro. Le même numéro et la
 ///   même clé servent au réessai, aussi après un retour au suivi, jusqu'à un `201` ; un réessai
 ///   en échec ne lève rien ;
-/// - le numéro du proche reste en mémoire : oublié à la sortie de l'écran (sauf doute), à la
-///   déconnexion et au changement de compte.
+/// - le numéro du proche et la clé restent en mémoire : oubliés à la sortie de l'écran (sauf
+///   doute), à la déconnexion et au changement de compte ;
+/// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
+///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
+///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
 final class ShareControllerProvider
     extends $NotifierProvider<ShareController, ShareState> {
   /// Partage du trajet par lien SMS (L1-RID-04, issue #822, partie passager 1 ; maquette :
@@ -51,8 +57,11 @@ final class ShareControllerProvider
   /// - **doute gardé** : une demande partie sans réponse verrouille le numéro. Le même numéro et la
   ///   même clé servent au réessai, aussi après un retour au suivi, jusqu'à un `201` ; un réessai
   ///   en échec ne lève rien ;
-  /// - le numéro du proche reste en mémoire : oublié à la sortie de l'écran (sauf doute), à la
-  ///   déconnexion et au changement de compte.
+  /// - le numéro du proche et la clé restent en mémoire : oubliés à la sortie de l'écran (sauf
+  ///   doute), à la déconnexion et au changement de compte ;
+  /// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
+  ///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
+  ///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
   const ShareControllerProvider._()
     : super(
         from: null,
@@ -80,7 +89,7 @@ final class ShareControllerProvider
   }
 }
 
-String _$shareControllerHash() => r'cf678e39a92e13621201800962892bbe42b7d9b3';
+String _$shareControllerHash() => r'85f8e6e7a4179d4f994975a6a46d47bea2cde544';
 
 /// Partage du trajet par lien SMS (L1-RID-04, issue #822, partie passager 1 ; maquette :
 /// proposition 75 du design ; contrat : `createRideShareLink`).
@@ -93,8 +102,11 @@ String _$shareControllerHash() => r'cf678e39a92e13621201800962892bbe42b7d9b3';
 /// - **doute gardé** : une demande partie sans réponse verrouille le numéro. Le même numéro et la
 ///   même clé servent au réessai, aussi après un retour au suivi, jusqu'à un `201` ; un réessai
 ///   en échec ne lève rien ;
-/// - le numéro du proche reste en mémoire : oublié à la sortie de l'écran (sauf doute), à la
-///   déconnexion et au changement de compte.
+/// - le numéro du proche et la clé restent en mémoire : oubliés à la sortie de l'écran (sauf
+///   doute), à la déconnexion et au changement de compte ;
+/// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
+///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
+///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
 
 abstract class _$ShareController extends $Notifier<ShareState> {
   ShareState build();
