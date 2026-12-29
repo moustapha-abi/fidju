@@ -106,10 +106,19 @@ void main() {
       await applyCode(tester, 'BIENVENUE');
       await _shoot(tester, name);
       // Le pied défile avec le contenu : rappel du montant et « Commander ».
-      await Scrollable.ensureVisible(
-        tester.element(find.byKey(const ValueKey<String>('price-order-bar'), skipOffstage: false)),
-        alignment: 1,
+      // Sans les vraies polices (CI), le pied est plus loin : la liste est défilée jusqu'à lui.
+      final Finder bar = find.byKey(const ValueKey<String>('price-order-bar'));
+      await tester.scrollUntilVisible(
+        bar,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey<String>('price-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
+      await Scrollable.ensureVisible(tester.element(bar), alignment: 1);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       if (_capture) {
