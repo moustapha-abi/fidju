@@ -76,6 +76,9 @@ class RideRepository {
             + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
             + " WHERE id = :id AND status = 'TERMINEE' AND revision = :fromRevision";
 
+    private static final String UPDATE_LAST_PAYMENT_STATUS = UPDATE_PAYMENT_ATTEMPT
+            + " AND last_payment_id = :lastPaymentId";
+
     /**
      * Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. Sur une course
      * anonymisée (V38), la destination effacée n'est pas réécrite : les trois colonnes restent nulles.
@@ -427,6 +430,21 @@ class RideRepository {
         if (updated != 1) {
             throw new IllegalStateException("Course " + to.id() + " modifiée pendant sa demande de paiement.");
         }
+    }
+
+    /**
+     * Écrit le nouveau statut du dernier paiement d'une course {@code TERMINEE}.
+     *
+     * @return faux, sans rien écrire, si la course n'est pas {@code TERMINEE} ou si ce paiement n'est pas son dernier
+     */
+    boolean updateLastPaymentStatus(StoredRide from, StoredRide to, UUID paymentId) {
+        return jdbc.update(UPDATE_LAST_PAYMENT_STATUS, new MapSqlParameterSource()
+                        .addValue("id", to.id())
+                        .addValue("revision", to.revision())
+                        .addValue("paymentStatus", to.attemptStatus(), Types.VARCHAR)
+                        .addValue("lastPaymentId", paymentId, Types.OTHER)
+                        .addValue("fromRevision", from.revision()))
+                == 1;
     }
 
     /** Course anonymisée (V38) ; lue dans la transaction de l'écriture, course déjà verrouillée. */

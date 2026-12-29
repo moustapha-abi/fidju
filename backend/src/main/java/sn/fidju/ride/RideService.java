@@ -768,6 +768,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         for (RidePaymentUpdates.PaymentMessage cancelled : payment.cancelledPayments()) {
             realtime.paymentStatusChanged(paid, cancelled);
         }
+        if (payment.statusChanged()) {
+            realtime.paymentStatusChanged(paid, payment.message());
+        }
         realtime.paymentReceived(paid, payment.message());
         RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
                 ? null
@@ -798,6 +801,23 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             realtime.paymentStatusChanged(awaiting, previous);
         }
         realtime.paymentStatusChanged(awaiting, pending);
+    }
+
+    /** Statut d'un paiement existant : voir {@link RidePaymentUpdates#applyPaymentStatus}. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyPaymentStatus(UUID rideId, RidePaymentUpdates.PaymentMessage payment) {
+        StoredRide ride = rides.lockById(rideId)
+                .orElseThrow(() -> new IllegalStateException("Course " + rideId + " absente."));
+        StoredRide published = ride;
+        // Une course PAYEE garde le statut de son paiement réussi : rien n'y est écrit.
+        if (ride.status() == RideStatus.TERMINEE) {
+            StoredRide changed = ride.withPaymentAttempt(payment.status());
+            if (rides.updateLastPaymentStatus(ride, changed, payment.id())) {
+                published = changed;
+            }
+        }
+        realtime.paymentStatusChanged(published, payment);
     }
 
     /**

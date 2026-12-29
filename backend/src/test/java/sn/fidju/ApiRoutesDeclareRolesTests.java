@@ -44,7 +44,8 @@ class ApiRoutesDeclareRolesTests {
      * pull request porte le label {@code validation-humaine}.
      */
     static final Set<String> PUBLIC_API_ROUTES =
-            Set.of("/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications");
+            Set.of(
+                    "/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications", "/api/v1/payments/webhooks/wave");
 
     private static final String API_PREFIX = "/api/";
 
