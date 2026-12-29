@@ -555,6 +555,7 @@ class SecurityConfiguration {
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
+            DeletionReplayAccess deletionReplays,
             AnonymousAccess anonymousAccess,
             OtpRequestAccess otpRequestAccess,
             PassengerLoginAccess passengerLoginAccess)
@@ -715,6 +716,9 @@ class SecurityConfiguration {
                         .requestMatchers(SHIFT_CLOSE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
+                        // Suppression de son compte (x-roles [PASSENGER]) : refus au filtre des autres rôles.
+                        .requestMatchers(DeletionReplayAccess.TERMS_PATH, DeletionReplayAccess.REQUEST_PATH)
+                        .hasRole(Role.PASSENGER.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -733,7 +737,7 @@ class SecurityConfiguration {
                 // Compte désactivé (403 ACCOUNT_DISABLED) d'abord, juste après l'authentification du jeton : les
                 // contrôles d'accès « suivent le contrôle du compte désactivé » (contrat, « Sécurité et rôles »).
                 .addFilterAfter(
-                        new DisabledAccountFilter(userDirectory, problemResponses),
+                        new DisabledAccountFilter(userDirectory, problemResponses, deletionReplays),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),

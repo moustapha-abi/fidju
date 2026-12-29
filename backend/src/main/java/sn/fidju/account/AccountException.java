@@ -25,6 +25,9 @@ class AccountException extends RuntimeException {
         USER_ALREADY_EXISTS(409, "Compte déjà existant"),
         EMPLOYEE_NUMBER_ALREADY_EXISTS(409, "Matricule déjà utilisé"),
         RIDE_IN_PROGRESS(409, "Course en cours"),
+        ACCOUNT_DELETION_IN_PROGRESS(409, "Suppression du compte déjà demandée"),
+        ACCOUNT_DELETION_RIDE_IN_PROGRESS(409, "Course en cours"),
+        ACCOUNT_DELETION_RIDE_UNPAID(409, "Course non payée"),
         IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
         DRIVER_PROFILE_REQUIRED(422, "Profil chauffeur obligatoire"),
         IDENTITY_PROVIDER_ERROR(502, "Service d'identité indisponible");

@@ -254,6 +254,31 @@ class RideRepository {
             + OPEN_STATUSES.stream().map(status -> "'" + status + "'").collect(Collectors.joining(", "))
             + "))";
 
+    /** Vrai si le passager a une course de {@code DEMANDEE} à {@code EN_COURSE} (L1-ACC-03). */
+    boolean hasActiveRideOfPassenger(UUID passengerId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId AND status IN ('DEMANDEE',"
+                        + " 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))",
+                new MapSqlParameterSource("passengerId", passengerId),
+                Boolean.class));
+    }
+
+    /**
+     * Vrai si le passager a une course {@code TERMINEE} non payée terminée à {@code since} ou après, avec la même
+     * définition et la même heure de fin que {@link #findUnpaidPage}.
+     */
+    boolean hasUnpaidRideOfPassengerEndedSince(UUID passengerId, Instant since) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId AND status = 'TERMINEE'"
+                        + " AND payment_status IS DISTINCT FROM '" + PAYMENT_SUCCEEDED + "'"
+                        + " AND COALESCE((SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+                        + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1), created_at) >= :since)",
+                new MapSqlParameterSource()
+                        .addValue("passengerId", passengerId)
+                        .addValue("since", utc(since), Types.TIMESTAMP_WITH_TIMEZONE),
+                Boolean.class));
+    }
+
     /**
      * Vrai si le compte passager a une course ouverte ({@link RideStatus#isOpenForPassengerOrder}). Lecture préalable
      * qui évite d'écrire pour un refus évident ; la garantie reste l'index {@value #OPEN_PASSENGER_INDEX}.

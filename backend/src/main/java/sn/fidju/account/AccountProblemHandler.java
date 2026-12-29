@@ -28,7 +28,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * traduit ici : c'est une erreur serveur, jamais mémorisée.
  */
 @RestControllerAdvice(
-        assignableTypes = {StaffUserController.class, OtpRequestController.class, VerifyOtpController.class})
+        assignableTypes = {
+    StaffUserController.class,
+    OtpRequestController.class,
+    VerifyOtpController.class,
+    AccountDeletionController.class
+})
 class AccountProblemHandler {
 
     @ExceptionHandler(AccountException.class)
