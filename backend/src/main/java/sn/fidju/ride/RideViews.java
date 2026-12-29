@@ -201,6 +201,10 @@ final class RideViews {
      *       lecteur, comme la réduction ; {@code null} sans code ;
      * </ul>
      *
+     * <p>Total remboursé ({@code refundedAmountXof}, L1-PAY-04, contrat 3.39.0, migration V79) : vue du passager
+     * seulement, 0 sans remboursement réussi ou hors {@code PAYEE} ; clé non écrite pour le chauffeur et le
+     * back-office (question 150 de {@code docs/api/README.md}).
+     *
      * <p>Échéance du paiement mobile ({@code mobilePaymentDeadlineAt}, L1-PAY-02, partie 4) : servie telle qu'elle a été
      * posée à la fin de course ({@link RideRules#mobilePaymentDeadline}, migration V43), à tout lecteur de la course ;
      * {@code null} pour une course en espèces, à montant dû nul, non terminée, ou terminée sans délai saisi.
@@ -255,7 +259,8 @@ final class RideViews {
             Instant completedAt,
             Instant paidAt,
             Instant cancelledAt,
-            Instant anonymizedAt) {
+            Instant anonymizedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long refundedAmountXof) {
 
         /** Course vue par {@code reader}, sans chauffeur ({@code driver} à {@code null}). */
         static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
@@ -298,7 +303,9 @@ final class RideViews {
                     ride.completedAt(),
                     paid == null ? null : paid.at(),
                     cancellation == null ? null : cancellation.at(),
-                    ride.anonymizedAt());
+                    ride.anonymizedAt(),
+                    // Vue du passager seulement, toujours présent ; absent des autres vues (contrat 3.39.0).
+                    reader.isPassengerOnly() ? Long.valueOf(paid == null ? 0L : paid.refundedAmountXof()) : null);
         }
 
         @Override

@@ -134,6 +134,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V70__driver_settings.sql` (issue #838) | `driver_settings`, `driver_settings_changes` | paramètres du module chauffeurs, une seule ligne, aucune valeur par défaut, préavis d'au moins 1 jour et tolérance d'au moins 0 minute ; journal des modifications **en ajout seul** pour `fidju_app` (`afterMigrate.sql`), durée de conservation non fixée |
 | `V72__ride_share_links.sql` (L1-RID-04, issue #822 ; V71 est prise par une autre pull request) | `ride_share_links` | liens de partage du trajet : condensat SHA-256 du jeton, course (`ON DELETE CASCADE`), création et échéance ; ni jeton, ni numéro du proche ; `fidju_app` sans `UPDATE` ni `TRUNCATE` (`afterMigrate.sql`) |
 | `V75__promo_code_attempts.sql` (L1-PRC-02, partie 4, issue #818) | `promo_code_attempts` | codes promotionnels refusés : compte et heure, pour la limite par compte ; droits réduits par `afterMigrate.sql` |
+| `V79__ride_refunded_amount.sql` (L1-PAY-04, issue #814 ; V76 à V78 sont réservées par d'autres pull requests) | `rides` (colonne `refunded_amount_xof`) | total remboursé de la course, non nul seulement pour une course `PAYEE` et au plus égal au prix payé ; reprise des remboursements déjà réussis, révision avancée |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -1227,6 +1228,8 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 | Variable | Rôle |
 | --- | --- |
 | `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
+
+Total remboursé de la course (L1-PAY-04, contrat 3.39.0, migration V79) : au passage à `SUCCEEDED`, dans la même transaction, `RidePaymentUpdates.applyRefundedAmount` porte sur la course le total remboursé du paiement qui l'a payée et fait avancer sa `revision`, sans transition ni message WebSocket. `Ride.refundedAmountXof` est servi au passager seulement. Le reçu (`getRideReceipt`) ne compte lui aussi que les remboursements de ce paiement.
 
 Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
 

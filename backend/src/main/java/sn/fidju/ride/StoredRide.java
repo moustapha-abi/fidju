@@ -177,6 +177,21 @@ record StoredRide(
     }
 
     /**
+     * Course {@code PAYEE} dont le total des remboursements réussis du paiement qui l'a payée change : {@code revision}
+     * avance de 1, {@code version} et le statut ne changent pas (contrat 3.39.0).
+     */
+    StoredRide refunded(long refundedAmountXof) {
+        if (paid == null || paid.paymentId() == null) {
+            throw new IllegalStateException("Course " + id + " sans paiement à rembourser.");
+        }
+        return new StoredRide(id, origin, status, version, revision + 1, driverId, vehicleId, shiftId, pickup, dropoff,
+                fareId, announcedPriceXof, discountXof, amountDueXof, paymentMethod, customer, priceEstimateId,
+                driverNote, createdAt, acceptedAt, arrivedAt, startedAt, completedAt, cancellation,
+                new Paid(paid.paymentId(), paid.finalPriceXof(), paid.at(), refundedAmountXof), passengerId,
+                mobilePaymentDeadlineAt, anonymizedAt, attemptStatus, promoCode);
+    }
+
+    /**
      * La même course avec une nouvelle tentative de paiement mobile au statut donné : seule {@code revision} avance.
      */
     StoredRide withPaymentAttempt(String paymentStatus) {
@@ -430,14 +445,23 @@ record StoredRide(
      *     paiement ({@link StoredRide#settledWithoutPayment})
      * @param finalPriceXof prix effectivement payé : pour un encaissement en espèces, le montant encaissé
      * @param at heure de réception du paiement réussi par le serveur
+     * @param refundedAmountXof total des remboursements réussis de ce paiement (V79), 0 sans remboursement
      */
-    record Paid(UUID paymentId, long finalPriceXof, Instant at) {
+    record Paid(UUID paymentId, long finalPriceXof, Instant at, long refundedAmountXof) {
 
         Paid {
             Objects.requireNonNull(at, "at");
             if (finalPriceXof < 0) {
                 throw new IllegalArgumentException("Prix final négatif.");
             }
+            if (refundedAmountXof < 0 || refundedAmountXof > finalPriceXof) {
+                throw new IllegalArgumentException("Total remboursé négatif ou supérieur au prix payé.");
+            }
+        }
+
+        /** Paiement sans remboursement réussi, cas de tout passage à {@code PAYEE}. */
+        Paid(UUID paymentId, long finalPriceXof, Instant at) {
+            this(paymentId, finalPriceXof, at, 0L);
         }
     }
 

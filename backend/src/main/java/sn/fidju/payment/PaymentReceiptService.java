@@ -1,6 +1,7 @@
 package sn.fidju.payment;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -66,7 +67,13 @@ class PaymentReceiptService {
             throw new PaymentException(
                     PaymentErrorCode.RIDE_NOT_PAID, "La course n'est pas encore payée : reçu indisponible.");
         }
-        PaymentReceiptView receipt = PaymentReceiptView.of(ride, recorded(ride), refunds.findSucceededOfRide(rideId));
+        StoredReceipt stored = recorded(ride);
+        // Ceux du paiement qui a payé la course seulement : un paiement mis en rapprochement puis remboursé n'est pas
+        // sur le reçu (contrat, Receipt.refunds, et Ride.refundedAmountXof, même valeur).
+        List<StoredRefund> succeeded = refunds.findSucceededOfRide(rideId).stream()
+                .filter(refund -> refund.paymentId().equals(stored.paymentId()))
+                .toList();
+        PaymentReceiptView receipt = PaymentReceiptView.of(ride, stored, succeeded);
         if (reader.isSupport()) {
             log.info("Accès du support {} au reçu de la course {}.", reader.userId(), rideId);
         }

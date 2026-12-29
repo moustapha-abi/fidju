@@ -3,7 +3,9 @@ package sn.fidju.ride;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -92,6 +94,50 @@ class RidePaymentTransitionTests {
         assertThat(view.finalPriceXof()).isNull();
         assertThat(view.paymentStatus()).isNull();
         assertThat(view.paidAt()).isNull();
+    }
+
+    @Test
+    void aRefundAdvancesTheRevisionOnly() {
+        StoredRide paid = ride(RideStatus.TERMINEE).paid(UUID.randomUUID(), 500L, NOW);
+
+        StoredRide refunded = paid.refunded(500L);
+
+        assertThat(refunded.paid().refundedAmountXof()).isEqualTo(500L);
+        assertThat(refunded.revision()).isEqualTo(paid.revision() + 1);
+        assertThat(refunded.version()).isEqualTo(paid.version());
+        assertThat(refunded.status()).isEqualTo(RideStatus.PAYEE);
+    }
+
+    @Test
+    void theRefundedTotalNeverExceedsThePriceAndNeedsAPayment() {
+        StoredRide paid = ride(RideStatus.TERMINEE).paid(UUID.randomUUID(), 500L, NOW);
+
+        assertThatThrownBy(() -> paid.refunded(501L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> paid.refunded(-1L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ride(RideStatus.TERMINEE).refunded(500L)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void onlyThePassengerViewCarriesTheRefundedTotal() {
+        StoredRide refunded =
+                ride(RideStatus.TERMINEE).paid(UUID.randomUUID(), 500L, NOW).refunded(500L);
+        ObjectMapper mapper = RideRealtimeMessagesTests.mapper();
+        RideReader passenger = RideReader.passengerOf(UUID.randomUUID());
+
+        assertThat(mapper.valueToTree(RideView.of(refunded, null, passenger)).toString())
+                .contains("\"refundedAmountXof\":500");
+        assertThat(mapper.valueToTree(RideView.of(ride(RideStatus.TERMINEE), null, passenger)).toString())
+                .contains("\"refundedAmountXof\":0");
+        for (RideReader reader : List.of(
+                RideReader.driverOf(DRIVER, VEHICLE),
+                new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR)),
+                new RideReader(UUID.randomUUID(), Set.of(Role.FLEET_MANAGER)),
+                new RideReader(UUID.randomUUID(), Set.of(Role.SUPPORT)),
+                RideReader.FLEET_RIDES_AUDIENCE)) {
+            assertThat(mapper.valueToTree(RideView.of(refunded, null, reader)).toString())
+                    .as(reader.roles().toString())
+                    .doesNotContain("refundedAmountXof");
+        }
     }
 
     /** Course hélée du chauffeur {@link #DRIVER}, recopiée au statut voulu, sans paiement ni annulation. */
