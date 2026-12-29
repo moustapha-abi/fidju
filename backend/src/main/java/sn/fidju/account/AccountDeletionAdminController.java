@@ -26,10 +26,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Demandes de suppression reçues hors de l'app et suivi de toutes les demandes (L1-ACC-03) :
- * {@code listAccountDeletionRequests}, {@code createAccountDeletionRequest} et {@code getAccountDeletionRequest},
+ * {@code lookUpPassengerAccount}, {@code listAccountDeletionRequests}, {@code createAccountDeletionRequest} et
+ * {@code getAccountDeletionRequest},
  * rôles {@code SUPPORT} et {@code ADMIN} ({@code x-roles}), aussi vérifiés par le filtre de sécurité. Le corps est
  * contrôlé avant la clé d'idempotence, facultative.
  */
@@ -37,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 class AccountDeletionAdminController {
 
     static final String PATH = "/api/v1/admin/account-deletion-requests";
+
+    static final String LOOKUP_PATH = "/api/v1/admin/passenger-accounts/lookup";
 
     private static final String SUPPORT_OR_ADMIN = "hasAnyRole('SUPPORT', 'ADMIN')";
     private static final Set<String> STATUSES = Set.of("RECEIVED", "ACCOUNT_DISABLED", "DATA_ERASED", "FAILED");
@@ -65,6 +69,17 @@ class AccountDeletionAdminController {
         this.idempotency = idempotency;
         this.mapper = mapper;
         this.clock = clock;
+    }
+
+    /**
+     * {@code lookUpPassengerAccount} : {@code POST} pour que le numéro reste hors de l'adresse. Lecture seule ;
+     * {@code Idempotency-Key} n'est pas lu.
+     */
+    @PostMapping(LOOKUP_PATH)
+    @PreAuthorize(SUPPORT_OR_ADMIN)
+    public AccountDeletionViews.LookupResult lookUpPassengerAccount(@RequestBody LookupRequest request) {
+        UUID authorId = requiredUserId();
+        return deletions.lookUpPassenger(request.phone(), authorId);
     }
 
     @GetMapping(PATH)
@@ -141,6 +156,23 @@ class AccountDeletionAdminController {
             throw AccountException.invalid(name, "Le paramètre " + name + " est invalide.");
         }
         return value;
+    }
+
+    /** Corps {@code PassengerAccountLookup}. Les champs hors du schéma sont ignorés. */
+    record LookupRequest(String phoneNumber) {
+
+        private PhoneNumber phone() {
+            if (!PhoneNumber.isValid(phoneNumber)) {
+                throw AccountException.invalid("phoneNumber", "Numéro attendu au format +221 suivi de 9 chiffres.");
+            }
+            return PhoneNumber.of(phoneNumber);
+        }
+
+        /** Sans le numéro. */
+        @Override
+        public String toString() {
+            return "LookupRequest[]";
+        }
     }
 
     /** Corps contrôlé. */

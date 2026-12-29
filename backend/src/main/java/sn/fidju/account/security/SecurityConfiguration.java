@@ -64,7 +64,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/account-deletion-requests/**} : en plus, le rôle {@code SUPPORT} ou {@code ADMIN} ;
+ *   <li>{@code /api/v1/admin/account-deletion-requests/**} et {@code /api/v1/admin/passenger-accounts/lookup} : en plus,
+ *       le rôle {@code SUPPORT} ou {@code ADMIN} ;
  *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
@@ -239,7 +240,8 @@ class SecurityConfiguration {
 
     /** Demandes de suppression de compte au back-office (L1-ACC-03) : {@code x-roles: [SUPPORT, ADMIN]}. */
     static final String[] ACCOUNT_DELETION_ADMIN_PATHS = {
-        "/api/v1/admin/account-deletion-requests", "/api/v1/admin/account-deletion-requests/**"
+        "/api/v1/admin/account-deletion-requests", "/api/v1/admin/account-deletion-requests/**",
+        "/api/v1/admin/passenger-accounts/lookup"
     };
 
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */

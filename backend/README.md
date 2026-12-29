@@ -821,7 +821,9 @@ Dans une transaction : verrou consultatif de l'annuaire (le même que `createUse
 
 Routes (rôle `PASSENGER`) : `getAccountDeletionTerms` (`GET /api/v1/me/deletion-terms`) et `requestMyAccountDeletion` (`POST /api/v1/me/deletion-request`, `Idempotency-Key` obligatoire, `202`). La demande est refusée pour une course active (`409 ACCOUNT_DELETION_RIDE_IN_PROGRESS`) ou une course impayée encore dans « Courses non payées » (`409 ACCOUNT_DELETION_RIDE_UNPAID`). Acceptée, elle désactive aussitôt le compte dans le cœur et publie `PassengerAccountDeactivated` ; la désactivation dans Keycloak et la révocation des sessions suivent, avec reprise automatique. Tables `account_deletion_requests` et `account_deletion_events` (journal en ajout seul), migration `V65__account_deletion_requests.sql`.
 
-Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué. Reste à livrer : `lookUpPassengerAccount` et l'effacement à l'échéance.
+Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué. Reste à livrer : l'effacement à l'échéance.
+
+Recherche du compte visé (partie 3, rôles `SUPPORT` et `ADMIN`) : `lookUpPassengerAccount` (`POST /api/v1/admin/passenger-accounts/lookup`), numéro dans le corps seulement, lecture seule, `Idempotency-Key` ignoré. Réponse : `userId`, `createdAt`, `enabled`, `deletionBlocker` (même règle que la demande), `activeDeletionRequestId`. Numéro inconnu, compte chauffeur ou back-office, compte effacé : même `404 RESOURCE_NOT_FOUND`. Journal applicatif : auteur, heure et identifiant du compte trouvé, ou « aucun compte trouvé » ; jamais le numéro.
 
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
@@ -830,7 +832,7 @@ Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration
 | `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
 | `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak en échec |
 
-Pas encore fait (parties suivantes) : effacement à l'échéance, `lookUpPassengerAccount`, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
+Pas encore fait (parties suivantes) : effacement à l'échéance, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
 
 ## Module Chauffeurs : prise et fin de service (`sn.fidju.driver`)
 

@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
@@ -45,8 +46,8 @@ import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
 /**
- * Demandes de suppression reçues hors de l'app et suivi au back-office (L1-ACC-03, partie 2) de bout en bout, avec une
- * vraie base PostgreSQL et un faux Keycloak.
+ * Recherche du compte, demandes de suppression reçues hors de l'app et suivi au back-office (L1-ACC-03, parties 2 et 3)
+ * de bout en bout, avec une vraie base PostgreSQL et un faux Keycloak.
  *
  * <p><strong>Données de test fictives</strong> ; les délais sont des valeurs d'essai, pas des décisions.
  */
@@ -65,6 +66,7 @@ import sn.fidju.account.security.TestTokens;
 class AccountDeletionBackOfficeApiIntegrationTests {
 
     private static final String PATH = "/api/v1/admin/account-deletion-requests";
+    private static final String LOOKUP = "/api/v1/admin/passenger-accounts/lookup";
     private static final String KEY = "Idempotency-Key";
     private static final Instant START = Instant.parse("2026-12-28T10:15:00Z");
 
@@ -132,7 +134,8 @@ class AccountDeletionBackOfficeApiIntegrationTests {
     @ValueSource(strings = {"PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "TABLET"})
     void otherRolesAreRefused(String role) throws Exception {
         for (MockHttpServletRequestBuilder request : List.of(
-                get(PATH), get(PATH + "/{id}", UUID.randomUUID()), create(passenger, "REF-1", START))) {
+                get(PATH), get(PATH + "/{id}", UUID.randomUUID()), create(passenger, "REF-1", START),
+                lookup(phone))) {
             as(role, UUID.randomUUID(), request)
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("FORBIDDEN"));
@@ -347,6 +350,133 @@ class AccountDeletionBackOfficeApiIntegrationTests {
                         support, role, at(START)))
                 .hasStackTraceContaining(constraint);
         assertThat(requests()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SUPPORT", "ADMIN"})
+    void theLookupReturnsTheAccountWithoutWritingAnything(String role, CapturedOutput output) throws Exception {
+        UUID key = UUID.randomUUID();
+
+        String body = as(role, support, lookup(phone).header(KEY, key.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(passenger.toString()))
+                .andExpect(jsonPath("$.createdAt").value("2026-12-28T10:15:00Z"))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andReturn().getResponse().getContentAsString();
+
+        Map<String, Object> fields = JsonPath.read(body, "$");
+        assertThat(fields.keySet())
+                .containsExactlyInAnyOrder("userId", "createdAt", "enabled", "deletionBlocker", "activeDeletionRequestId");
+        assertThat(fields.get("deletionBlocker")).isNull();
+        assertThat(fields.get("activeDeletionRequestId")).isNull();
+        // La clé est ignorée : rien n'est mémorisé, et elle peut servir à une autre recherche.
+        UUID other = newPassenger();
+        String otherPhone = phoneOf(other);
+        as(role, support, lookup(otherPhone).header(KEY, key.toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.userId").value(other.toString()));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.account_idempotent_requests", Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.account_deletion_events WHERE actor_id = ?", Integer.class, support))
+                .isZero();
+        assertThat(requests()).isZero();
+        assertThat(enabled(passenger)).isTrue();
+        assertThat(output.getAll())
+                .contains("Recherche de compte passager par le compte " + support + " à 2026-12-28T10:15:00Z : compte "
+                        + passenger + " trouvé.")
+                .doesNotContain(phone, otherPhone, phone.substring(4));
+    }
+
+    @Test
+    void theLookupGivesTheSameNotFoundForUnknownStaffAndErasedAccounts(CapturedOutput output) throws Exception {
+        UUID driver = newPassenger();
+        UUID passengerAndDriver = newPassenger();
+        UUID agent = newPassenger();
+        UUID erased = newPassenger();
+        for (Object[] staff : new Object[][] {
+            {driver, "{DRIVER}"}, {passengerAndDriver, "{PASSENGER,DRIVER}"}, {agent, "{SUPPORT}"}
+        }) {
+            jdbc.update("UPDATE fidju.users SET roles = CAST(? AS varchar(20)[]), first_name = 'Awa',"
+                    + " last_name = 'Démo' WHERE id = ?", staff[1], staff[0]);
+        }
+        // L'effacement n'est pas encore réalisé : demande marquée effacée directement en base.
+        as("SUPPORT", support, create(erased, "REF-1", START)).andExpect(status().isCreated());
+        awaitDeliveries(erased);
+        jdbc.update("UPDATE fidju.account_deletion_requests SET status = 'DATA_ERASED' WHERE user_id = ?", erased);
+        String unknown = "+22170" + phone.substring(6);
+
+        List<String> bodies = new ArrayList<>();
+        for (String number : List.of(
+                unknown, phoneOf(driver), phoneOf(passengerAndDriver), phoneOf(agent), phoneOf(erased))) {
+            bodies.add(as("SUPPORT", support, lookup(number))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                    .andReturn().getResponse().getContentAsString());
+            assertThat(output.getAll()).doesNotContain(number);
+        }
+
+        assertThat(bodies).containsOnly(bodies.get(0));
+        assertThat(output.getAll()).contains(
+                "Recherche de compte passager par le compte " + support + " à 2026-12-28T10:15:00Z : aucun compte trouvé.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RECHERCHE, RIDE_IN_PROGRESS", "TERMINEE, RIDE_UNPAID"})
+    void theLookupTellsWhichRideWouldRefuseTheDeletion(String rideStatus, String blocker) throws Exception {
+        ride(rideStatus);
+
+        as("SUPPORT", support, lookup(phone))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletionBlocker").value(blocker));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.account_deletion_events WHERE user_id = ?", Integer.class, passenger))
+                .isZero();
+    }
+
+    @Test
+    void theLookupShowsTheDeletionRequestInProgress() throws Exception {
+        String request = id(as("SUPPORT", support, create(passenger, "REF-1", START)));
+
+        as("SUPPORT", support, lookup(phone))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.activeDeletionRequestId").value(request));
+    }
+
+    @Test
+    void theLookupRefusesAnInvalidNumberWithoutRepeatingIt(CapturedOutput output) throws Exception {
+        for (String content : List.of(
+                "{}", "{\"phoneNumber\":null}", "{\"phoneNumber\":\"771234567\"}",
+                "{\"phoneNumber\":\"+221 77 123 45 67\"}")) {
+            String body = as("SUPPORT", support,
+                            post(LOOKUP).contentType(MediaType.APPLICATION_JSON).content(content))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.errors[0].field").value("phoneNumber"))
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(body).doesNotContain("771234567", "123 45");
+        }
+        as("SUPPORT", support, post(LOOKUP).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(output.getAll()).doesNotContain("771234567", "77 123 45 67");
+    }
+
+    @Test
+    void theLookupNeedsAToken() throws Exception {
+        mvc.perform(lookup(phone))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    private static MockHttpServletRequestBuilder lookup(String number) {
+        return post(LOOKUP).contentType(MediaType.APPLICATION_JSON).content("{\"phoneNumber\":\"" + number + "\"}");
+    }
+
+    private String phoneOf(UUID id) {
+        return jdbc.queryForObject("SELECT phone_number FROM fidju.users WHERE id = ?", String.class, id);
     }
 
     private void only(MockHttpServletRequestBuilder request, String id) throws Exception {
