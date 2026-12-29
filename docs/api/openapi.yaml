@@ -11684,15 +11684,26 @@ components:
             - succès confirmé pour un paiement sorti de l'attente (`CANCELLED` après un encaissement
               en espèces ou une déclaration par le QR fixe du marchand, `EXPIRED`) : le paiement
               passe `SUCCEEDED` et la course, déjà `PAYEE`, ne change pas (`PaymentStatus`). C'est
-              le cas « course déjà payée en espèces » de L1-PAY-02 ;
+              le cas « course déjà payée en espèces » de L1-PAY-02. Le cœur marque aussi un
+              paiement `FAILED` confirmé ensuite (toute confirmation d'un paiement qui n'est plus
+              `PENDING`), passage que `PaymentStatus` ne prévoit pas encore (question 157 de
+              `docs/api/README.md`) ;
             - succès confirmé pour un paiement encore `PENDING` dont la course n'a pas pu passer
               `PAYEE` (course déjà payée par un autre paiement) : le paiement passe `SUCCEEDED` ;
             - succès annoncé pour un autre montant ou une autre devise que le paiement : rien n'est
               appliqué (statut, course et montant inchangés), mais un débit est possible.
 
             Un paiement `SUCCEEDED` qui porte cette heure peut donc être un double paiement
-            présumé, à rapprocher avec le relevé Wave du compte marchand avant tout remboursement
-            (`createRefund` ; ADR 0082, décision 2) ; un paiement d'un autre statut qui la porte est
+            présumé. Son remboursement dépend de ce qui a payé la course :
+            - après une déclaration par le QR fixe du marchand, il n'intervient qu'après un
+              rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction par
+              le QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`) ; il est
+              fait hors plateforme et consigné par `createRefund` en `mode: MANUAL` (ADR 0082,
+              décision 2) ;
+            - après un encaissement en espèces ou une expiration, il suit L1-PAY-03
+              (`createRefund` ; ADR 0009).
+
+            Un paiement d'un autre statut qui la porte est
             un succès annoncé à un autre montant, qui ne se rembourse pas par `createRefund`
             (`409 REFUND_NOT_ALLOWED`). Le sort d'un double paiement présumé que le relevé ne
             confirme pas n'est pas fixé (question 80 de `docs/api/README.md`).
