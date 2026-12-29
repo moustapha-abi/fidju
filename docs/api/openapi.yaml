@@ -6557,9 +6557,15 @@ paths:
           `UNCONFIRMED`, quelle que soit la voie. Réponse du renvoi : confirmation de Wave
           (`200`) : `SUCCEEDED`, avec sa référence quand Wave en donne une, et le montant passe de
           `pendingRefundAmountXof` à `refundedAmountXof` ; refus explicite : `FAILED`, avec la
-          cause, réservation libérée ; toujours sans réponse qui établisse le résultat : reste
-          `UNCONFIRMED`, réservation gardée. Chaque renvoi et sa réponse entrent au journal
-          d'audit ; `Payment.revision` n'avance qu'au changement de statut.
+          cause, réservation libérée (jamais pour une réponse « session déjà remboursée », voir
+          le point (4) de « À confirmer par un essai en recette ») ; toujours sans réponse qui
+          établisse le résultat : reste `UNCONFIRMED`, réservation gardée. Chaque renvoi et sa
+          réponse entrent au journal d'audit, une entrée par renvoi : identifiant du
+          remboursement (`Refund.id`), rang du renvoi, heure UTC, auteur « système » et issue
+          normalisée par le cœur (`SUCCEEDED`, `FAILED` avec sa cause normalisée, ou toujours
+          `UNCONFIRMED`). L'entrée ne contient jamais le corps brut de la réponse de Wave, ni
+          l'en-tête d'autorisation, ni la clé d'API, ni le numéro du passager.
+          `Payment.revision` n'avance qu'au changement de statut.
 
         **Un seul remboursement, même après des renvois.** Un renvoi n'est jamais une seconde
         demande indépendante : il ne crée ni remboursement (`Refund`) ni réservation, garde le même
@@ -6576,10 +6582,13 @@ paths:
         l'ouverture du mode `PROVIDER` : (1) un renvoi sur une session déjà remboursée rend `200`
         sans nouvelle transaction ; (2) un renvoi après une première demande dont le résultat est
         inconnu ne rembourse qu'une fois ; (3) Wave accepte la clé d'idempotence sur cet appel ;
-        (4) forme d'un refus explicite, distinct d'une erreur passagère ; (5) Wave envoie ou non
-        une notification de remboursement (question 26). Si l'essai contredit (1) ou (2), le
-        renvoi n'est pas ouvert et la question revient au titulaire (option C de la question 139,
-        levée par le support).
+        (4) forme d'un refus explicite, distinct d'une erreur passagère. Une réponse de Wave qui
+        signifie « session déjà remboursée » n'est jamais un refus et ne donne jamais `FAILED` :
+        elle donne `SUCCEEDED`, ou laisse `UNCONFIRMED` si l'issue reste incertaine. Un `FAILED`
+        libérerait la réservation et rendrait possible un remboursement `MANUAL`, donc un double
+        remboursement ; (5) Wave envoie ou non une notification de remboursement (question 26).
+        Si l'essai contredit (1) ou (2), le renvoi n'est pas ouvert et la question revient au
+        titulaire (option C de la question 139, levée par le support).
 
         **SMS au passager** (R3 B ; depuis 3.37.0). Quand un remboursement passe `SUCCEEDED`
         (confirmation ou notification du fournisseur, ou saisie `MANUAL`), le module `payment`
