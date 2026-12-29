@@ -71,8 +71,7 @@ class AccountDeletionTracking {
                 row.receivedAt(),
                 row.disabledAt(),
                 row.erasureDueAt(),
-                // Effacement à l'échéance : partie suivante, aucune demande n'est encore effacée.
-                null,
+                row.erasedAt(),
                 responseDueAt,
                 !erased && row.erasureDueAt() != null && row.erasureDueAt().isBefore(now),
                 row.status().equals("FAILED")
