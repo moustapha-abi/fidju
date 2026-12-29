@@ -43,6 +43,10 @@ enum RideErrorCode {
     OUTSIDE_SERVICE_AREA(422, "Hors zone de service"),
     /** 422 : estimation de prix expirée ou antérieure à une modification du tarif. */
     ESTIMATE_EXPIRED(422, "Estimation expirée"),
+    /** 422 : nombre total d'usages du code promotionnel atteint à la création de la course. */
+    PROMO_CODE_EXHAUSTED(422, "Code promotionnel épuisé"),
+    /** 422 : limite d'usages du code atteinte pour ce passager à la création de la course. */
+    PROMO_CODE_PASSENGER_LIMIT_REACHED(422, "Limite du code promotionnel atteinte"),
     /** 422 : moyen de paiement non ouvert (Orange Money au lot 1). */
     PAYMENT_PROVIDER_NOT_AVAILABLE(422, "Moyen de paiement non disponible");
 
