@@ -21,6 +21,7 @@ import '../../rating/rate_controller.dart';
 import '../../rating/rate_state.dart';
 import '../../rating/rate_view.dart';
 import '../../receipt/receipt_screen.dart';
+import '../../share/share_route.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
@@ -52,10 +53,10 @@ import 'tracking_route.dart';
 ///
 /// De `ACCEPTEE` à `EN_COURSE`, la carte montre le tricycle et son repère dès qu'une position
 /// arrive, et le bandeau de `ACCEPTEE` dit le temps d'arrivée en minutes quand le cœur le sert
-/// (L1-RID-04, `docs/api/websocket.md`, section 3.5). Le paiement Wave d'une course terminée
-/// est dans `WavePaymentView` (L1-PAY-02). Le partage et l'appel sont d'autres stories : aucun
-/// bouton ne les promet d'ici là. Sans réseau, l'écran garde le
-/// dernier état connu et le dit par un bandeau.
+/// (L1-RID-04, `docs/api/websocket.md`, section 3.5). « Partager mon trajet » est à côté
+/// d'« Alerte » ([openShare]). Le paiement Wave d'une course terminée est dans
+/// `WavePaymentView` (L1-PAY-02). L'appel est une autre story : aucun bouton ne le promet
+/// d'ici là. Sans réseau, l'écran garde le dernier état connu et le dit par un bandeau.
 ///
 /// De `ACCEPTEE` à `EN_COURSE`, dès qu'un bandeau est affiché (réseau, session, compte ou
 /// alerte, [AlertNotice]), le bouton Alerte est épinglé sous la zone défilante, avec ou sans
@@ -292,7 +293,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                   FidjuSpacing.xl,
                   FidjuSpacing.lg,
                 ),
-                child: SizedBox(width: double.infinity, child: _AlertButton(rideId: ride.id)),
+                child: SizedBox(
+                  width: double.infinity,
+                  // Texte très agrandi : « Alerte » seule reste épinglée, le partage défile.
+                  child: _stacksActions(context)
+                      ? _AlertButton(rideId: ride.id)
+                      : _RideActions(rideId: ride.id),
+                ),
               ),
           ],
         ),
@@ -781,28 +788,135 @@ class _Following extends StatelessWidget {
           ),
         if (!alertPinned) ...<Widget>[
           const SizedBox(height: FidjuSpacing.lg),
-          _AlertButton(rideId: ride.id),
+          _RideActions(rideId: ride.id),
+        ] else if (_stacksActions(context)) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          _ShareButton(rideId: ride.id),
         ],
       ],
     );
   }
 }
 
+/// Texte très agrandi : les actions du suivi s'empilent (charte, « Partage du trajet »).
+bool _stacksActions(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) / 10 > _linkBesideSummaryMaxScale;
+
+/// « Partager mon trajet » puis « Alerte », dernier geste de l'écran (maquette `p_suivi`).
+class _RideActions extends StatelessWidget {
+  const _RideActions({required this.rideId});
+
+  final String rideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget share = _ShareButton(rideId: rideId);
+    final Widget alert = _AlertButton(rideId: rideId);
+    if (_stacksActions(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[share, const SizedBox(height: FidjuSpacing.sm), alert],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(child: share),
+          const SizedBox(width: FidjuSpacing.sm),
+          Expanded(child: alert),
+        ],
+      ),
+    );
+  }
+}
+
+/// « Partager mon trajet » (L1-RID-04), de `ACCEPTEE` à `EN_COURSE`.
+class _ShareButton extends StatelessWidget {
+  const _ShareButton({required this.rideId});
+
+  final String rideId;
+
+  @override
+  Widget build(BuildContext context) => _ActionTile(
+    key: const ValueKey<String>('tracking-share'),
+    label: AppLocalizations.of(context).shareTitle,
+    icon: Icons.share_outlined,
+    background: FidjuColors.white,
+    foreground: FidjuColors.black,
+    border: const BorderSide(color: FidjuColors.gray200, width: 1.5),
+    onPressed: () => openShare(context, rideId),
+  );
+}
+
 /// Bouton « Alerte ». ADR 0024 : l'alerte est offerte dès `ACCEPTEE`, jusqu'à `EN_COURSE`
-/// seulement. Rouge de la charte, dernier geste de l'écran (maquette `p_suivi`).
+/// seulement. Rouge de la charte.
 class _AlertButton extends StatelessWidget {
   const _AlertButton({required this.rideId});
 
   final String rideId;
 
   @override
-  Widget build(BuildContext context) => FidjuButton(
+  Widget build(BuildContext context) => _ActionTile(
     key: const ValueKey<String>('tracking-alert'),
     label: AppLocalizations.of(context).alertButton,
     icon: Icons.warning_amber_rounded,
-    variant: FidjuButtonVariant.danger,
+    background: FidjuColors.red,
+    foreground: FidjuColors.white,
+    border: BorderSide.none,
     onPressed: () => unawaited(openPassengerAlert(context, rideId)),
   );
+}
+
+/// Action du suivi : icône au-dessus du libellé, 72 dp au moins.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.background,
+    required this.foreground,
+    required this.border,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color background;
+  final Color foreground;
+  final BorderSide border;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style = FidjuTypography.of(
+      context,
+    ).labelMedium!.copyWith(color: foreground, fontWeight: FontWeight.w700);
+    return TextButton(
+      onPressed: onPressed,
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll<Size>(Size(48, 72)),
+        padding: const WidgetStatePropertyAll<EdgeInsets>(
+          EdgeInsets.symmetric(horizontal: FidjuSpacing.sm, vertical: FidjuSpacing.xs),
+        ),
+        backgroundColor: WidgetStatePropertyAll<Color>(background),
+        foregroundColor: WidgetStatePropertyAll<Color>(foreground),
+        side: WidgetStatePropertyAll<BorderSide>(border),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.button)),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          ExcludeSemantics(child: Icon(icon, size: 24)),
+          const SizedBox(height: 2),
+          Text(label, textAlign: TextAlign.center, style: style),
+        ],
+      ),
+    );
+  }
 }
 
 /// Ligne qui dit que la position du tricycle n'est pas encore arrivée, ou, quand elle n'est
