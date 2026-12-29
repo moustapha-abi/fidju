@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../data/local/local_databases.dart';
+import '../features/account/account_local_wipe.dart';
 import '../features/alert/alert_queue.dart';
 import 'api_providers.dart';
 import 'outbox_config.dart';
@@ -27,6 +28,12 @@ List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
     outboxApiClientProvider.overrideWith((Ref ref) => ref.watch(apiClientProvider)),
     userScopeListenersProvider.overrideWith(
       (Ref ref) => <UserScopeListener>[OutboxUserScopeListener(ref)],
+    ),
+    // Suppression du compte (L1-ACC-03) : plus aucune action de ce compte, mises à l'écart
+    // comprises (la session a pu prendre fin avant l'effacement).
+    accountLocalWipeProvider.overrideWith(
+      (Ref ref) =>
+          (String userId) => ref.read(outboxRepositoryProvider).purgeUser(userId),
     ),
     alertQueueProvider.overrideWith(
       (Ref ref) => OutboxAlertQueue(

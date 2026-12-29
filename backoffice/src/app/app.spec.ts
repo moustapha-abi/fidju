@@ -202,11 +202,11 @@ describe('App', () => {
     expect(active?.textContent?.trim()).toBe('Flotte en direct');
   });
 
-  it('affiche une page « à venir » et met à jour le titre de l’onglet', async () => {
+  it('ouvre « Support » et met à jour le titre de l’onglet', async () => {
     const root = await render('/support');
 
     expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Support');
-    expect(root.querySelector('.badge')?.textContent?.trim()).toBe('À venir');
+    expect(root.querySelector('fj-account-deletions')).not.toBeNull();
     expect(TestBed.inject(Title).getTitle()).toBe('Support · FIDJU');
   });
 

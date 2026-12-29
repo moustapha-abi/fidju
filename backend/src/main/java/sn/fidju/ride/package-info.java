@@ -101,14 +101,15 @@
  * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
- * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
+ * à chaque transition, autres transitions, code promotionnel sur le reçu (L1-PAY-04), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
  * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
  * {@code landmarkId} d'un lieu de course.
  *
  * <p>Dépend, par leur API publique, des modules Comptes (rôles du contrat), Chauffeurs ({@code ShiftQueries} : service
  * ouvert, verrouillé ; {@code DriverAvailability} : chauffeur disponible, verrouillé ; {@code DriverRatings} : note moyenne), Flotte (résumé du véhicule),
- * Tarification (tarif en vigueur, ADR 0007 ; contrôle d'une estimation, {@code PriceEstimates}) et Suivi (zone de
+ * Tarification (tarif en vigueur, ADR 0007 ; contrôle d'une estimation, {@code PriceEstimates} ; usages des codes
+ * promotionnels, {@code PromoCodeRedemptions}) et Suivi (zone de
  * service), et du paquet technique partagé ({@code docs/conception/evenements-modules.md}, section 2).
  */
 @ApplicationModule(

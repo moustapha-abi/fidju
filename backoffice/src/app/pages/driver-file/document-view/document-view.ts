@@ -49,11 +49,15 @@ type FileAction = 'show' | 'download';
 export class DocumentView implements OnInit {
   readonly driverId = input.required<Uuid>();
   readonly documentId = input.required<Uuid>();
+  readonly online = input(true);
   readonly denied = output<ApiError>();
   /** La pièce n'existe plus : la liste de la page est à relire. */
   readonly gone = output<void>();
   /** « Actualiser le dossier » : la page ferme le volet et relit la liste. */
   readonly refresh = output<void>();
+  /** « Modifier » et « Supprimer » : la page change le contenu du volet. */
+  readonly edit = output<DriverDocument>();
+  readonly remove = output<DriverDocument>();
   /** Le fichier est affiché : le volet s'élargit. */
   readonly showingFile = output<boolean>();
 

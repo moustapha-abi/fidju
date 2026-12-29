@@ -134,5 +134,26 @@ describe('Fiche d’une pièce', () => {
     fixture.componentInstance.refresh.subscribe(refresh);
     button('[data-doc-refresh]')?.click();
     expect(refresh).toHaveBeenCalledOnce();
+
+    fixture.componentRef.setInput('online', false);
+    await fixture.whenStable();
+    expect(button('[data-doc-refresh]')?.disabled).toBe(true);
+    expect(text()).toContain('Le dossier affiché peut ne plus être à jour.');
+  });
+
+  it('propose « Modifier » et « Supprimer », sauf modifier une photo ou une pièce remplacée', async () => {
+    await open(driverDocument());
+    const asked: string[] = [];
+    fixture.componentInstance.edit.subscribe(() => asked.push('edit'));
+    fixture.componentInstance.remove.subscribe(() => asked.push('remove'));
+    button('[data-doc-edit]')?.click();
+    button('[data-doc-remove]')?.click();
+    expect(asked).toEqual(['edit', 'remove']);
+
+    for (const piece of [{ type: 'PHOTO' as const }, { status: 'REPLACED' as const }]) {
+      await open(driverDocument(piece));
+      expect(button('[data-doc-edit]')).toBeNull();
+      expect(button('[data-doc-remove]')).not.toBeNull();
+    }
   });
 });

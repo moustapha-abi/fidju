@@ -50,6 +50,13 @@ class OutboxStore {
   Future<void> delete(String idempotencyKey) =>
       (_db.delete(_table)..where(($OutboxActionsTable t) => t.idempotencyKey.equals(idempotencyKey))).go();
 
+  /// Supprime toutes les actions de [userId], isolées comprises, puis les marques `outbox_held`
+  /// sans action.
+  Future<void> purgeUser(String userId) async {
+    await (_db.delete(_table)..where(($OutboxActionsTable t) => t.userId.equals(userId))).go();
+    await _deleteOrphanHeldKeys();
+  }
+
   /// Supprime, isolées comprises, les actions créées avant [cutoff], puis les marques
   /// `outbox_held` sans action. Avec [countHeldAt] (heure de la suppression), les actions
   /// supprimées qui ont été gardées s'ajoutent d'abord aux totaux, dans la même

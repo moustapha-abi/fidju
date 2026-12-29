@@ -65,14 +65,16 @@ let nextId = 0;
             <p class="drawer-subtitle" [id]="subtitleId">{{ subtitle() }}</p>
           }
         </div>
-        <button
-          type="button"
-          class="btn btn-secondary btn-small"
-          [disabled]="busy()"
-          (click)="requestClose()"
-        >
-          {{ closeLabelKey() | translate }}
-        </button>
+        @if (!hideClose()) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-small"
+            [disabled]="busy()"
+            (click)="requestClose()"
+          >
+            {{ closeLabelKey() | translate }}
+          </button>
+        }
       </header>
       <div #body class="drawer-body" [attr.aria-busy]="busy() || null">
         <ng-content />
@@ -98,6 +100,8 @@ export class Drawer implements OnDestroy {
   readonly doneAnnouncement = input<string | null>(null);
   /** Libellé du bouton d'en-tête, quand le volet n'emploie pas « Fermer ». */
   readonly closeLabelKey = input('common.close');
+  /** Aucun bouton d'en-tête : le contenu porte le sien en pied (Échap ferme toujours). */
+  readonly hideClose = input(false);
   /** Texte annoncé pendant l'envoi : le même que celui du bouton occupé. */
   readonly savingKey = input('common.saving');
   /** Volet dont le contenu occupe toute la hauteur (actions en pied de volet). */

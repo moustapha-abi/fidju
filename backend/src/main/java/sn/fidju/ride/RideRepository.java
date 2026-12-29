@@ -43,12 +43,12 @@ class RideRepository {
             + " (id, origin, status, version, revision, driver_id, vehicle_id, shift_id, pickup_point, pickup_label,"
             + " pickup_landmark_id, dropoff_point, dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof,"
             + " discount_xof, amount_due_xof, payment_method, customer_phone, customer_name, customer_language,"
-            + " price_estimate_id, driver_note, created_at, started_at, passenger_id)"
+            + " price_estimate_id, driver_note, created_at, started_at, passenger_id, promo_code)"
             + " VALUES (:id, :origin, :status, :version, :revision, :driverId, :vehicleId, :shiftId, "
             + POINT.formatted("pickup") + ", :pickupLabel, :pickupLandmarkId, " + POINT.formatted("dropoff") + ","
             + " :dropoffLabel, :dropoffLandmarkId, :fareId, :announcedPriceXof, :discountXof, :amountDueXof,"
             + " :paymentMethod, :customerPhone, :customerName, :customerLanguage, :priceEstimateId, :driverNote,"
-            + " :createdAt, :startedAt, :passengerId)";
+            + " :createdAt, :startedAt, :passengerId, :promoCode)";
 
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
@@ -112,7 +112,7 @@ class RideRepository {
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id, payment_status,"
-            + " mobile_payment_deadline_at, anonymized_at"
+            + " mobile_payment_deadline_at, anonymized_at, promo_code"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -239,6 +239,22 @@ class RideRepository {
 
     /** Nom de l'index unique partiel « une seule course ouverte par passager » (migration V45, ADR 0069). */
     static final String OPEN_PASSENGER_INDEX = "rides_open_passenger_uk";
+
+    /** Nom du point de sauvegarde qui entoure l'usage d'un code et l'insertion d'une course. */
+    private static final String PROMO_USAGE_SAVEPOINT = "ride_promo_usage";
+
+    /** Pose le point de sauvegarde pris avant l'enregistrement de l'usage d'un code promotionnel. */
+    void markBeforePromoCodeUsage() {
+        jdbc.getJdbcOperations().execute("SAVEPOINT " + PROMO_USAGE_SAVEPOINT);
+    }
+
+    /**
+     * Annule ce qui a été écrit depuis {@link #markBeforePromoCodeUsage} (usage du code et compteur), sans annuler la
+     * transaction : la course n'a pas été créée.
+     */
+    void undoPromoCodeUsage() {
+        jdbc.getJdbcOperations().execute("ROLLBACK TO SAVEPOINT " + PROMO_USAGE_SAVEPOINT);
+    }
 
     /** Nom du point de sauvegarde de {@link #insertUnlessPassengerHasOpenRide}. */
     private static final String OPEN_PASSENGER_SAVEPOINT = "passenger_ride_insert";
@@ -377,7 +393,8 @@ class RideRepository {
                 .addValue("driverNote", ride.driverNote(), Types.VARCHAR)
                 .addValue("createdAt", utc(ride.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("passengerId", ride.passengerId(), Types.OTHER);
+                .addValue("passengerId", ride.passengerId(), Types.OTHER)
+                .addValue("promoCode", ride.promoCode(), Types.VARCHAR);
         jdbc.update(INSERT_RIDE, parameters);
     }
 
@@ -808,7 +825,8 @@ class RideRepository {
                 rs.getObject("passenger_id", UUID.class),
                 instant(rs, "mobile_payment_deadline_at"),
                 instant(rs, "anonymized_at"),
-                instant(rs, "paid_at") == null ? rs.getString("payment_status") : null);
+                instant(rs, "paid_at") == null ? rs.getString("payment_status") : null,
+                rs.getString("promo_code"));
     }
 
     /**

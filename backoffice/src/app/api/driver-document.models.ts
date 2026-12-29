@@ -36,3 +36,10 @@ export interface DriverDocumentUpload {
   issuedOn?: string;
   expiresOn?: string;
 }
+
+/** `components.schemas.DriverDocumentUpdate` : au moins un champ, `null` pour l'effacer. */
+export interface DriverDocumentUpdate {
+  documentNumber?: string | null;
+  issuedOn?: string | null;
+  expiresOn?: string | null;
+}

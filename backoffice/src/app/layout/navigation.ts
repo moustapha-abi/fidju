@@ -72,7 +72,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
     labelKey: 'nav.driverSettings',
     roles: ['FLEET_MANAGER', 'ADMIN'],
   },
-  // listRefunds.
+  // listAccountDeletionRequests, lookUpPassengerAccount, createAccountDeletionRequest (L1-ACC-03) ;
+  // listRefunds pour la suite de l'écran.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
   // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :
   // l'annuaire couvre les chauffeurs et les comptes du back-office, et n'est ouvert qu'à ADMIN,

@@ -65,4 +65,19 @@ describe('DriverDocumentApi', () => {
     expect((form.get('file') as File).name).toBe('permis.jpg');
     request.flush(driverDocument());
   });
+
+  it('modifie et supprime une pièce avec une clé d’idempotence', () => {
+    api.update('d-1', 'doc-permis', { documentNumber: null }, 'cle-2').subscribe();
+    const patch = http.expectOne(`${URL}/doc-permis`);
+    expect(patch.request.method).toBe('PATCH');
+    expect(patch.request.body).toEqual({ documentNumber: null });
+    expect(patch.request.headers.get('Idempotency-Key')).toBe('cle-2');
+    patch.flush(driverDocument());
+
+    api.remove('d-1', 'doc-permis', 'cle-3').subscribe();
+    const remove = http.expectOne(`${URL}/doc-permis`);
+    expect(remove.request.method).toBe('DELETE');
+    expect(remove.request.headers.get('Idempotency-Key')).toBe('cle-3');
+    remove.flush(null, { status: 204, statusText: 'supprimée' });
+  });
 });

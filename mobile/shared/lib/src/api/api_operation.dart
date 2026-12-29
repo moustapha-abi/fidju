@@ -262,6 +262,21 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/receipt',
   );
 
+  /// Délais affichés avant la suppression du compte passager (L1-ACC-03). Lecture seule.
+  static const ApiOperation getAccountDeletionTerms = ApiOperation(
+    operationId: 'getAccountDeletionTerms',
+    method: 'GET',
+    path: '/api/v1/me/deletion-terms',
+  );
+
+  /// Suppression du compte passager (L1-ACC-03). Porte `Idempotency-Key`, sans corps, envoyée en
+  /// appel direct, jamais en file locale (question 111, option A).
+  static const ApiOperation requestMyAccountDeletion = ApiOperation(
+    operationId: 'requestMyAccountDeletion',
+    method: 'POST',
+    path: '/api/v1/me/deletion-request',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -297,6 +312,8 @@ class ApiOperation {
     registerPushDevice,
     unregisterPushDevice,
     getRideReceipt,
+    getAccountDeletionTerms,
+    requestMyAccountDeletion,
   ];
 
   @override

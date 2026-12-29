@@ -223,12 +223,13 @@ fidju:
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
   account:
-    # Suppression du compte passager (L1-ACC-03). Délai de traitement (jours) et conservation des pièces comptables
-    # (mois) : aucune valeur décidée ; vides, le contrat répond null. retry-interval : valeur technique des reprises
+    # Suppression du compte passager (L1-ACC-03). Délai de traitement (jours), conservation des pièces comptables
+    # (mois) et délai de réponse au courriel (jours) : aucune valeur décidée ; vides, le contrat répond null. retry-interval : valeur technique des reprises
     # d'une désactivation Keycloak en échec. Détail : backend/README.md, « Suppression du compte passager ».
     deletion:
       processing-delay-days: ${FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS:}
       accounting-records-retention-months: ${FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS:}
+      response-delay-days: ${FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS:}
       retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
@@ -337,11 +338,8 @@ fidju:
       retention: 24h
     promo-codes:
       # Saisie des codes promotionnels à l'estimation (L1-PRC-02). Fermée, tout code est refusé (422 PROMO_CODE_INVALID).
-      # NE PAS OUVRIR avant que les DEUX conditions soient remplies :
-      #   1. le module ride appelle PromoCodeRedemptions à la création et à l'annulation de la course (sinon les limites
-      #      d'usage ne sont pas tenues) ;
-      #   2. une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les codes peuvent être
-      #      devinés par essais répétés).
+      # NE PAS OUVRIR avant qu'une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les
+      # codes peuvent être devinés par essais répétés).
       enabled: ${FIDJU_PRICING_PROMO_CODES_ENABLED:false}
       # Effacement du numéro du client dans le journal des usages (code saisi par l'opérateur) : 12 mois, la durée
       # d'anonymisation des courses (ADR 0063).
