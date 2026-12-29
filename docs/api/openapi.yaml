@@ -6224,7 +6224,11 @@ paths:
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
         Un succès reçu pour un paiement déjà annulé (passage en espèces, ou déclaration par le QR
         fixe du marchand depuis 3.21.0, ADR 0082) ou expiré n'est jamais ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
-        rapprochement par le support, qui peut le rembourser (`createRefund`). Un succès annoncé
+        rapprochement par le support. Ce succès est appliqué à la course comme un succès reçu à
+        l'heure : une course encore `TERMINEE` (paiement expiré que rien n'a remplacé) passe
+        `PAYEE` par ce paiement, qui n'est alors pas à rembourser ; une course déjà `PAYEE` par un
+        autre règlement ne change pas, et ce double paiement présumé peut être remboursé
+        (`createRefund` ; voir `Payment.reconciliationRequiredAt`). Un succès annoncé
         pour un autre montant ou une autre devise que le paiement n'est pas appliqué, mais le
         paiement est aussi mis en rapprochement (un débit est possible). La mise en rapprochement
         se lit dans `Payment.reconciliationRequiredAt` et la liste
@@ -6383,7 +6387,10 @@ paths:
         quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est
         enregistré et la course est signalée au back-office pour remboursement ; elle n'est jamais
         ignorée. » Les cas mis en rapprochement sont décrits dans
-        `Payment.reconciliationRequiredAt`.
+        `Payment.reconciliationRequiredAt`. Tous ne sont pas à rembourser : un succès tardif qui a
+        trouvé la course encore `TERMINEE` (par exemple après une expiration) l'a payée et en est
+        l'unique règlement ; seul un double paiement présumé, sur une course déjà payée par un
+        autre règlement, relève du remboursement (ADR 0009).
 
         **Contenu.** Chaque élément est l'objet `Payment` dans la vue de l'appelant, avec
         `reconciliationRequiredAt`, `rideId`, `status`, `amountXof`, `providerReference`,
@@ -11510,8 +11517,10 @@ components:
 
         Un paiement passe de `PENDING` à l'un des autres statuts. Ensuite, seule une confirmation
         tardive du fournisseur fait passer un paiement mobile `CANCELLED` ou `EXPIRED` à
-        `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser
+        `SUCCEEDED` ; il est alors mis en rapprochement pour le support
         (`Payment.reconciliationRequiredAt`, `listPaymentsRequiringReconciliation`, depuis 3.40.0).
+        Il paie la course si elle est encore `TERMINEE` ; il n'est à rembourser que si un autre
+        règlement l'a déjà payée.
         Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`,
         `pendingRefundAmountXof`).
         Chaque modification fait avancer `Payment.revision`. Une nouvelle tentative crée un
@@ -11681,27 +11690,47 @@ components:
 
             **Quand le cœur la pose**, sur la notification serveur de Wave (`receiveWaveWebhook`),
             pour un paiement Wave en ligne (`channel` à `ONLINE_CHECKOUT`) :
-            - succès confirmé pour un paiement sorti de l'attente (`CANCELLED` après un encaissement
-              en espèces ou une déclaration par le QR fixe du marchand, `EXPIRED`) : le paiement
-              passe `SUCCEEDED` et la course, déjà `PAYEE`, ne change pas (`PaymentStatus`). C'est
-              le cas « course déjà payée en espèces » de L1-PAY-02. Le cœur marque aussi un
-              paiement `FAILED` confirmé ensuite (toute confirmation d'un paiement qui n'est plus
-              `PENDING`), passage que `PaymentStatus` ne prévoit pas encore (question 157 de
-              `docs/api/README.md`) ;
+            - succès confirmé pour un paiement sorti de l'attente (`CANCELLED`, `EXPIRED`) : le
+              paiement passe `SUCCEEDED` et est marqué, que ce succès paie la course ou non. Le
+              cœur le traite comme un succès reçu à l'heure : les autres paiements Wave encore
+              `PENDING` de la course passent `CANCELLED` ; si la course est encore `TERMINEE`, elle
+              passe `PAYEE` par ce paiement, avec `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED`
+              (`docs/api/websocket.md`, section 3.4) ; si elle est déjà `PAYEE` par un autre
+              règlement, elle ne change pas. Un paiement `CANCELLED` l'a été
+              par l'encaissement en espèces ou la déclaration par le QR fixe du marchand qui a payé
+              la course, ou par le succès d'une autre session Wave de la même course : sa
+              confirmation trouve donc la course déjà `PAYEE` ; c'est le cas « course déjà payée
+              en espèces » de L1-PAY-02. Un paiement `EXPIRED` trouve la course encore `TERMINEE`
+              si rien ne l'a réglée depuis l'expiration (sa confirmation la paie alors), ou déjà
+              `PAYEE` si un encaissement en espèces, une déclaration par le QR fixe ou une
+              nouvelle session Wave l'a réglée entre-temps. Le cœur marque aussi un paiement
+              `FAILED` confirmé ensuite, avec le même effet sur la course (toute confirmation d'un
+              paiement qui n'est plus `PENDING`), passage que `PaymentStatus` ne prévoit pas
+              encore (question 157 de `docs/api/README.md`) ;
             - succès confirmé pour un paiement encore `PENDING` dont la course n'a pas pu passer
               `PAYEE` (course déjà payée par un autre paiement) : le paiement passe `SUCCEEDED` ;
             - succès annoncé pour un autre montant ou une autre devise que le paiement : rien n'est
               appliqué (statut, course et montant inchangés), mais un débit est possible.
 
-            Un paiement `SUCCEEDED` qui porte cette heure peut donc être un double paiement
-            présumé. Son remboursement dépend de ce qui a payé la course :
-            - après une déclaration par le QR fixe du marchand, il n'intervient qu'après un
-              rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction par
-              le QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`) ; il est
-              fait hors plateforme et consigné par `createRefund` en `mode: MANUAL` (ADR 0082,
-              décision 2) ;
-            - après un encaissement en espèces ou une expiration, il suit L1-PAY-03
-              (`createRefund` ; ADR 0009).
+            Un paiement `SUCCEEDED` qui porte cette heure n'est donc pas toujours à rembourser. La
+            marque ne dit pas lequel des cas suivants s'applique (question 156 de
+            `docs/api/README.md`) ; les autres paiements de la course se lisent par
+            `listRidePayments` :
+            - **succès tardif qui a payé la course** (course encore `TERMINEE` à sa confirmation) :
+              c'est l'unique règlement de la course, pas un double paiement ; la marque signale
+              seulement une confirmation reçue hors de l'attente, à vérifier dans le relevé Wave
+              du compte marchand. Le rembourser laisserait la course sans règlement ;
+            - **double paiement présumé** (course déjà `PAYEE` par un autre règlement à sa
+              confirmation) : son remboursement dépend de ce qui a payé la course :
+              - après une déclaration par le QR fixe du marchand, il n'intervient qu'après un
+                rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction
+                par le QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`) ;
+                il est fait hors plateforme et consigné par `createRefund` en `mode: MANUAL`
+                (ADR 0082, décision 2) ;
+              - après un encaissement en espèces ou un autre paiement Wave, il suit L1-PAY-03
+                (`createRefund` ; ADR 0009) ;
+            - **paiement réglé à l'heure puis visé par une notification à un autre montant** : pas
+              un double paiement non plus (question 156).
 
             Un paiement d'un autre statut qui la porte est
             un succès annoncé à un autre montant, qui ne se rembourse pas par `createRefund`
