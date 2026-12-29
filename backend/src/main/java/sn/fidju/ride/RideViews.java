@@ -201,7 +201,7 @@ final class RideViews {
      *       lecteur, comme la réduction ; {@code null} sans code ;
      * </ul>
      *
-     * <p>Total remboursé ({@code refundedAmountXof}, L1-PAY-04, contrat 3.39.0, migration V79) : vue du passager
+     * <p>Total remboursé ({@code refundedAmountXof}, L1-PAY-04, contrat 3.39.0, migration V78) : vue du passager
      * seulement, 0 sans remboursement réussi ou hors {@code PAYEE} ; clé non écrite pour le chauffeur et le
      * back-office (question 150 de {@code docs/api/README.md}).
      *

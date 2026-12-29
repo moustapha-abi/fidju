@@ -445,7 +445,7 @@ record StoredRide(
      *     paiement ({@link StoredRide#settledWithoutPayment})
      * @param finalPriceXof prix effectivement payé : pour un encaissement en espèces, le montant encaissé
      * @param at heure de réception du paiement réussi par le serveur
-     * @param refundedAmountXof total des remboursements réussis de ce paiement (V79), 0 sans remboursement
+     * @param refundedAmountXof total des remboursements réussis de ce paiement (V78), 0 sans remboursement
      */
     record Paid(UUID paymentId, long finalPriceXof, Instant at, long refundedAmountXof) {
 
