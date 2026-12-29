@@ -128,8 +128,8 @@ class AccountDeletionAdminController {
     }
 
     private AccountDeletionViews.Request create(Command command, UUID authorId, Role authorRole) {
-        return tracking.get(deletions.requestByEmail(
-                command.userId(), command.requestReference(), command.receivedAt(), authorId, authorRole));
+        return deletions.requestByEmail(
+                command.userId(), command.requestReference(), command.receivedAt(), authorId, authorRole);
     }
 
     private String fingerprint(Command command) {
