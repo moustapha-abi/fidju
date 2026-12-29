@@ -351,9 +351,14 @@ export class AccountDeletions implements OnInit {
     previous: readonly AccountDeletionRequest[],
     pages: readonly AccountDeletionRequestPage[],
   ): void {
+    const received = mergeRequests(...pages.map((page) => page.items));
+    // La demande épinglée prend la version que le serveur vient de rendre.
+    this.pinned.update(
+      (pinned) => pinned && (received.find((item) => item.id === pinned.id) ?? pinned),
+    );
     this.list.set({
       kind: 'loaded',
-      items: mergeRequests(previous, ...pages.map((page) => page.items)),
+      items: mergeRequests(previous, received),
       cursors: pages.map((page) => page.nextCursor),
       error: null,
       loadingMore: false,

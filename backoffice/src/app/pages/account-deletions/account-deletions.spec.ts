@@ -288,6 +288,52 @@ describe('Suppression des comptes (L1-ACC-03)', () => {
     });
   });
 
+  describe('demande épinglée', () => {
+    async function consult(request: AccountDeletionRequest) {
+      await search();
+      http.expectOne(LOOKUP).flush(lookupResult({ activeDeletionRequestId: request.id }));
+      await settle();
+      http.expectOne(`${REQUESTS}/${request.id}`).flush(request);
+      await settle();
+    }
+
+    const failed = deletionRequest({
+      status: 'FAILED',
+      failure: { step: 'ERASURE', failedAt: '2026-10-22T02:00:00Z', attempts: 2 },
+      phoneNumberMasked: '+221 77 *** ** 09',
+    });
+
+    it('prend la version rendue par la relecture de la liste', async () => {
+      await load([]);
+      await consult(deletionRequest({ status: 'RECEIVED', deactivatedAt: null }));
+      expect(text(root.querySelector('tr.highlighted'))).toContain('Reçue');
+
+      // Envoi resté sans réponse pour un autre compte : la liste est relue à la fermeture.
+      await type('#sup-number', '77 000 00 13');
+      await openDrawer();
+      await fill();
+      await submit();
+      expectCreate().error(new ProgressEvent('error'));
+      await settle();
+      button('Ne pas supprimer').click();
+      await settle();
+      pending = listRequests();
+      await answerList([failed], [failed]);
+
+      const row = text(root.querySelector('tr.highlighted'));
+      expect(row).toContain('Échec de l’effacement');
+      expect(row).toContain('+221 77 ••• •• 09');
+      expect(row).not.toContain('Reçue');
+    });
+
+    it('garde une consultation plus récente que la liste déjà lue', async () => {
+      await load([deletionRequest()]);
+      await consult(failed);
+
+      expect(text(root.querySelector('tr.highlighted'))).toContain('Échec de l’effacement');
+    });
+  });
+
   describe('recherche', () => {
     it('refuse un numéro incomplet sans appel', async () => {
       await load();
