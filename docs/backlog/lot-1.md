@@ -696,7 +696,7 @@ En tant qu'agent du support ou administrateur, je veux rembourser une course pay
 Critères d'acceptation
 - Étant donné une course au statut `PAYEE`, quand un utilisateur du rôle support ou administrateur la rembourse, alors un motif est obligatoire et le montant remboursé ne dépasse pas le montant payé ; tout autre rôle reçoit un refus.
 - Étant donné une course payée par Wave, quand l'API marchande Wave permet le remboursement, alors le remboursement lui est demandé et il est marqué effectué à la confirmation de Wave, avec la référence de transaction.
-- Étant donné un remboursement Wave refusé ou sans réponse, alors il est marqué en échec avec la cause, et une nouvelle tentative ne rembourse jamais deux fois (identifiant unique de la demande).
+- Étant donné un remboursement Wave refusé, alors il est marqué en échec avec la cause ; sans réponse : à vérifier, avec la cause, réservation gardée ; une nouvelle tentative ne rembourse jamais deux fois (identifiant unique de la demande).
 - Étant donné une course payée par Wave, quand l'API marchande ne permet pas le remboursement, alors le remboursement est fait hors plateforme et tracé à la main (qui, quand, moyen, référence ou commentaire).
 - Étant donné une course payée en espèces, alors le remboursement est manuel et tracé (qui, quand, montant, commentaire).
 - La course garde son statut `PAYEE` ; le remboursement apparaît dans son historique et sur son reçu (L1-PAY-04).
@@ -710,6 +710,8 @@ Questions ouvertes
 - Information du passager (SMS ou notification) au remboursement.
 - Remboursement en espèces : qui remet l'argent au passager, et effet sur la caisse du service (L1-DRV-02).
 - Délai maximal après la course pour rembourser.
+
+Décision du product owner titulaire du 29 décembre 2026 (choix 143 A, PR #860) : le critère « refusé ou sans réponse » suit le contrat d'API ; un remboursement Wave sans réponse n'est pas marqué en échec mais « à vérifier », avec la cause, et garde sa réservation. Il en sort par une notification de Wave ou par la réponse de Wave à la même demande, renvoyée par le cœur sur la même session (choix 139 B, même PR).
 
 ### L1-PAY-04 — Reçu de paiement
 
