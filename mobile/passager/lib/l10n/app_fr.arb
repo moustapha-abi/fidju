@@ -1900,6 +1900,10 @@
   "@shareNumberInvalid": {
     "description": "Sous le champ."
   },
+  "shareNumberNotKept": "Ce numéro n’est pas gardé après l’envoi\u00a0: seul le journal des SMS en garde une forme masquée.",
+  "@shareNumberNotKept": {
+    "description": "Sous le champ du numéro : conservation du numéro du proche."
+  },
   "shareSmsPreviewTitle": "FIDJU enverra ce SMS :",
   "@shareSmsPreviewTitle": {
     "description": "Avant l’aperçu."

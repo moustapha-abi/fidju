@@ -353,6 +353,11 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
             ),
           ),
         ],
+        const SizedBox(height: FidjuSpacing.sm),
+        Text(
+          l10n.shareNumberNotKept,
+          style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
+        ),
         const SizedBox(height: FidjuSpacing.lg),
         Text(l10n.shareSmsPreviewTitle, style: text.labelMedium),
         const SizedBox(height: FidjuSpacing.sm),

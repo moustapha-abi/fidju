@@ -85,6 +85,21 @@ void main() {
     expect(statusText(tester), fr.shareNumberEmpty);
   });
 
+  for (final double scale in <double>[1, 2]) {
+    testWidgets('sous le champ, numéro non gardé : texte affiché à ${(scale * 100).round()} %', (
+      WidgetTester tester,
+    ) async {
+      await pumpShareTracking(tester, gateway: gateway, textScale: scale);
+      await openNumber(tester, phone: null);
+      expect(find.text(fr.shareNumberNotKept), findsOneWidget);
+      expect(
+        tester.getRect(find.text(fr.shareNumberNotKept)).top,
+        greaterThanOrEqualTo(tester.getRect(find.byKey(phoneKey)).bottom),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('envoi en cours : champ et boutons verrouillés', (WidgetTester tester) async {
     gateway.gate = Completer<void>();
     await pumpShareTracking(tester, gateway: gateway);
