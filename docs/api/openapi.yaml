@@ -6524,7 +6524,8 @@ paths:
         - demande dont il est certain qu'elle n'est pas partie (échec de connexion avant l'envoi) :
           `FAILED`, avec sa cause et une trace au journal ; la réservation est libérée ;
         - résultat annoncé plus tard par notification : `PENDING` ;
-        - tout doute sur le départ ou le résultat de la demande : `UNCONFIRMED` (ci-dessous).
+        - tout doute sur le départ ou le résultat de la demande : `UNCONFIRMED`, avec sa cause
+          (`unconfirmedReason`, ci-dessous).
 
         Depuis 3.37.0, cette opération ne rend plus `502 PAYMENT_PROVIDER_ERROR` : toute issue de
         l'appel au fournisseur est enregistrée et rendue par `201` (le code reste au contrat pour
@@ -6537,7 +6538,10 @@ paths:
         sans réponse qui établisse le résultat (délai dépassé, connexion coupée après l'envoi,
         erreur serveur du fournisseur), le fournisseur a pu exécuter le remboursement. Le
         remboursement passe `UNCONFIRMED`, « à vérifier » : jamais `FAILED`, et sa réservation est
-        gardée. Tant qu'il l'est, toute nouvelle demande sur ce paiement, `PROVIDER` comme
+        gardée. Sa cause est rendue dans `Refund.unconfirmedReason` (valeurs de
+        `RefundUnconfirmedReason` : `PROVIDER_TIMEOUT`, `CONNECTION_LOST`,
+        `PROVIDER_SERVER_ERROR`, `UNREADABLE_RESPONSE`, `CALL_INTERRUPTED`) et mise à jour à chaque
+        renvoi resté sans réponse ; `failureReason` reste `null`. Tant qu'il l'est, toute nouvelle demande sur ce paiement, `PROVIDER` comme
         `MANUAL`, est refusée par `409 REFUND_PENDING` ; un remboursement en espèces ne peut donc
         pas s'ajouter à un remboursement Wave peut-être fait. Il n'en sort que par une réponse du
         fournisseur, par l'une des deux voies suivantes (choix 139 B du product owner titulaire,
@@ -6563,7 +6567,7 @@ paths:
           réponse entrent au journal d'audit, une entrée par renvoi : identifiant du
           remboursement (`Refund.id`), rang du renvoi, heure UTC, auteur « système » et issue
           normalisée par le cœur (`SUCCEEDED`, `FAILED` avec sa cause normalisée, ou toujours
-          `UNCONFIRMED`). L'entrée ne contient jamais le corps brut de la réponse de Wave, ni
+          `UNCONFIRMED` avec sa cause, valeur de `RefundUnconfirmedReason`). L'entrée ne contient jamais le corps brut de la réponse de Wave, ni
           l'en-tête d'autorisation, ni la clé d'API, ni le numéro du passager.
           `Payment.revision` n'avance qu'au changement de statut.
 
@@ -11606,7 +11610,8 @@ components:
         `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur, ou demande dont il est
         certain qu'elle n'est pas partie, réservation libérée ;
         `UNCONFIRMED` (depuis 3.37.0) : demande partie chez le fournisseur sans réponse qui en
-        établisse le résultat, « à vérifier » ; le fournisseur a pu rembourser, le montant reste
+        établisse le résultat, « à vérifier », avec sa cause (`Refund.unconfirmedReason`) ; le
+        fournisseur a pu rembourser, le montant reste
         réservé et toute nouvelle demande sur le paiement est refusée (`409 REFUND_PENDING`)
         jusqu'à une réponse du fournisseur qui le fait passer `SUCCEEDED` ou `FAILED` :
         notification de Wave, ou réponse au renvoi de la même demande par le cœur (même
@@ -11615,6 +11620,25 @@ components:
         question 145 de `docs/api/README.md` ; comportement de Wave à confirmer en recette).
         Voir `createRefund`, « Demande restée sans réponse ».
       enum: [PENDING, SUCCEEDED, FAILED, UNCONFIRMED]
+    RefundUnconfirmedReason:
+      type: string
+      description: |
+        Depuis 3.37.0. Cause normalisée d'un remboursement `UNCONFIRMED` (`Refund.unconfirmedReason`),
+        décrite par l'issue technique de l'appel au fournisseur ; chaque valeur est un cas de
+        « tout doute donne `UNCONFIRMED` » (`createRefund`, « Réponse du fournisseur » et
+        « Demande restée sans réponse »). Aucune valeur ne porte de règle métier (durée, montant).
+        - `PROVIDER_TIMEOUT` : demande envoyée, aucune réponse dans le délai d'attente de l'appel ;
+        - `CONNECTION_LOST` : connexion coupée après l'envoi de la demande, avant la réponse ;
+        - `PROVIDER_SERVER_ERROR` : erreur serveur du fournisseur (statut HTTP 5xx), qui
+          n'établit pas si le remboursement est fait ;
+        - `UNREADABLE_RESPONSE` : réponse reçue mais illisible ou inattendue, qui n'établit pas le
+          résultat (y compris une réponse « session déjà remboursée » dont l'issue reste
+          incertaine, point (4) de « À confirmer par un essai en recette ») ;
+        - `CALL_INTERRUPTED` : appel interrompu côté cœur (par exemple redémarrage pendant
+          l'appel) ; remboursement `PENDING` passé `UNCONFIRMED` à la reprise.
+        Une demande dont il est certain qu'elle n'est pas partie (échec de connexion avant
+        l'envoi) n'a pas de valeur ici : elle donne `FAILED`, avec `failureReason`.
+      enum: [PROVIDER_TIMEOUT, CONNECTION_LOST, PROVIDER_SERVER_ERROR, UNREADABLE_RESPONSE, CALL_INTERRUPTED]
     Refund:
       type: object
       description: Remboursement d'un paiement (L1-PAY-03), journalisé.
@@ -11653,7 +11677,21 @@ components:
           description: Référence du remboursement chez le fournisseur.
         failureReason:
           type: [string, 'null']
-          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie) ; `null` sinon. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
+          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie) ; `null` sinon, y compris pour `UNCONFIRMED`, dont la cause est dans `unconfirmedReason`. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
+        unconfirmedReason:
+          oneOf:
+            - $ref: '#/components/schemas/RefundUnconfirmedReason'
+            - type: 'null'
+          description: |
+            Depuis 3.37.0. Cause pour laquelle un remboursement `UNCONFIRMED` est « à vérifier »
+            (critère de L1-PAY-03, choix 143 A : « sans réponse : à vérifier, avec la cause ») :
+            issue de la dernière demande envoyée au fournisseur, demande d'origine ou dernier
+            renvoi par le cœur, normalisée par le cœur. Toujours renseignée quand `status` est
+            `UNCONFIRMED` ; `null` pour tout autre statut, y compris après la sortie de
+            `UNCONFIRMED` (l'historique des causes reste au journal d'audit, une entrée par
+            renvoi). Valeur technique seulement : jamais le corps brut de la réponse du
+            fournisseur, ni un en-tête, ni une clé, ni un numéro de téléphone. Le back-office en
+            affiche le libellé depuis ses fichiers de traduction.
         requestedBy:
           $ref: '#/components/schemas/Actor'
         createdAt:
