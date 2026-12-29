@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.security.DeletionReplayAccess;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Demande de suppression d'un compte passager (L1-ACC-03) : par le passager ({@code requestMyAccountDeletion}) ou par le
@@ -80,6 +81,33 @@ class AccountDeletionService implements DeletionReplayAccess {
     }
 
     /**
+     * {@code lookUpPassengerAccount} : compte passager de ce numéro, en lecture seule, sans rien écrire. Le résultat est
+     * journalisé avec l'auteur, l'heure et l'identifiant du compte trouvé, sans le numéro, même masqué.
+     *
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND}, le même pour un numéro inconnu, un compte qui n'est pas
+     *     un compte passager et un compte effacé
+     */
+    @Transactional(readOnly = true)
+    public AccountDeletionViews.LookupResult lookUpPassenger(PhoneNumber phoneNumber, UUID authorId) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Optional<StoredUser> found = users.findByPhoneNumber(phoneNumber)
+                .filter(AccountDeletionService::isPassenger)
+                .filter(account -> !deletions.hasErased(account.id()));
+        if (found.isEmpty()) {
+            log.info("Recherche de compte passager par le compte {} à {} : aucun compte trouvé.", authorId, now);
+            throw AccountException.notFound();
+        }
+        StoredUser user = found.get();
+        log.info("Recherche de compte passager par le compte {} à {} : compte {} trouvé.", authorId, now, user.id());
+        return new AccountDeletionViews.LookupResult(
+                user.id(),
+                user.createdAt(),
+                user.enabled(),
+                blockerFor(user.id()).map(Enum::name).orElse(null),
+                deletions.pendingRequestId(user.id()).orElse(null));
+    }
+
+    /**
      * {@code requestMyAccountDeletion}, dans la transaction de l'idempotence.
      *
      * @throws AccountException {@code 409 ACCOUNT_DELETION_IN_PROGRESS}, {@code ACCOUNT_DELETION_RIDE_IN_PROGRESS} ou
@@ -129,7 +157,21 @@ class AccountDeletionService implements DeletionReplayAccess {
 
     /** Ligne du compte verrouillée ; vide s'il est inconnu ou n'est pas un compte passager. */
     private Optional<StoredUser> lockPassenger(UUID id) {
-        return users.lockById(id).filter(account -> account.roles().equals(Set.of(Role.PASSENGER)));
+        return users.lockById(id).filter(AccountDeletionService::isPassenger);
+    }
+
+    /** Compte passager : rôles exactement {@code PASSENGER}. */
+    private static boolean isPassenger(StoredUser account) {
+        return account.roles().equals(Set.of(Role.PASSENGER));
+    }
+
+    /** Course qui fait refuser la suppression maintenant : même règle pour la demande et pour la recherche. */
+    private Optional<PassengerDeletionGuard.Blocker> blockerFor(UUID userId) {
+        return guards.orderedStream()
+                .map(guard -> guard.blockerFor(userId))
+                .flatMap(Optional::stream)
+                // L'ordre de l'énumération : la course active passe avant l'impayé.
+                .min(Enum::compareTo);
     }
 
     /** Contrôles et écritures communs aux deux canaux, la ligne du compte verrouillée. */
@@ -139,11 +181,7 @@ class AccountDeletionService implements DeletionReplayAccess {
             throw refused(userId, origin, now, AccountException.Code.ACCOUNT_DELETION_IN_PROGRESS,
                     "La suppression de ce compte est déjà demandée.");
         }
-        Optional<PassengerDeletionGuard.Blocker> blocker = guards.orderedStream()
-                .map(guard -> guard.blockerFor(userId))
-                .flatMap(Optional::stream)
-                // L'ordre de l'énumération : la course active passe avant l'impayé.
-                .min(Enum::compareTo);
+        Optional<PassengerDeletionGuard.Blocker> blocker = blockerFor(userId);
         if (blocker.isPresent()) {
             throw switch (blocker.get()) {
                 case RIDE_IN_PROGRESS -> refused(userId, origin, now,

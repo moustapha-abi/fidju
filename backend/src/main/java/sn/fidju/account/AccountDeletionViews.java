@@ -24,6 +24,15 @@ final class AccountDeletionViews {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record Actor(UUID userId, String role, String displayName) {}
 
+    /** Schéma {@code PassengerAccountLookupResult} : ni numéro, ni nom, ni langue, ni course. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record LookupResult(
+            UUID userId,
+            Instant createdAt,
+            boolean enabled,
+            String deletionBlocker,
+            UUID activeDeletionRequestId) {}
+
     /** Schéma {@code AccountDeletionFailure}. */
     record Failure(String step, Instant failedAt, int attempts) {}
 

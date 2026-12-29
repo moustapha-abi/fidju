@@ -79,6 +79,20 @@ class AccountDeletionRepository {
                 new MapSqlParameterSource().addValue("userId", userId).addValue("key", key));
     }
 
+    /** Demande de ce compte enregistrée et pas encore effacée. */
+    Optional<UUID> pendingRequestId(UUID userId) {
+        return jdbc.queryForList("SELECT id FROM fidju.account_deletion_requests WHERE user_id = :userId"
+                        + " AND status <> 'DATA_ERASED'", new MapSqlParameterSource("userId", userId), UUID.class)
+                .stream()
+                .findFirst();
+    }
+
+    /** Vrai si les données de ce compte ont été effacées à la suite d'une demande. */
+    boolean hasErased(UUID userId) {
+        return exists("SELECT EXISTS (SELECT 1 FROM fidju.account_deletion_requests WHERE user_id = :userId"
+                + " AND status = 'DATA_ERASED')", new MapSqlParameterSource("userId", userId));
+    }
+
     /** Écrit une demande {@code RECEIVED} et rend son identifiant. */
     UUID insert(NewRequest request) {
         UUID id = ids.newId();
