@@ -71,8 +71,11 @@
  *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
  * la tablette non tranchée), alertes de sortie de zone et de
- * circulation hors service (parties suivantes de L1-TRK-03), destination réservée des alertes
- * {@code /topic/alerts/driver-records} ({@code websocket.md}, section 3.7).
+ * circulation hors service (parties suivantes de L1-TRK-03).
+ *
+ * <p>Alerte d'expiration du permis ({@code DRIVER_LICENSE_EXPIRING}, L1-DRV-03, migration V76), ouverte et fermée à la
+ * réception de {@link sn.fidju.driver.DriverLicenseExpiryChanged}, publiée sur {@code /topic/alerts/driver-records}
+ * ({@code FLEET_MANAGER} et {@code ADMIN}).
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module
  * Chauffeurs ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod} pour rattacher un lot au service

@@ -40,8 +40,9 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * aussi la défense au {@code SUBSCRIBE}.
  *
  * <p>{@code /topic/alerts} (sections 3.3 et 4, L1-TRK-02) : mêmes quatre rôles admis, mêmes refus ; correspondance exacte
- * de la destination, la destination réservée {@code /topic/alerts/driver-records}
- * (section 3.7, pas encore servie) reste refusée, même aux rôles qui la recevront.
+ * de la destination.
+ *
+ * <p>{@code /topic/alerts/driver-records} (section 3.7) : {@code FLEET_MANAGER} et {@code ADMIN}.
  *
  * <p>{@code /topic/alerts/driver-activity} (section 3.8) : {@code FLEET_MANAGER} seul.
  */
@@ -196,15 +197,28 @@ class StompAccessInterceptorSubscribeTests {
                 .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
     }
 
-    /**
-     * Destination réservée de la section 3.7, pas encore servie, et toute destination voisine : refusées, même
-     * pour {@code FLEET_MANAGER} et {@code ADMIN} ; {@code /topic/alerts} ne vaut pas préfixe.
-     */
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"FLEET_MANAGER", "ADMIN"})
+    void theFleetManagerAndTheAdminSubscribeToDriverRecordsAlerts(Role role) {
+        Message<byte[]> subscribe = subscribe(role, ALERTS + "/driver-records");
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"FLEET_MANAGER", "ADMIN"}, mode = EnumSource.Mode.EXCLUDE)
+    void theOtherRolesCannotSubscribeToDriverRecordsAlerts(Role role) {
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribe(role, ALERTS + "/driver-records"), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    /** Toute destination voisine est refusée ; {@code /topic/alerts} ne vaut pas préfixe. */
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
     void theReservedAndNeighbouringAlertDestinationsAreRefused(Role role) {
         for (String destination : List.of(
-                ALERTS + "/driver-records", DRIVER_ACTIVITY + "/", DRIVER_ACTIVITY + "*", ALERTS + "/driver-*",
+                ALERTS + "/driver-records/", DRIVER_ACTIVITY + "/", DRIVER_ACTIVITY + "*", ALERTS + "/driver-*",
                 ALERTS + "/", ALERTS + "/*", ALERTS + "/**", "/topic/alerts*", "/topic/alert",
                 "/topic/alerts/" + UUID.randomUUID())) {
             assertThatThrownBy(() -> interceptor.preSend(subscribe(role, destination), mock(MessageChannel.class)))

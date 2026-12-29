@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
+import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.UserDirectory;
 import sn.fidju.ride.RideOrigin;
 import sn.fidju.ride.RideStatusChanged;
 
@@ -16,6 +18,9 @@ import sn.fidju.ride.RideStatusChanged;
  * SUR_PLACE} ou {@code TERMINEE} envoie un message à chaque installation de l'app passager du compte. Les autres statuts
  * et les courses {@code OPERATEUR} ou {@code HELEE} n'envoient rien ici (le SMS au client d'une course {@code OPERATEUR}
  * est envoyé par {@link RideCustomerSms} ; la course {@code HELEE} n'en envoie aucun).
+ *
+ * <p>Un compte désactivé (dont la suppression est demandée, L1-ACC-03) ne reçoit ni push ni SMS : le contrôle est fait
+ * au moment de l'envoi, par l'annuaire du module Comptes.
  *
  * <p>{@code @ApplicationModuleListener} comme les autres écouteurs du dépôt : après validation de la transaction de
  * l'émetteur, de façon asynchrone, dans une nouvelle transaction, avec livraison enregistrée au registre de
@@ -41,18 +46,21 @@ class RideStepPush {
     private final PushSender sender;
     private final RideStepTexts texts;
     private final RideStepSms smsFallback;
+    private final UserDirectory directory;
 
     RideStepPush(
             PushDeliveryLedger ledger,
             PushDeviceStore devices,
             PushSender sender,
             RideStepTexts texts,
-            RideStepSms smsFallback) {
+            RideStepSms smsFallback,
+            UserDirectory directory) {
         this.ledger = ledger;
         this.devices = devices;
         this.sender = sender;
         this.texts = texts;
         this.smsFallback = smsFallback;
+        this.directory = directory;
     }
 
     /** Vrai si l'événement notifie le passager : course de l'app, avec passager, dans une des trois étapes. */
@@ -69,6 +77,11 @@ class RideStepPush {
         }
         Optional<RideStepTexts.Text> text = texts.forStatus(event.toStatus());
         if (text.isEmpty() || !ledger.firstTime(event.rideId(), event.version())) {
+            return;
+        }
+        if (directory.findById(event.passengerId()).map(DirectoryUser::enabled).map(enabled -> !enabled).orElse(false)) {
+            log.info("Push d'étape : course {} version {}, compte du passager désactivé, rien envoyé.",
+                    event.rideId(), event.version());
             return;
         }
         List<PushDeviceStore.Installation> installations = devices.passengerInstallations(event.passengerId());

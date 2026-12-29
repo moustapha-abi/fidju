@@ -149,6 +149,12 @@ services:
       SPRING_DATASOURCE_USERNAME: fidju_app
       SPRING_FLYWAY_USER: fidju_migration
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      # Mesures du cœur (#832, ADR 0095) : envoi OTLP des seules mesures de préfixe `fidju.` (filtre d'application.yml),
+      # toutes les minutes, vers le récepteur intégré de Prometheus sur le réseau interne `collecte`. Adresse écrite ici
+      # en clair, jamais dans .env, jamais hors de ce réseau. Aucune variable OTEL_* sur ce service : Micrometer et
+      # Spring Boot les lisent (adresse, en-têtes, attributs de ressource).
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
+      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://prometheus:9090/api/v1/otlp/v1/metrics
       # Vérification des jetons (L1-ACC-02, #50 ; backend/README.md, « Sécurité ») : émetteur
       # public du royaume fidju, celui que Keycloak écrit dans les jetons (KC_HOSTNAME) ; clés
       # lues directement sur Keycloak par le réseau interne, sans repasser par le frontal ;
@@ -192,6 +198,7 @@ services:
     networks:
       - public
       - donnees
+      - collecte
     depends_on:
       postgres-roles:
         condition: service_completed_successfully
@@ -215,6 +222,41 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
+    restart: unless-stopped
+
+  # Magasin des mesures (#832, ADR 0095) : reçoit en OTLP ce que le cœur envoie, n'interroge aucune cible et n'envoie
+  # rien. Sur le seul réseau interne `collecte` : aucun port publié, aucune route du frontal ; lecture depuis le serveur
+  # par `docker compose exec` (README.md, « Collecte des mesures »). API d'administration, API de cycle de vie et
+  # récepteur remote_write laissés désactivés (défauts) : ne pas les activer. Version 3.13, à support long (LTS).
+  # Conservation : 30 jours et 512 Mo au plus ; plafond de 256 Mo dans la ligne « Supervision » de 1 Go (L0-H6).
+  prometheus:
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    # Compte `nobody` de l'image, écrit ici pour ne pas dépendre d'elle.
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=512MB
+      - --log.level=info
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - collecte
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     restart: unless-stopped
 
   # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth. Image construite
@@ -412,12 +454,16 @@ networks:
     internal: true
   # Téléchargement de l'extrait OSM seulement.
   sortant:
+  # Mesures : le cœur et Prometheus seulement, sans accès à Internet (ADR 0095).
+  collecte:
+    internal: true
 
 volumes:
   caddy-data:
   caddy-config:
   postgres-data:
   osrm-data:
+  prometheus-data:
 
 # Fichiers créés sur le serveur par infra/scripts/preparer-deploiement.sh, jamais dans le dépôt.
 secrets:

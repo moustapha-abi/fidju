@@ -57,7 +57,9 @@ record StoredPayment(
         String providerReference,
         String checkoutUrl,
         Instant expiresAt,
-        String failureReason) {
+        String failureReason,
+        long refundedAmountXof,
+        long pendingRefundAmountXof) {
 
     /** Rôle du contrat de l'auteur d'un encaissement en espèces. */
     static final String DRIVER_ROLE = "DRIVER";
@@ -69,6 +71,38 @@ record StoredPayment(
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
+    }
+
+    /** Paiement sans remboursement. */
+    StoredPayment(
+            UUID id,
+            UUID rideId,
+            UUID shiftId,
+            PaymentMethod method,
+            PaymentChannel channel,
+            PaymentStatus status,
+            long revision,
+            long amountXof,
+            long announcedPriceXof,
+            long amountDueXof,
+            String discrepancyReason,
+            UUID recordedByUserId,
+            String recordedByRole,
+            Instant occurredAt,
+            UUID vehicleId,
+            String vehiclePlateNumber,
+            String vehicleFleetNumber,
+            UUID idempotencyKey,
+            Instant createdAt,
+            Instant completedAt,
+            String providerReference,
+            String checkoutUrl,
+            Instant expiresAt,
+            String failureReason) {
+        this(id, rideId, shiftId, method, channel, status, revision, amountXof, announcedPriceXof, amountDueXof,
+                discrepancyReason, recordedByUserId, recordedByRole, occurredAt, vehicleId, vehiclePlateNumber,
+                vehicleFleetNumber, idempotencyKey, createdAt, completedAt, providerReference, checkoutUrl, expiresAt,
+                failureReason, 0L, 0L);
     }
 
     /** Paiement sans motif d'échec. */
@@ -240,7 +274,7 @@ record StoredPayment(
         return new StoredPayment(id, rideId, shiftId, method, channel, next, revision + 1, amountXof,
                 announcedPriceXof, amountDueXof, discrepancyReason, recordedByUserId, recordedByRole, occurredAt,
                 vehicleId, vehiclePlateNumber, vehicleFleetNumber, idempotencyKey, createdAt, completed,
-                providerReference, null, expiresAt, reason);
+                providerReference, null, expiresAt, reason, refundedAmountXof, pendingRefundAmountXof);
     }
 
     @Override

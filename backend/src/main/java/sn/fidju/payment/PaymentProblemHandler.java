@@ -25,6 +25,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(assignableTypes = {
     PaymentController.class,
     PaymentSettingsController.class,
+    RefundController.class,
     WaveWebhookController.class
 })
 class PaymentProblemHandler {

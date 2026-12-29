@@ -90,11 +90,15 @@ class AlertMessagesTests {
         assertThat(AlertMessages.destination(type)).contains("/topic/alerts");
     }
 
-    /** Section 3.7 pas encore servie ; types de la section 3.8 pas encore produits : jamais {@code /topic/alerts}. */
+    @Test
+    void theDriverLicenseAlertGoesToDriverRecordsOnly() {
+        assertThat(AlertMessages.destination(AlertType.DRIVER_LICENSE_EXPIRING))
+                .contains("/topic/alerts/driver-records");
+    }
+
+    /** Types de la section 3.8 pas encore produits : jamais {@code /topic/alerts}. */
     @ParameterizedTest
-    @EnumSource(
-            value = AlertType.class,
-            names = {"DRIVER_LICENSE_EXPIRING", "OFF_DUTY_MOVEMENT", "OFF_SCHEDULE_SHIFT"})
+    @EnumSource(value = AlertType.class, names = {"OFF_DUTY_MOVEMENT", "OFF_SCHEDULE_SHIFT"})
     void theRestrictedAlertsAreNeverPublished(AlertType type) {
         assertThat(AlertMessages.destination(type)).isEmpty();
         StoredAlert restricted = stored(type, AlertStatus.ACKNOWLEDGED);
@@ -119,7 +123,8 @@ class AlertMessagesTests {
     void everyPublishedTypeIsVisibleToEverySubscriberOfItsDestination() {
         Map<String, Set<Role>> subscribers = Map.of(
                 "/topic/alerts", Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
-                "/topic/alerts/driver-activity", Set.of(Role.FLEET_MANAGER));
+                "/topic/alerts/driver-activity", Set.of(Role.FLEET_MANAGER),
+                "/topic/alerts/driver-records", Set.of(Role.FLEET_MANAGER, Role.ADMIN));
         for (AlertType type : AlertType.values()) {
             AlertMessages.destination(type).ifPresent(destination -> {
                 for (Role role : subscribers.get(destination)) {

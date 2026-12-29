@@ -48,6 +48,11 @@ fidju:
       # Retrait du jeton des réponses mémorisées des liens expirés (issue #894) : la tâche planifiée ne passe pas pendant
       # les tests (une passe par an), comme ci-dessus (causes de #650 et #511). Les tests appellent erase() eux-mêmes.
       response-erasure-interval: P365D
+  driver:
+    license-expiry-check:
+      # Vérification quotidienne des permis (L1-DRV-03) : désactivée pendant les tests, pour la même raison que celle des
+      # échéances d'entretien ci-dessous. Les tests appellent publishDue() eux-mêmes.
+      enabled: false
   fleet:
     maintenance-due-by-date:
       # Réévaluation quotidienne des échéances par date (L1-FLT-02, partie 6b) : ni passe à 00:05 ni passe au démarrage

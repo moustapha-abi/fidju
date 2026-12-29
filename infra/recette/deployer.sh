@@ -55,7 +55,7 @@ readonly actuel="$racine/infra"
 readonly precedent="$racine/infra.precedent"
 readonly secrets_requis=(postgres_password keycloak_db_password keycloak_admin_password
   fidju_db_migration_password fidju_db_app_password)
-readonly services_sante=(postgres keycloak coeur backoffice carte osrm)
+readonly services_sante=(postgres keycloak coeur backoffice carte osrm prometheus)
 readonly delai_sante="${FIDJU_DELAI_SANTE:-900}"
 
 log() { printf '[deployer] %s\n' "$*"; }

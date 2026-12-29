@@ -17,9 +17,8 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * {@code maintenancePlanLabel}, contrat 3.6.0 ; {@code SAFETY} avec {@code raisedBy} et {@code passenger},
  * L1-SAF-01, partie 1 ; {@code HELD_DRIVER_ACTIONS} avec {@code tabletId}, {@code heldActions}, {@code heldSince},
  * {@code heldExpiresAt} et {@code expiredActions}, L1-DRV-01 ; {@code HELD_SAFETY_ALERT} avec {@code heldActions},
- * {@code heldSince}, {@code heldExpiresAt}, {@code heldSafetyOutcome} et {@code safetyAlertId}, ADR 0093) ; les champs propres aux
- * autres types ({@code driverDocumentId}), facultatifs,
- * viendront avec leurs stories.
+ * {@code heldSince}, {@code heldExpiresAt}, {@code heldSafetyOutcome} et {@code safetyAlertId}, ADR 0093 ;
+ * {@code DRIVER_LICENSE_EXPIRING} avec {@code driverDocumentId} et {@code dueDate}, L1-DRV-03).
  *
  * <p>Données personnelles et positions : {@link #toString()} ne montre ni le nom du chauffeur, ni une coordonnée, ni le
  * commentaire de l'accusé de réception, ni le nom du passager ; ni la nature de l'entretien, valeur saisie.
@@ -39,7 +38,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  *     de la réponse, jamais recopié dans l'alerte ; contrat 3.6.0), pour une alerte {@code MAINTENANCE_DUE} ;
  *     {@code null} pour les autres types
  * @param dueOdometerKm échéance par kilométrage du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
- * @param dueDate échéance par date du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
+ * @param dueDate échéance par date du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}, ou date d'expiration du
+ *     permis d'une alerte {@code DRIVER_LICENSE_EXPIRING}
+ * @param driverDocumentId permis concerné d'une alerte {@code DRIVER_LICENSE_EXPIRING}, {@code null} sinon
  * @param raisedBy auteur du déclenchement d'une alerte {@code SAFETY} : identifiant du compte et rôle ({@code PASSENGER}
  *     ou {@code DRIVER}), sans nom ; {@code null} pour les autres types
  * @param passenger passager de la course d'une alerte {@code SAFETY}, limité au minimum (#59, constat C25) :
@@ -77,7 +78,8 @@ record Alert(
         Instant heldExpiresAt,
         List<HeldDriverActionCounts.Item> expiredActions,
         HeldSafetyAlertOutcome heldSafetyOutcome,
-        UUID safetyAlertId) {
+        UUID safetyAlertId,
+        UUID driverDocumentId) {
 
     /** Alerte sans téléphone : les champs des actions et alertes gardées valent {@code null}. */
     Alert(
@@ -105,7 +107,7 @@ record Alert(
         this(id, type, status, vehicle, driver, rideId, shiftId, position, positionRecordedAt, createdAt,
                 acknowledgedAt, acknowledgedBy, acknowledgementComment, resolvedAt, escalatedBySmsAt,
                 maintenancePlanId, maintenancePlanLabel, dueOdometerKm, dueDate, raisedBy, passenger,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     Alert {

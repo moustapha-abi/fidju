@@ -88,7 +88,13 @@
  * identifiant d'événement ({@code WaveWebhookService}) ; succès, échec et confirmation tardive, mise en rapprochement
  * interne ({@code payments.reconciliation_required_at}).
  *
- * <p>Pas encore : résultat d'un remboursement notifié, remboursements.
+ * <p>L1-PAY-03, partie 1 : {@code createRefund} et {@code listRefunds} ({@code RefundController}, {@code RefundService},
+ * migration V74), remboursement total seulement ; réservation validée avant l'appel à la passerelle
+ * ({@code WaveRefundGateway}, bouchon ou fermée), {@code UNCONFIRMED} à la reprise ({@code RefundRecovery}),
+ * remboursements réussis sur le reçu, événement {@link RefundSucceeded}.
+ *
+ * <p>Pas encore : renvoi d'une demande sans réponse et saisie de son issue, résultat d'un remboursement notifié,
+ * {@code getRefund}, SMS du remboursement.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
  * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}

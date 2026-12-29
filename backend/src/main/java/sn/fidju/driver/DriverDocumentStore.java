@@ -34,6 +34,17 @@ class DriverDocumentStore {
             String uploadedByRole,
             Instant uploadedAt) {}
 
+    /** Permis en vigueur d'un chauffeur, réduit à ce que demande l'alerte d'expiration. */
+    record CurrentLicense(UUID driverId, UUID driverDocumentId, LocalDate expiresOn) {}
+
+    private static final String CURRENT_LICENSES = "SELECT driver_id, id, expires_on FROM fidju.driver_documents"
+            + " WHERE type = 'DRIVING_LICENSE' AND status = 'CURRENT'";
+
+    private static final RowMapper<CurrentLicense> LICENSE = (rs, index) -> new CurrentLicense(
+            rs.getObject("driver_id", UUID.class),
+            rs.getObject("id", UUID.class),
+            rs.getObject("expires_on", LocalDate.class));
+
     private static final String COLUMNS = "id, driver_id, type, status, document_number, issued_on, expires_on,"
             + " content_type, size_bytes, uploaded_by_user_id, uploaded_by_role, uploaded_at";
 
@@ -109,6 +120,22 @@ class DriverDocumentStore {
                 "SELECT content FROM fidju.driver_document_files WHERE document_id = :id",
                 new MapSqlParameterSource("id", documentId),
                 byte[].class);
+    }
+
+    /** Permis en vigueur du chauffeur, s'il en a un. */
+    Optional<CurrentLicense> currentLicense(UUID driverId) {
+        return jdbc
+                .query(
+                        CURRENT_LICENSES + " AND driver_id = :driverId",
+                        new MapSqlParameterSource("driverId", driverId),
+                        LICENSE)
+                .stream()
+                .findFirst();
+    }
+
+    /** Permis en vigueur de tous les chauffeurs, dans l'ordre des chauffeurs. */
+    List<CurrentLicense> currentLicenses() {
+        return jdbc.query(CURRENT_LICENSES + " ORDER BY driver_id", LICENSE);
     }
 
     /** Pièces d'un chauffeur, par type puis date de téléversement décroissante, après {@code after}. */
