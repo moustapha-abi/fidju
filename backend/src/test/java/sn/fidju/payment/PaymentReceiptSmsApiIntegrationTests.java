@@ -42,6 +42,7 @@ import sn.fidju.notification.RecordingSmsGateway;
  */
 @SpringBootTest(
         properties = {
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
             "fidju.notification.sms.provider=reel-de-test",
             "fidju.notification.sms.allowed-numbers=+221770000811,+221770000812",
             "fidju.notification.sms.daily-cap=1000",

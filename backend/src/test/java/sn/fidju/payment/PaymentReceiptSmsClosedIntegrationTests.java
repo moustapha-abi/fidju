@@ -24,7 +24,7 @@ import sn.fidju.account.security.TestTokens;
  *
  * <p><strong>Données de test fictives</strong>.
  */
-@SpringBootTest
+@SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
 @Import({TestDatabaseConfiguration.class, TestJwtDecoderConfiguration.class})
 class PaymentReceiptSmsClosedIntegrationTests {
