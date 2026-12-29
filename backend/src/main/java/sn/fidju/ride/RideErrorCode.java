@@ -33,6 +33,10 @@ enum RideErrorCode {
      * hélée hors du statut {@code EN_COURSE}.
      */
     DROPOFF_NOT_EDITABLE(409, "Destination non modifiable"),
+    /** 409 : course finie, dont le trajet ne se partage plus ({@code createRideShareLink}). */
+    RIDE_NOT_ACTIVE(409, "Course non active"),
+    /** 429 : plafond atteint ou partage fermé ({@code createRideShareLink}), jamais mémorisé. */
+    RATE_LIMITED(429, "Trop de requêtes"),
     /** 409 : chauffeur hors service, occupé, ou dont le véhicule n'est pas {@code ACTIVE}. */
     DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 422 : même clé d'idempotence, requête différente. */

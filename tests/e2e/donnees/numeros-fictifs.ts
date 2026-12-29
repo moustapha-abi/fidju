@@ -49,6 +49,20 @@ export function numeroFictif(): string {
 export const NUMEROS_CHAUFFEURS_FICTIFS: readonly string[] = ['+221000000101', '+221000000102', '+221000000103'];
 
 /**
+ * Numéros fictifs des comptes chauffeurs des tricycles 3 à 8 de la flotte d'essai (`outils/flotte.ts`, G2-5.2). Même
+ * format et mêmes réserves que ci-dessus. Ils ne sont pas dans la liste fermée des envois du workflow : le scénario ne
+ * provoque aucun SMS à un chauffeur.
+ */
+export const NUMEROS_FLOTTE_FICTIFS: readonly string[] = [
+  '+221000000104',
+  '+221000000105',
+  '+221000000106',
+  '+221000000107',
+  '+221000000108',
+  '+221000000109',
+];
+
+/**
  * Numéros fictifs de la connexion du passager (L1-ACC-01, #671, scénario `scenarios/l1-acc-01-connexion-passager.spec.ts`).
  *
  * Ce scénario fait envoyer de VRAIS codes par l'adaptateur LAfricaMobile du cœur... vers un bouchon local du test

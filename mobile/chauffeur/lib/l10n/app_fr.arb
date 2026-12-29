@@ -2222,6 +2222,15 @@
   "@planningRefresh": {
     "description": "Bouton : relire le planning après un échec de lecture."
   },
+  "serviceConnectedDriver": "Connecté\u00a0: {name}",
+  "@serviceConnectedDriver": {
+    "description": "Accueil hors service et confirmation « Ce n'est pas moi » : chauffeur dont la session est ouverte (prénom et initiale du nom).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "servicePlanningNotMe": "Ce n’est pas moi",
   "@servicePlanningNotMe": {
     "description": "Bouton secondaire de l'accueil hors service : le téléphone est sur la session d'un autre chauffeur, fin de session après confirmation."

@@ -495,6 +495,18 @@ BEGIN
 END
 $$;
 
+-- Liens de partage du trajet (L1-RID-04, V72). Un lien est écrit une fois : son échéance, sa course et le condensat de
+-- son jeton ne se réécrivent pas. fidju_app garde SELECT, INSERT et DELETE (effacement à venir), perd UPDATE et TRUNCATE.
+-- Une migration qui supprimerait ou renommerait ride_share_links adapte ces lignes dans la même pull request.
+-- Retrait conditionnel, pour une base migrée en deçà de V72.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ride_share_links') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_share_links FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Remboursements (L1-PAY-03, V74 ; même règle que cash_handovers). Un remboursement est écrit une fois ; seule son issue
 -- change. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table, et ne reçoit que UPDATE des
 -- colonnes de l'issue : ni le montant, ni le motif, ni l'auteur ne se réécrivent. La suppression en cascade avec le

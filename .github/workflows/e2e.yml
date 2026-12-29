@@ -17,6 +17,8 @@ name: Bout en bout
 # - Aucun secret ni environnement GitHub : le mot de passe des comptes de test, le secret du client fidju-backend,
 #   l'émetteur et l'audience du ticket sont les valeurs de développement publiques de infra/.env.example ; la clé du
 #   ticket est jetable, créée dans le job, jamais écrite dans le dépôt.
+# - Secret de la notification serveur de Wave (L1-PAY-02, #883) : valeur factice tirée à chaque exécution, masquée,
+#   donnée au cœur et aux scénarios par FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET. Le cœur reste au faux fournisseur Wave.
 
 on:
   pull_request:
@@ -202,6 +204,16 @@ jobs:
         working-directory: backend
         run: ./mvnw --batch-mode --no-transfer-progress -DskipTests package
 
+      # Secret factice de la notification serveur de Wave (receiveWaveWebhook), tiré à chaque exécution : aucun secret
+      # GitHub, aucun environnement, rien dans le dépôt. Masqué avant toute autre commande, puis posé dans
+      # l'environnement du job sous le nom que lit le cœur : le cœur vérifie avec lui, les scénarios signent avec lui.
+      - name: Générer le secret d'essai de la notification Wave
+        run: |
+          set -euo pipefail
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::${secret}"
+          echo "FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET=${secret}" >> "$GITHUB_ENV"
+
       # Cœur en arrière-plan, profil `dev` (base et Keycloak de la pile). Journal écrit dans journaux/coeur.log.
       # Attente de /actuator/health bornée à 3 minutes, arrêt anticipé si le processus meurt.
       #
@@ -240,6 +252,8 @@ jobs:
           numeros="$(printf '+2210000030%02d,' $(seq 0 99))"
           for chiffre in 1 2 3 4 5 6 7 8; do numeros="${numeros}+22100000000${chiffre},"; done
           for chiffre in 1 2 3; do numeros="${numeros}+22100000010${chiffre},"; done
+          # Faux fournisseur Wave, fixé ici : aucune requête ne sort vers Wave.
+          export FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER=fake
           export FIDJU_KC_ADMIN_PROVIDER=keycloak
           export FIDJU_KC_ADMIN_SERVER_URL=http://localhost:8180
           export FIDJU_KC_BACKEND_CLIENT_SECRET="$secret_coeur"
@@ -344,6 +358,10 @@ jobs:
           if [ -f "$fichier_secrets" ] && [ -s infra/secrets/ticket-passager/cle-privee.pem ]; then
             # La ligne est écrite par sed directement dans le fichier (aucune variable, aucun affichage).
             sed -n -E '2{/^[A-Za-z0-9+\/=]{20,}$/s/^/jeton /p}' infra/secrets/ticket-passager/cle-privee.pem >> "$fichier_secrets"
+          fi
+          # Le secret d'essai de la notification Wave est cherché de la même façon (jamais affiché).
+          if [ -f "$fichier_secrets" ] && [ -n "${FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET:-}" ]; then
+            echo "jeton ${FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET}" >> "$fichier_secrets"
           fi
           if [ "$ISSUE_DES_SCENARIOS" = success ] || [ "$ISSUE_DES_SCENARIOS" = failure ] || [ "$ISSUE_DES_SCENARIOS" = cancelled ]; then
             options+=(--exiger-secrets)

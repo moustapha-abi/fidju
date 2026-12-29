@@ -261,3 +261,34 @@ export function heldSafetyAlert(overrides: Partial<Alert> = {}): Alert {
     ...overrides,
   };
 }
+
+/** Alerte de permis bientôt expiré (`DRIVER_LICENSE_EXPIRING`), données fictives. */
+export function licenseAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000a1',
+    type: 'DRIVER_LICENSE_EXPIRING',
+    status: 'OPEN',
+    vehicle: null,
+    driver: { id: 'chauffeur-demo-1', firstName: 'Moussa', lastName: 'DÉMO' },
+    driverDocumentId: 'piece-demo-1',
+    dueDate: '2027-01-15',
+    createdAt: '2026-12-28T08:00:00Z',
+    acknowledgedAt: null,
+    ...overrides,
+  };
+}
+
+/** Alerte de prise de service hors planning (`OFF_SCHEDULE_SHIFT`), données fictives. */
+export function offScheduleAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000b1',
+    type: 'OFF_SCHEDULE_SHIFT',
+    status: 'OPEN',
+    vehicle: { id: 'v2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' },
+    driver: { id: 'chauffeur-demo-2', firstName: 'Fatou', lastName: 'DÉMO' },
+    shiftId: 'service-demo-2',
+    createdAt: '2026-12-29T06:12:00Z',
+    acknowledgedAt: null,
+    ...overrides,
+  };
+}

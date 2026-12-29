@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import '../data/local/local_databases.dart';
 import '../features/account/account_local_wipe.dart';
 import '../features/alert/alert_queue.dart';
+import '../features/receipt/receipt_sms_queue.dart';
+import '../features/receipt/receipt_sms_sender.dart';
 import 'api_providers.dart';
 import 'outbox_config.dart';
 
@@ -18,7 +20,7 @@ import 'outbox_config.dart';
 /// Avec la base : réglages de [passengerOutboxConfig], compte courant lu dans la session du
 /// socle (une action n'est envoyée que sous la session de son auteur), client d'API de l'app,
 /// écouteur de session de la file (purge au changement de compte, mise à l'écart à
-/// l'expiration) et file de l'alerte de sécurité.
+/// l'expiration), file de l'alerte de sécurité et demande du reçu par SMS.
 List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
   if (databases == null) return const <Override>[];
   return <Override>[
@@ -34,6 +36,9 @@ List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
     accountLocalWipeProvider.overrideWith(
       (Ref ref) =>
           (String userId) => ref.read(outboxRepositoryProvider).purgeUser(userId),
+    ),
+    receiptSmsSenderProvider.overrideWith(
+      (Ref ref) => OutboxReceiptSmsSender(ref.watch(outboxRepositoryProvider)),
     ),
     alertQueueProvider.overrideWith(
       (Ref ref) => OutboxAlertQueue(

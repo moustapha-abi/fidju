@@ -162,6 +162,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /api/v1/shifts/{shiftId}/close} ({@code closeShiftByManager}, tag {@code driver}, ADR 0021) : en plus,
  *       quelle que soit la méthode, le rôle {@code FLEET_MANAGER} seul, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/me} ({@code getMyProfile}, L1-DRV-04) : en plus, l'un des rôles {@code DRIVER},
+ *       {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ({@code PASSENGER}, admis par le
+ *       contrat, attend la question 92 de {@code docs/api/README.md}), vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
  *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
@@ -336,6 +339,9 @@ class SecurityConfiguration {
 
     /** Annulation d'une course ({@code cancelRide}). */
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
+
+    /** Lien de partage du trajet ({@code createRideShareLink}, L1-RID-04) : {@code x-roles: [PASSENGER]}. */
+    static final String RIDE_SHARE_LINK_PATH = "/api/v1/rides/*/share-links";
 
     /**
      * Transitions du chauffeur ({@code markRideArrived}, {@code startRide} et {@code completeRide}, L1-RID-04) :
@@ -576,6 +582,14 @@ class SecurityConfiguration {
      */
     static final String[] CASH_HANDOVER_ROLES = {Role.DRIVER.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
 
+    /** Profil de l'appelant ({@code getMyProfile}, L1-DRV-04), en {@code GET} au chemin exact. */
+    static final String MY_PROFILE_PATH = "/api/v1/me";
+
+    /** Rôles réalisés de {@code getMyProfile} : les {@code x-roles} du contrat sauf {@code PASSENGER} (question 92). */
+    static final String[] MY_PROFILE_ROLES = {
+        Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -663,6 +677,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.POST, RIDE_SHARE_LINK_PATH).hasRole(Role.PASSENGER.name())
                         // Propositions de course au chauffeur (x-roles [DRIVER]) : refus au filtre des autres rôles, avant
                         // toute lecture de l'en-tête Idempotency-Key ou du corps (même principe que C57).
                         .requestMatchers(DISPATCH_OFFER_PATHS).hasRole(Role.DRIVER.name())
@@ -758,6 +773,7 @@ class SecurityConfiguration {
                         // Suppression de son compte (x-roles [PASSENGER]) : refus au filtre des autres rôles.
                         .requestMatchers(DeletionReplayAccess.TERMS_PATH, DeletionReplayAccess.REQUEST_PATH)
                         .hasRole(Role.PASSENGER.name())
+                        .requestMatchers(HttpMethod.GET, MY_PROFILE_PATH).hasAnyRole(MY_PROFILE_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

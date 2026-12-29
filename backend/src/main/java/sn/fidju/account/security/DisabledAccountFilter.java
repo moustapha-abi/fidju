@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -58,6 +59,13 @@ final class DisabledAccountFilter extends OncePerRequestFilter {
             if (subject != null && UUID_FORM.matcher(subject).matches()) {
                 UUID userId = UUID.fromString(subject);
                 Optional<DirectoryUser> account = users.findById(userId);
+                // Compte effacé : plus de ligne dans l'annuaire, son jeton reçoit 401 (requestMyAccountDeletion).
+                if (account.isEmpty() && deletionReplays.isErasedAccount(userId)) {
+                    LOG.warn("Jeton refusé (UNAUTHENTICATED) : compte {} effacé.", userId);
+                    SecurityContextHolder.clearContext();
+                    problems.commence(request, response, new InsufficientAuthenticationException("Compte effacé."));
+                    return;
+                }
                 if (account.isPresent() && !account.get().enabled() && !isDeletionReplay(request, userId)) {
                     LOG.warn("Jeton refusé (ACCOUNT_DISABLED) : compte {} désactivé.", userId);
                     SecurityContextHolder.clearContext();

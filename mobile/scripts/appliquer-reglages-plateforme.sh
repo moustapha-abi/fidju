@@ -126,8 +126,9 @@ if [ "$app" = chauffeur ]; then
       '${1}    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n' \
       '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>'
   fi
-  # Retire du manifeste fusionné le service de premier plan de type « location » que le plugin
-  # geolocator déclare : aucun service de ce type n'est démarré dans cette partie.
+  # Service du plugin geolocator : gardé, car le flux continu de positions reste muet sans lui
+  # (issue #884), mais sans son type de premier plan « location » : il ne peut pas suivre la
+  # position en arrière-plan. Ni FOREGROUND_SERVICE_LOCATION ni ACCESS_BACKGROUND_LOCATION.
   if ! grep -q 'GeolocatorLocationService' "$manifeste"; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
     # shellcheck disable=SC2016
@@ -138,8 +139,8 @@ if [ "$app" = chauffeur ]; then
     # shellcheck disable=SC2016
     remplacer "$manifeste" \
       '(        </activity>\n)' \
-      '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:node="remove" />\n' \
-      'tools:node="remove" />'
+      '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:remove="android:foregroundServiceType" />\n' \
+      'tools:remove="android:foregroundServiceType" />'
   fi
   # Mode kiosque (ADR 0055 et 0056) : url_launcher_android, apporté par la dépendance maplibre,
   # déclare une activité de navigateur intégré (WebViewActivity) que l'app n'ouvre jamais.
@@ -147,7 +148,7 @@ if [ "$app" = chauffeur ]; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
     # shellcheck disable=SC2016
     remplacer "$manifeste" \
-      '(GeolocatorLocationService"\n            tools:node="remove" />\n)' \
+      '(GeolocatorLocationService"\n            tools:remove="android:foregroundServiceType" />\n)' \
       '${1}        <activity\n            android:name="io.flutter.plugins.urllauncher.WebViewActivity"\n            tools:node="remove" />\n' \
       'urllauncher\.WebViewActivity"\n            tools:node="remove" />'
   fi
@@ -311,6 +312,7 @@ XML
 # App chauffeur : orientation portrait imposée dans le manifeste (ADR 0056) et
 # MainActivity qui pose FLAG_SECURE à la demande de l'app, exclut l'activité de la
 # saisie automatique et n'expose aucune interface JavaScript (ADR 0055, décision 3) ;
+# écran gardé allumé pendant le service (FLAG_KEEP_SCREEN_ON, L1-TRK-01) ;
 # canal de la clé EC de la tablette dans l'Android Keystore (TabletKeyChannel, ADR 0040).
 if [ "$app" = chauffeur ]; then
   if ! grep -q 'android:screenOrientation="portrait"' "$manifeste_liens"; then
@@ -332,6 +334,9 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+// Écran gardé allumé pendant le service, à la demande de l'app (FLAG_KEEP_SCREEN_ON,
+// canal sn.fidju.chauffeur/keep_screen_on, L1-TRK-01).
+//
 // Réglages de sécurité de l'écran de connexion (ADR 0055, décision 3) :
 // - FLAG_SECURE posé ou retiré par l'app (canal sn.fidju.chauffeur/secure_screen) ;
 // - activité exclue de la saisie automatique, vue web comprise (règle 4 f).
@@ -353,6 +358,19 @@ class MainActivity : FlutterActivity() {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sn.fidju.chauffeur/keep_screen_on")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "setKeepScreenOn") {
+                    if (call.arguments == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
                     result.success(null)
                 } else {

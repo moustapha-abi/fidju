@@ -1,0 +1,187 @@
+@if (allowed()) {
+  <section class="block" aria-labelledby="driver-alerts-title" data-testid="driver-alerts">
+    <div class="block-head">
+      <h2 id="driver-alerts-title" class="block-title" tabindex="-1">
+        {{ 'driverAlerts.title' | translate }}
+        @if (state().kind === 'loaded') {
+          <span class="count" data-testid="driver-alerts-count">{{ items().length }}</span>
+        }
+      </h2>
+      @if (state().kind === 'loaded') {
+        <div class="refresh">
+          @if (readAt(); as at) {
+            <p class="read-at">
+              {{
+                (live() ? 'driverAlerts.readAtLive' : 'driverAlerts.readAt')
+                  | translate: { at: (at | fjDateTime) }
+              }}
+            </p>
+          }
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="driver-alerts-refresh"
+            [attr.aria-label]="reading() ? null : ('driverAlerts.refreshLabel' | translate)"
+            [attr.aria-disabled]="reading() ? 'true' : null"
+            (click)="reload()"
+          >
+            {{ (reading() ? 'driverAlerts.reading' : 'driverAlerts.refresh') | translate }}
+          </button>
+        </div>
+      }
+    </div>
+
+    <p class="block-intro" data-testid="driver-alerts-intro">
+      @if (seesLicenses()) {
+        {{ 'driverAlerts.introLicense' | translate }}
+      }
+      @if (seesOffSchedule()) {
+        {{ 'driverAlerts.introOffSchedule' | translate }}
+      }
+      {{ (live() ? 'driverAlerts.mode.live' : 'driverAlerts.mode.fallback') | translate }}
+      {{ 'driverAlerts.timezone' | translate }}
+    </p>
+
+    <!-- À retirer par la pull request du cœur qui créera ces alertes. -->
+    <p class="alert alert-info" data-testid="driver-alerts-not-yet-created">
+      {{ 'driverAlerts.notYetCreated' | translate }}
+    </p>
+
+    <!-- Annonces : nombre d'alertes et prise en charge, jamais de nom ni de commentaire. -->
+    <p
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      data-testid="driver-alerts-announce"
+    >
+      @if (announcement.current(); as current) {
+        {{ current.key | translate: current.params }}
+      }
+    </p>
+
+    @let current = state();
+    @if (current.kind === 'loading') {
+      <div class="state state-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'driverAlerts.loading' | translate }}</p>
+      </div>
+    } @else if (current.kind === 'error' && current.error; as failure) {
+      <div class="state state-error" role="alert" data-testid="driver-alerts-error">
+        <p>{{ 'driverAlerts.loadFailed' | translate }} {{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="reload()">
+            {{ 'common.retry' | translate }}
+          </button>
+        } @else {
+          <fj-back-home />
+        }
+      </div>
+    } @else if (items().length === 0) {
+      <div class="state state-empty" data-testid="driver-alerts-empty">
+        <p>{{ 'driverAlerts.empty' | translate }}</p>
+      </div>
+    } @else {
+      <ul class="due-list" [attr.aria-label]="'driverAlerts.listLabel' | translate">
+        @for (alert of items(); track alert.id) {
+          @let toAcknowledge = alert.status === 'OPEN';
+          @let licence = alert.type === 'DRIVER_LICENSE_EXPIRING';
+          <li class="due" tabindex="-1" [attr.data-alert]="alert.id" [attr.data-type]="alert.type">
+            <div class="due-head">
+              <span class="plate" data-testid="driver-alert-name">{{ nameOf(alert) }}</span>
+              <span
+                class="badge"
+                [class.badge-open]="alert.status === 'OPEN'"
+                [class.badge-neutral]="alert.status !== 'OPEN'"
+                data-testid="driver-alert-status"
+                >{{ 'driverAlerts.status.' + alert.status | translate }}</span
+              >
+            </div>
+            <p class="due-line due-nature">{{ 'driverAlerts.type.' + alert.type | translate }}</p>
+            <p class="due-line due-time" data-testid="driver-alert-detail">
+              @if (licence) {
+                @if (alert.dueDate | fjDay; as date) {
+                  {{ 'driverAlerts.expiry' | translate: { date: date } }}
+                } @else {
+                  {{ 'driverAlerts.expiryUnknown' | translate }}
+                }
+              } @else if (alert.vehicle; as vehicle) {
+                {{
+                  (vehicle.fleetNumber ? 'driverAlerts.vehicleFleet' : 'driverAlerts.vehicle')
+                    | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+                }}
+              } @else {
+                {{ 'driverAlerts.vehicleUnknown' | translate }}
+              }
+            </p>
+            <p class="due-line due-time" data-testid="driver-alert-since">
+              {{ 'driverAlerts.since' | translate: { at: (alert.createdAt | fjDateTime) } }}
+            </p>
+            @if (alert.status === 'ACKNOWLEDGED') {
+              @let ack = ackLine(alert);
+              <p class="due-line due-time ack-line" data-testid="driver-alert-ack">
+                {{ ack.key | translate: ack.params }}
+              </p>
+              @if (acknowledgementComment(alert); as comment) {
+                <div class="ack-comment-block">
+                  <p class="ack-comment-label">{{ 'driverAlerts.ackComment' | translate }}</p>
+                  <p class="ack-comment" data-testid="driver-alert-comment">{{ comment }}</p>
+                </div>
+              }
+            }
+            @if (toAcknowledge || (licence && alert.driver)) {
+              <div class="due-actions">
+                @if (toAcknowledge) {
+                  <button
+                    type="button"
+                    class="btn btn-dark btn-small"
+                    data-testid="driver-alert-acknowledge"
+                    [attr.aria-label]="
+                      'driverAlerts.acknowledgeLabel.' + alert.type
+                        | translate: { name: nameOf(alert) }
+                    "
+                    (click)="openAcknowledgement(alert)"
+                  >
+                    {{ 'driverAlerts.acknowledge' | translate }}
+                  </button>
+                }
+                @if (licence && alert.driver; as driver) {
+                  <a
+                    class="btn btn-secondary btn-small file-link"
+                    data-testid="driver-alert-file"
+                    [routerLink]="['/chauffeurs-services', driver.id, 'dossier']"
+                    [attr.aria-label]="
+                      'driverAlerts.openFileLabel' | translate: { name: nameOf(alert) }
+                    "
+                    >{{ 'driverAlerts.openFile' | translate }}</a
+                  >
+                }
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (acknowledging(); as target) {
+      <fj-drawer
+        [title]="'alertAck.title' | translate"
+        [subtitle]="acknowledgeSubtitle(target)"
+        [busy]="acknowledgeBusy()"
+        (closed)="closeAcknowledgement()"
+      >
+        <fj-alert-acknowledgement-form
+          [alert]="target"
+          (acknowledged)="acknowledged($event)"
+          (cancelled)="closeAcknowledgement()"
+          (busy)="acknowledgeBusy.set($event)"
+          (stale)="staleAcknowledgement()"
+          (uncertain)="uncertainAcknowledgement()"
+        />
+      </fj-drawer>
+    }
+  </section>
+}

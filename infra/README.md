@@ -306,6 +306,19 @@ La CI (`.github/workflows/infra.yml`) le lance sur chaque pull request qui touch
 
 Le workflow `.github/workflows/e2e.yml` reprend cette pile (PostgreSQL, rôles du cœur, Keycloak, sans OSRM) sur base neuve pour jouer les scénarios de bout en bout de `tests/e2e/` contre le cœur en profil `dev`.
 
+### Secret d'essai de la notification Wave (L1-PAY-02)
+
+Le cœur ne fait pas partie de `docker-compose.yml` : il reçoit `FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET` de l'environnement qui le lance. La pile n'en donne aucune valeur par défaut ; variable vide ou absente, le cœur refuse toute notification (`401`).
+
+- **En CI** (`e2e.yml`) : valeur factice tirée à chaque exécution (`openssl rand -hex 32`), masquée dans les journaux, donnée au cœur et aux scénarios. Aucun secret GitHub, rien de l'environnement `recette`.
+- **Sur un poste**, seulement pour signer des notifications d'essai : tirer une valeur, puis l'exporter dans le terminal qui lance le cœur et dans celui qui lance les scénarios. Ne pas l'écrire dans le dépôt.
+
+```sh
+export FIDJU_PAYMENT_WAVE_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+```
+
+En profil `dev`, le fournisseur Wave est `fake` par défaut : aucune requête ne sort, ce secret ne sert qu'à vérifier les notifications reçues.
+
 ## Réinitialiser
 
 ```sh

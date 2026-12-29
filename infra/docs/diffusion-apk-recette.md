@@ -25,6 +25,8 @@ Issue #804. Le téléphone du chauffeur est en mode kiosque (ADR 0055, 0056) : a
 - une requête `<queries>` d'intention `android.intent.action.VIEW` sur le schéma `http` ou `https` ;
 - `android.support.customtabs.action.CustomTabsService` (requête, service ou filtre d'intention).
 
+Position au premier plan seulement (issue #884) : il échoue aussi si le service `com.baseflow.geolocator.GeolocatorLocationService` est absent (le suivi continu resterait muet), exporté ou porteur d'un type de premier plan, ou si le manifeste demande `ACCESS_BACKGROUND_LOCATION` ou une autorisation `FOREGROUND_SERVICE…`.
+
 Il échoue aussi s'il ne peut pas lire le manifeste de l'app chauffeur (outil absent, fichier illisible, autre paquet, activité principale absente). Manifeste conforme : le journal l'écrit.
 
 | Où (`mobile.yml`) | Quand | Effet d'un échec |
