@@ -117,7 +117,7 @@ class PassengerRideRulesTests {
                 ESTIMATE, fare, 650L, 150L, 500L, new GeoPoint(0.1, 0.2), new GeoPoint(0.1, 0.2));
         UUID id = UUID.randomUUID();
 
-        StoredRide requested = StoredRide.requestedByPassenger(id, PASSENGER, order, estimate, NOW);
+        StoredRide requested = StoredRide.requestedByPassenger(id, PASSENGER, order, estimate, NOW, null);
 
         assertThat(requested.id()).isEqualTo(id);
         assertThat(requested.origin()).isEqualTo(RideOrigin.APP);
@@ -170,7 +170,7 @@ class PassengerRideRulesTests {
         PassengerRideOrder order = RideRules.passengerOrder(request("CASH"));
         EstimateCheck.Valid estimate = estimate();
 
-        assertThatThrownBy(() -> StoredRide.requestedByPassenger(UUID.randomUUID(), null, order, estimate, NOW))
+        assertThatThrownBy(() -> StoredRide.requestedByPassenger(UUID.randomUUID(), null, order, estimate, NOW, null))
                 .isInstanceOf(NullPointerException.class);
     }
 
@@ -224,7 +224,7 @@ class PassengerRideRulesTests {
                         PaymentMethod.CASH,
                         null),
                 estimate(),
-                NOW);
+                NOW, null);
 
         assertThat(operator.passengerId()).isNull();
         assertThat(PassengerSummary.of(operator, new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR))).id())
@@ -254,7 +254,7 @@ class PassengerRideRulesTests {
                         PaymentMethod.CASH,
                         null),
                 estimate(),
-                NOW);
+                NOW, null);
 
         assertThat(operator.passengerId()).isNull();
         assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER)).canRead(operator)).isFalse();
@@ -307,7 +307,7 @@ class PassengerRideRulesTests {
                 new PlaceBody(new PointBody(0.5151515151, 0.6262626262), "Repère fictif", null),
                 "CASH");
         PassengerRideOrder order = RideRules.passengerOrder(request);
-        StoredRide ride = StoredRide.requestedByPassenger(UUID.randomUUID(), PASSENGER, order, estimate(), NOW);
+        StoredRide ride = StoredRide.requestedByPassenger(UUID.randomUUID(), PASSENGER, order, estimate(), NOW, null);
         RideIdempotency.Call call = new RideIdempotency.Call(
                 PASSENGER, UUID.randomUUID(), "createPassengerRide", RideRules.fingerprint(order), 201, "/");
 
@@ -336,7 +336,7 @@ class PassengerRideRulesTests {
 
     private static StoredRide appRide() {
         return StoredRide.requestedByPassenger(
-                UUID.randomUUID(), PASSENGER, RideRules.passengerOrder(request("CASH")), estimate(), NOW);
+                UUID.randomUUID(), PASSENGER, RideRules.passengerOrder(request("CASH")), estimate(), NOW, null);
     }
 
     private static void assertRefusedOn(PassengerRideRequest request, String field) {

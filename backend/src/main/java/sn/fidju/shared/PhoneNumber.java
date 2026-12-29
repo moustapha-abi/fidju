@@ -68,6 +68,17 @@ public final class PhoneNumber {
         return value.substring(0, visiblePrefix) + "*".repeat(hidden) + value.substring(value.length() - VISIBLE_SUFFIX);
     }
 
+    /**
+     * Forme affichée au suivi des suppressions de compte (« +221 77 *** ** 67 »), telle que la décrit le contrat d'API
+     * ({@code AccountDeletionRequest.phoneNumberMasked}). Réservée à cette réponse : ni journal applicatif, ni message
+     * d'erreur, ni métrique ; ceux-là utilisent {@link #masked()}.
+     */
+    public String backOfficeMasked() {
+        int operatorEnd = COUNTRY_CODE_LENGTH + OPERATOR_PREFIX_LENGTH;
+        return value.substring(0, COUNTRY_CODE_LENGTH) + " " + value.substring(COUNTRY_CODE_LENGTH, operatorEnd)
+                + " *** ** " + value.substring(value.length() - VISIBLE_SUFFIX);
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof PhoneNumber phone && value.equals(phone.value);
