@@ -86,6 +86,14 @@ public interface RideQueries {
     Optional<ReceiptRide> findReceiptRide(UUID rideId);
 
     /**
+     * Seul destinataire possible du reçu par SMS d'une course ({@code sendRideReceiptSms}, L1-PAY-04) : le numéro saisi
+     * par l'opérateur pour une course d'origine {@code OPERATEUR} ; le numéro du compte actif du passager pour une course
+     * d'origine {@code APP}. Vide si la course est inconnue, hélée, sans numéro, anonymisée ou si le compte est
+     * désactivé ou inconnu. Donnée personnelle : jamais dans un événement ni un journal.
+     */
+    Optional<PhoneNumber> findReceiptRecipient(UUID rideId);
+
+    /**
      * Données d'une course utiles à son reçu. Les libellés sont des données de position : le {@code toString} ne les
      * montre pas.
      *

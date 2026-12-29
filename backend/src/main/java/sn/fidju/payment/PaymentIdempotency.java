@@ -42,7 +42,8 @@ import sn.fidju.shared.IdGenerator;
  *       autre empreinte, {@code 422 IDEMPOTENCY_KEY_REUSED}, rien n'est traité ;
  *   <li>sinon l'opération est traitée ; sa réponse, de succès ou d'erreur métier 4xx ({@link PaymentException}), est
  *       mémorisée dans la même transaction que ses écritures. Une autre exception (5xx) annule tout : rien n'est
- *       mémorisé, et un renvoi avec la même clé est traité de nouveau.
+ *       mémorisé, et un renvoi avec la même clé est traité de nouveau. {@code 429 RATE_LIMITED} n'est jamais mémorisé non
+ *       plus.
  * </ol>
  *
  * <p>Exception : le lien de paiement d'{@code initiateMobileMoneyPayment} n'est pas mémorisé, il est relu au rejeu.
@@ -142,6 +143,10 @@ class PaymentIdempotency {
                 body = mapper.valueToTree(action.get());
                 responseStatus = call.successStatus();
             } catch (PaymentException e) {
+                // 429 : jamais mémorisé (contrat, section « Idempotence »), la transaction est annulée.
+                if (e.code() == PaymentErrorCode.RATE_LIMITED) {
+                    throw e;
+                }
                 body = mapper.valueToTree(PaymentProblems.body(e, call.instance()));
                 responseStatus = e.code().httpStatus();
             }

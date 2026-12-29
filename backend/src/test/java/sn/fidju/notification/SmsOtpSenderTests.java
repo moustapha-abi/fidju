@@ -103,6 +103,11 @@ class SmsOtpSenderTests {
             }
 
             @Override
+            public void sendReceipt(PhoneNumber recipient, String text) {
+                throw new AssertionError("SMS de reçu inattendu dans les tests du code de connexion.");
+            }
+
+            @Override
             public void sendSafetyEscalation(PhoneNumber recipient, String text) {
                 throw new AssertionError("SMS d'escalade inattendu dans les tests du code de connexion.");
             }

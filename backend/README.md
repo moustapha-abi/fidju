@@ -1167,6 +1167,26 @@ Réglage du cœur « paiement Wave par QR fixe actif », **inactif par défaut**
 | `GET /api/v1/payments/unpaid-rides` | `listUnpaidRides` | `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `UnpaidRidePage` |
 | `GET /api/v1/payments/{paymentId}` | `getPayment` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Payment` |
 | `GET /api/v1/rides/{rideId}/payments` | `listRidePayments` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `PaymentPage` |
+| `GET /api/v1/rides/{rideId}/receipt` | `getRideReceipt` | `PASSENGER`, `OPERATOR`, `SUPPORT` | 200 `Receipt` |
+| `POST /api/v1/rides/{rideId}/receipt/sms` | `sendRideReceiptSms` (`Idempotency-Key` obligatoire) | `PASSENGER`, `OPERATOR`, `SUPPORT` | 202 `ReceiptSmsDispatch` |
+
+### Envoi du reçu par SMS (L1-PAY-04, partie 2, migration V71)
+
+**Fermé par défaut.** Le texte du SMS (issue #31) et la limite des envois (question ouverte de la story) ne sont pas décidés : aucune valeur dans le dépôt.
+
+| Variable | Rôle |
+| --- | --- |
+| `FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH` | texte du SMS d'une course payée en espèces |
+| `FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE` | texte du SMS d'une course payée par Wave |
+| `FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE` | demandes acceptées par course sur la route, au moins 1, tous appelants confondus, sans fenêtre de temps |
+
+Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date}` et `{time}` du paiement (`Africa/Dakar`), `{amountXof}`. Un texte hors alphabet des SMS ou trop long empêche le démarrage.
+
+- **Route**, contrôles dans cet ordre : `404` (course inconnue ou hors périmètre), `409 RIDE_NOT_PAID`, `422 RECEIPT_RECIPIENT_UNKNOWN`, `429 RATE_LIMITED` (texte ou limite non saisis, ou limite atteinte ; sans `Retry-After`, jamais mémorisé avec la clé).
+- **Destinataire** : numéro saisi par l'opérateur (course `OPERATEUR`) ou numéro du compte actif du passager (course `APP`) ; course hélée : aucun. Aucun numéro ne vient de la requête.
+- **Automatique** : au passage à `PAYEE` d'une course `OPERATEUR`, une fois par course, si le texte du mode est saisi ; non compté dans la limite, jamais rattrapé après coup.
+- **Envoi** : `payment` publie `RideReceiptSmsRequested`, `notification` envoie après `SmsSendPolicy` (liste fermée et plafond quotidien avec un fournisseur réel). Un SMS au plus par demande, jamais retenté ; un échec reste compté dans la limite.
+- **Journaux** : identifiants seulement, ni numéro ni texte.
 
 ## Module Attribution (`sn.fidju.dispatch`)
 
