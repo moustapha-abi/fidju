@@ -1,5 +1,6 @@
 import { type Alerte, type ClientApi, type EtatVehicule, type ParametresSuivi, type PointPosition } from '../outils/api';
 import { pause } from '../outils/attente';
+import { attendreStatutCourse } from '../outils/attribution';
 import { lireConfig } from '../outils/config';
 import { expect, test, type SceneChauffeur } from '../outils/fixtures';
 import { FICHES_DE_LA_FLOTTE, planDesEnvois, TAILLE_DE_LA_FLOTTE } from '../outils/flotte';
@@ -102,6 +103,8 @@ test.describe('Critère 5 — les huit tricycles ensemble', () => {
     const enCourse = flotte[RANG_EN_COURSE] as SceneChauffeur;
     const { course } = await scene.creerCourse();
     await test.step('Préalable : un tricycle en course (attribution manuelle, arrivée, démarrage)', async () => {
+      // La course est rendue en RECHERCHE ; le cœur la bascule chez l'opérateur après la création, sans la faire attendre.
+      await attendreStatutCourse(scene.operateur, course.id, 'DISPATCH_OPERATEUR');
       const attribution = await scene.operateur.attribuerCourse(course.id, enCourse.identite.driverId);
       expect(attribution.statut, JSON.stringify(attribution.corps)).toBe(200);
       const arrivee = await enCourse.api.signalerArrivee(course.id);
