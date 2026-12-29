@@ -67,12 +67,38 @@
             >
           </div>
 
-          @if (refund.status === 'UNCONFIRMED') {
+          @if (card.check; as check) {
             <div class="refund-check" data-testid="ride-refund-unconfirmed">
               <p class="refund-check-title">
                 {{ unconfirmedKey(refund.unconfirmedReason) | translate }}
               </p>
-              <p>{{ 'rides.detail.refunds.unconfirmedHelp' | translate }}</p>
+              <p>{{ check.helpKey | translate }}</p>
+              @if (check.supportOnly) {
+                <p class="refund-check-only" data-testid="ride-refund-support-only">
+                  {{ 'rides.detail.refunds.issue.supportOnly' | translate }}
+                </p>
+              }
+              <div class="refund-check-actions">
+                @if (check.recordable) {
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-small"
+                    data-testid="ride-refund-record"
+                    (click)="outcomeRequested.emit(refund)"
+                  >
+                    {{ 'rides.detail.refunds.issue.open' | translate }}
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-small"
+                  data-testid="ride-refund-refresh"
+                  [fjBusy]="current.refreshing"
+                  (click)="refreshRequested.emit()"
+                >
+                  {{ 'rides.detail.refunds.refresh' | translate }}
+                </button>
+              </div>
             </div>
           }
 
@@ -89,6 +115,14 @@
               <dt>{{ 'rides.detail.refunds.requestedAt' | translate }}</dt>
               <dd>{{ refund.createdAt | fjDateTime }}</dd>
             </div>
+            @if (card.check && refund.supportCheckRequiredAt) {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.refunds.issue.lastRetryAt' | translate }}</dt>
+                <dd data-testid="ride-refund-last-retry">
+                  {{ refund.supportCheckRequiredAt | fjDateTime }}
+                </dd>
+              </div>
+            }
             @if (refund.completedAt) {
               <div class="recap-item">
                 <dt>
@@ -124,7 +158,27 @@
                 }}
               </dd>
             </div>
+            @if (refund.outcomeRecordedBy; as recorder) {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.refunds.issue.recordedBy' | translate }}</dt>
+                <dd data-testid="ride-refund-outcome-by">
+                  {{ recorder.displayName || (roleKey(recorder.role) | translate) }}
+                </dd>
+              </div>
+            }
           </dl>
+          @if (refund.outcomeComment) {
+            <div class="payment-reason">
+              <p class="payment-reason-label">
+                {{ 'rides.detail.refunds.issue.verification' | translate }}
+              </p>
+              <p
+                class="payment-reason-text"
+                data-testid="ride-refund-verification"
+                [textContent]="refund.outcomeComment"
+              ></p>
+            </div>
+          }
           <div class="payment-reason">
             <p class="payment-reason-label">{{ 'rides.detail.refunds.reason' | translate }}</p>
             <p
@@ -153,7 +207,8 @@
               {{ 'rides.detail.refunds.again' | translate }}
             </button>
           }
-          @if (awaiting(refund)) {
+          <!-- « À vérifier » : « Actualiser » est dans l'encadré. -->
+          @if (awaiting(refund) && !card.check) {
             <button
               type="button"
               class="btn btn-secondary btn-small refund-action"

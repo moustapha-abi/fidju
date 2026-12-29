@@ -1528,7 +1528,11 @@
           "CALL_INTERRUPTED": "L’envoi à Wave a été interrompu côté FIDJU.",
           "unknown": "Cause non précisée."
         },
-        "unconfirmedHelp": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. Le montant reste réservé\u00a0: aucune autre demande n’est possible tant que Wave n’a pas répondu.",
+        "unconfirmedHelp": {
+          "retrying": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. FIDJU redemande à Wave de lui-même. Rien à noter pour le moment.",
+          "support": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. FIDJU ne redemandera plus à Wave. Vérifiez auprès de Wave, puis notez l’issue.",
+          "other": "L’argent est peut-être parti\u00a0: ne remboursez pas par un autre moyen. FIDJU ne redemandera plus à Wave. Le support doit vérifier auprès de Wave et noter l’issue."
+        },
         "payment": "Paiement remboursé",
         "requestedAt": "Demandé le",
         "succeededAt": "Effectué le",
@@ -1540,7 +1544,7 @@
         "reason": "Motif",
         "details": "Comment il a été fait",
         "blocked": {
-          "unconfirmed": "Un remboursement est à vérifier\u00a0: aucune autre demande tant que Wave n’a pas répondu.",
+          "unconfirmed": "Un remboursement est à vérifier\u00a0: aucune autre demande tant que son issue n’est pas connue.",
           "pending": "Aucune autre demande tant que Wave n’a pas répondu.",
           "unknownStatus": "Un remboursement de ce paiement est dans un état inconnu\u00a0: aucune autre demande.",
           "refunded": "Ce paiement est entièrement remboursé.",
@@ -1604,7 +1608,58 @@
         },
         "noteByHand": "Noter un remboursement fait à la main",
         "reread": "Relire la course",
-        "resend": "Renvoyer la même demande"
+        "resend": "Renvoyer la même demande",
+        "issue": {
+          "open": "Noter l’issue",
+          "supportOnly": "Seul le support note l’issue.",
+          "lastRetryAt": "Dernier renvoi le",
+          "recordedBy": "Issue notée par",
+          "verification": "Vérification",
+          "title": "Noter l’issue du remboursement",
+          "amount": "Montant du remboursement",
+          "intro": "Notez seulement ce que Wave vous a confirmé. Si Wave ne peut pas encore répondre, ne notez rien\u00a0: le montant reste réservé.",
+          "outcomeLabel": "Ce que Wave confirme",
+          "SUCCEEDED": "Wave a remboursé",
+          "SUCCEEDEDHelp": "L’argent est parti. Il faut la référence chez Wave.",
+          "FAILED": "Wave n’a pas remboursé",
+          "FAILEDHelp": "Rien n’est parti. Le montant redevient remboursable.",
+          "referenceLabel": "Référence du remboursement chez Wave",
+          "referenceHelp": "Obligatoire, {{max}} caractères au plus. Jamais un numéro de téléphone ni un identifiant de compte Wave.",
+          "commentLabel": "Comment vous l’avez vérifié",
+          "commentHelp": "Obligatoire, {{max}} caractères au plus. Ne notez aucune donnée personnelle du passager\u00a0: ni son numéro de téléphone, ni son compte Wave ou Orange Money, ni sa vie privée.",
+          "outcomeRequired": "Choisissez ce que Wave confirme.",
+          "referenceRequired": "Saisissez la référence du remboursement chez Wave.",
+          "commentRequired": "Dites comment vous l’avez vérifié.",
+          "offline": "Pas de réseau. Rien ne peut être envoyé. Votre saisie est gardée tant que ce volet reste ouvert.",
+          "confirmSucceeded": "Noter que Wave a remboursé {{amount}}\u00a0FCFA\u00a0?",
+          "confirmFailed": "Noter que Wave n’a pas remboursé {{amount}}\u00a0FCFA\u00a0?",
+          "warningTitle": "Vérifiez bien",
+          "warning": "Si Wave a en fait remboursé, une nouvelle demande paierait le passager deux fois.",
+          "effectSucceededStatus": "Le remboursement passe «\u00a0Effectué\u00a0», daté de votre saisie.",
+          "effectSucceededSms": "Le passager reçoit un SMS avec la date et le montant, si son numéro est connu\u00a0; son reçu les montre.",
+          "effectFailedStatus": "Le remboursement passe «\u00a0Échec\u00a0».",
+          "effectFailedRelease": "Le montant n’est plus réservé\u00a0: une nouvelle demande devient possible.",
+          "effectFailedSms": "Le passager ne reçoit pas de SMS et son reçu ne change pas.",
+          "effectNothingSent": "Rien n’est envoyé à Wave.",
+          "effectFinal": "Une seule saisie\u00a0: vous ne pourrez plus la modifier.",
+          "saveSucceeded": "Enregistrer «\u00a0Effectué\u00a0»",
+          "saveFailed": "Enregistrer «\u00a0Échec\u00a0»",
+          "noted": {
+            "SUCCEEDED": "Issue notée\u00a0: remboursement effectué. La course reste «\u00a0Payée\u00a0».",
+            "FAILED": "Issue notée\u00a0: échec. Le montant n’est plus réservé\u00a0: une nouvelle demande est possible."
+          },
+          "refusal": {
+            "notAllowed": "Issue non enregistrée. Ce remboursement n’attend plus de saisie\u00a0: Wave a répondu entre-temps, ou un collègue a déjà noté l’issue.",
+            "notAllowedAdvice": "Relisez la course et comparez son état avec ce que Wave vous a confirmé.",
+            "notFound": "Remboursement introuvable. Rien n’a été enregistré. Relisez la course.",
+            "forbidden": "Accès refusé\u00a0: seul le support peut noter l’issue d’un remboursement. Rien n’a été enregistré.",
+            "rejected": "Le serveur a refusé la saisie. Rien n’a été enregistré. Relisez la course avant de recommencer.",
+            "noResponse": "Issue non confirmée. La réponse du serveur n’est pas arrivée. L’issue est peut-être déjà enregistrée.",
+            "serverError": "Le serveur a rencontré une erreur. L’issue n’est pas confirmée.",
+            "resendAdvice": "Renvoyer la même saisie ne l’enregistre jamais deux fois.",
+            "resend": "Renvoyer la même saisie"
+          }
+        }
       },
       "payments": {
         "title": "Paiements",

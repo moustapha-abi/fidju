@@ -21,6 +21,23 @@
   margin: 0;
 }
 
+.refund-check-only {
+  font-weight: 700;
+}
+
+.refund-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Cibles de 48 px (charte). */
+.refund-check-actions .btn,
+.refund-action {
+  min-height: 48px;
+}
+
 .refund-check-title {
   color: var(--fj-on-yellow-light);
   font-weight: 700;

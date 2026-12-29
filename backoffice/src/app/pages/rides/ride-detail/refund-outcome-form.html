@@ -1,0 +1,313 @@
+@let current = refund();
+@let amount = xof(current.amountXof);
+<div class="refund" data-testid="outcome-form">
+  <div class="refund-head">
+    <h3 class="section-title">{{ 'rides.detail.refunds.issue.title' | translate }}</h3>
+    <button
+      type="button"
+      class="btn btn-secondary btn-small"
+      data-testid="outcome-back"
+      [disabled]="sending()"
+      (click)="back.emit()"
+    >
+      {{ 'rides.detail.refunds.back' | translate }}
+    </button>
+  </div>
+
+  @switch (step()) {
+    @case ('form') {
+      <form class="form" [formGroup]="form" (ngSubmit)="check()" novalidate>
+        <dl class="recap">
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+            <dd>{{ methodKey() | translate }}</dd>
+          </div>
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.issue.amount' | translate }}</dt>
+            <dd data-testid="outcome-amount">
+              @if (amount !== null) {
+                {{ 'rides.amount' | translate: { amount: (amount | fjInteger) } }}
+              } @else {
+                {{ 'rides.amountUnavailable' | translate }}
+              }
+            </dd>
+          </div>
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.requestedAt' | translate }}</dt>
+            <dd>{{ current.createdAt | fjDateTime }}</dd>
+          </div>
+        </dl>
+        <p>{{ 'rides.detail.refunds.issue.intro' | translate }}</p>
+
+        <fieldset class="form-fieldset" aria-describedby="outcome-choice-error">
+          <legend class="form-legend">
+            {{ 'rides.detail.refunds.issue.outcomeLabel' | translate }}
+          </legend>
+          @for (option of outcomes; track option) {
+            <label class="refund-option">
+              <input
+                type="radio"
+                formControlName="outcome"
+                [value]="option"
+                [attr.value]="option"
+                [attr.data-outcome-focus]="$first ? '' : null"
+                [attr.aria-invalid]="form.controls.outcome.invalid && form.controls.outcome.touched"
+              />
+              <span>
+                <strong>{{ 'rides.detail.refunds.issue.' + option | translate }}</strong>
+                <small>{{ 'rides.detail.refunds.issue.' + option + 'Help' | translate }}</small>
+              </span>
+            </label>
+          }
+          @if (form.controls.outcome.invalid && form.controls.outcome.touched) {
+            <p class="field-error" id="outcome-choice-error">
+              {{ 'rides.detail.refunds.issue.outcomeRequired' | translate }}
+            </p>
+          }
+        </fieldset>
+
+        @if (form.controls.outcome.value === 'SUCCEEDED') {
+          @let reference = form.controls.providerReference;
+          <div class="field">
+            <label class="field-label" for="outcome-reference">
+              {{ 'rides.detail.refunds.issue.referenceLabel' | translate }}
+            </label>
+            <input
+              id="outcome-reference"
+              type="text"
+              class="field-input"
+              autocomplete="off"
+              formControlName="providerReference"
+              aria-required="true"
+              [attr.maxlength]="limits.referenceMax"
+              [attr.aria-invalid]="
+                refused().has('providerReference') || (reference.invalid && reference.touched)
+              "
+              aria-describedby="outcome-reference-help outcome-reference-error"
+            />
+            <p class="field-help" id="outcome-reference-help">
+              {{
+                'rides.detail.refunds.issue.referenceHelp' | translate: { max: limits.referenceMax }
+              }}
+            </p>
+            @if (refused().has('providerReference') || (reference.invalid && reference.touched)) {
+              <p class="field-error" id="outcome-reference-error">
+                {{ 'rides.detail.refunds.issue.referenceRequired' | translate }}
+              </p>
+            }
+          </div>
+        }
+
+        @let comment = form.controls.comment;
+        <div class="field">
+          <label class="field-label" for="outcome-comment">
+            {{ 'rides.detail.refunds.issue.commentLabel' | translate }}
+          </label>
+          <textarea
+            id="outcome-comment"
+            class="field-input field-textarea"
+            rows="3"
+            autocomplete="off"
+            formControlName="comment"
+            aria-required="true"
+            [attr.maxlength]="limits.commentMax"
+            [attr.aria-invalid]="refused().has('comment') || (comment.invalid && comment.touched)"
+            aria-describedby="outcome-comment-help outcome-comment-error"
+          ></textarea>
+          <p class="field-help" id="outcome-comment-help">
+            {{ 'rides.detail.refunds.issue.commentHelp' | translate: { max: limits.commentMax } }}
+          </p>
+          @if (refused().has('comment')) {
+            <p class="field-error" id="outcome-comment-error">
+              {{ 'rides.detail.refunds.fieldRefused' | translate }}
+            </p>
+          } @else if (comment.invalid && comment.touched) {
+            <p class="field-error" id="outcome-comment-error">
+              {{ 'rides.detail.refunds.issue.commentRequired' | translate }}
+            </p>
+          }
+        </div>
+
+        @if (!online()) {
+          <p class="outcome-offline" role="status" data-testid="outcome-offline">
+            {{ 'rides.detail.refunds.issue.offline' | translate }}
+          </p>
+        }
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" (click)="back.emit()">
+            {{ 'common.cancel' | translate }}
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="outcome-check"
+            [disabled]="!online()"
+          >
+            {{ 'rides.detail.refunds.check' | translate }}
+          </button>
+        </div>
+      </form>
+    }
+    @case ('confirm') {
+      @if (body(); as request) {
+        @let succeeded = request.outcome === 'SUCCEEDED';
+        <p
+          class="refund-question"
+          tabindex="-1"
+          data-outcome-confirm
+          data-testid="outcome-question"
+        >
+          {{
+            (succeeded
+              ? 'rides.detail.refunds.issue.confirmSucceeded'
+              : 'rides.detail.refunds.issue.confirmFailed'
+            ) | translate: { amount: (current.amountXof | fjInteger) }
+          }}
+        </p>
+        @if (!succeeded) {
+          <p class="outcome-warning" data-testid="outcome-warning">
+            <strong>{{ 'rides.detail.refunds.issue.warningTitle' | translate }}</strong>
+            {{ 'rides.detail.refunds.issue.warning' | translate }}
+          </p>
+        }
+        <dl class="recap">
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.paidWith' | translate }}</dt>
+            <dd>{{ methodKey() | translate }}</dd>
+          </div>
+          <div class="recap-item">
+            <dt>{{ 'rides.detail.refunds.issue.outcomeLabel' | translate }}</dt>
+            <dd data-testid="outcome-confirm-choice">
+              {{ 'rides.detail.refunds.issue.' + request.outcome | translate }}
+            </dd>
+          </div>
+        </dl>
+        @if (request.providerReference) {
+          <div>
+            <p class="refund-label">{{ 'rides.detail.refunds.reference' | translate }}</p>
+            <p class="refund-text" [textContent]="request.providerReference"></p>
+          </div>
+        }
+        <div>
+          <p class="refund-label">
+            {{ 'rides.detail.refunds.issue.verification' | translate }}
+          </p>
+          <p class="refund-text" [textContent]="request.comment"></p>
+        </div>
+        <ul class="refund-effects" data-testid="outcome-effects">
+          @if (succeeded) {
+            <li>{{ 'rides.detail.refunds.issue.effectSucceededStatus' | translate }}</li>
+            <li>{{ 'rides.detail.refunds.issue.effectSucceededSms' | translate }}</li>
+          } @else {
+            <li>{{ 'rides.detail.refunds.issue.effectFailedStatus' | translate }}</li>
+            <li>{{ 'rides.detail.refunds.issue.effectFailedRelease' | translate }}</li>
+            <li>{{ 'rides.detail.refunds.issue.effectFailedSms' | translate }}</li>
+          }
+          <li>{{ 'rides.detail.refunds.issue.effectNothingSent' | translate }}</li>
+          <li>{{ 'rides.detail.refunds.issue.effectFinal' | translate }}</li>
+        </ul>
+        @if (!online() && !sending()) {
+          <p class="outcome-offline" role="status" data-testid="outcome-offline">
+            {{ 'rides.detail.refunds.issue.offline' | translate }}
+          </p>
+        }
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" [disabled]="sending()" (click)="edit()">
+            {{ 'rides.detail.refunds.edit' | translate }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="outcome-send"
+            [fjBusy]="sending()"
+            [disabled]="!online() && !sending()"
+            (click)="send()"
+          >
+            {{
+              (sending()
+                ? 'rides.detail.refunds.sending'
+                : succeeded
+                  ? 'rides.detail.refunds.issue.saveSucceeded'
+                  : 'rides.detail.refunds.issue.saveFailed'
+              ) | translate
+            }}
+          </button>
+        </div>
+      }
+    }
+    @case ('refused') {
+      @if (refusal(); as failure) {
+        <div data-testid="outcome-refusal">
+          <fj-error-alert [error]="failure.error" [messageOverride]="failure.messageKey" />
+        </div>
+        @if (failure.adviceKey) {
+          <p class="refund-advice">{{ failure.adviceKey | translate }}</p>
+        }
+        @if (body(); as request) {
+          <dl class="recap" data-testid="outcome-refusal-recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.refunds.issue.outcomeLabel' | translate }}</dt>
+              <dd>{{ 'rides.detail.refunds.issue.' + request.outcome | translate }}</dd>
+            </div>
+          </dl>
+          @if (request.providerReference) {
+            <div>
+              <p class="refund-label">{{ 'rides.detail.refunds.reference' | translate }}</p>
+              <p class="refund-text" [textContent]="request.providerReference"></p>
+            </div>
+          }
+          <div>
+            <p class="refund-label">
+              {{ 'rides.detail.refunds.issue.verification' | translate }}
+            </p>
+            <p class="refund-text" [textContent]="request.comment"></p>
+          </div>
+        }
+        @if (!online() && failure.action === 'resend') {
+          <p class="outcome-offline" role="status" data-testid="outcome-offline">
+            {{ 'rides.detail.refunds.issue.offline' | translate }}
+          </p>
+        }
+        <div class="form-actions refund-refusal-actions">
+          @switch (failure.action) {
+            @case ('reread') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="outcome-reread"
+                (click)="back.emit()"
+              >
+                {{ 'rides.detail.refunds.reread' | translate }}
+              </button>
+            }
+            @case ('resend') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="outcome-resend"
+                [fjBusy]="sending()"
+                [disabled]="!online() && !sending()"
+                (click)="send()"
+              >
+                {{
+                  (sending()
+                    ? 'rides.detail.refunds.sending'
+                    : 'rides.detail.refunds.issue.refusal.resend'
+                  ) | translate
+                }}
+              </button>
+            }
+            @case ('reconnect') {
+              <button type="button" class="btn btn-secondary" (click)="reconnect()">
+                {{ 'auth.expired.reconnect' | translate }}
+              </button>
+            }
+            @case ('denied') {
+              <fj-back-home />
+            }
+          }
+        </div>
+      }
+    }
+  }
+</div>
