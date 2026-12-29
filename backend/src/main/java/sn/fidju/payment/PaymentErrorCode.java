@@ -46,6 +46,10 @@ enum PaymentErrorCode {
     REFUND_PROVIDER_NOT_SUPPORTED(422, "Remboursement par le fournisseur indisponible"),
     /** 422 : remboursement manuel sans description. */
     REFUND_DETAILS_REQUIRED(422, "Description obligatoire"),
+    /** 422 : course sans numéro de téléphone pour l'envoi du reçu ({@code sendRideReceiptSms}). */
+    RECEIPT_RECIPIENT_UNKNOWN(422, "Destinataire du reçu inconnu"),
+    /** 429 : envoi du reçu non ouvert ou limite atteinte ; jamais mémorisé avec une clé d'idempotence. */
+    RATE_LIMITED(429, "Trop de requêtes"),
     /** 502 : le fournisseur de paiement a refusé ou n'a pas répondu. */
     PAYMENT_PROVIDER_ERROR(502, "Erreur du fournisseur de paiement");
 

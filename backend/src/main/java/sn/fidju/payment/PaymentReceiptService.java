@@ -82,7 +82,7 @@ class PaymentReceiptService {
     }
 
     /** Reçu enregistré de la course {@code PAYEE}, créé s'il manque. */
-    private StoredReceipt recorded(ReceiptRide ride) {
+    public StoredReceipt recorded(ReceiptRide ride) {
         return receipts.findByRide(ride.rideId()).orElseGet(() -> {
             receipts.insertIfAbsent(newReceipt(ride));
             return receipts.findByRide(ride.rideId())

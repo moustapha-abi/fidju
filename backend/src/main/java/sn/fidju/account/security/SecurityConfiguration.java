@@ -153,6 +153,7 @@ import sn.fidju.fleet.TabletDirectory;
  *       la même façon ({@code TABLET} refusé) ;
  *   <li>{@code GET /api/v1/rides/{rideId}/receipt} ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04) : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou {@code SUPPORT}, vérifié par le filtre de la même façon ;
+ *       de même {@code POST /api/v1/rides/{rideId}/receipt/sms} ({@code sendRideReceiptSms}) ;
  *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
  *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
  *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
@@ -528,7 +529,10 @@ class SecurityConfiguration {
     /** Reçu d'une course payée ({@code getRideReceipt}, tag {@code payment}, L1-PAY-04). */
     static final String RIDE_RECEIPT_PATH = "/api/v1/rides/*/receipt";
 
-    /** {@code x-roles} de {@code getRideReceipt}. */
+    /** Envoi du reçu par SMS ({@code sendRideReceiptSms}, L1-PAY-04), mêmes rôles que {@code getRideReceipt}. */
+    static final String RIDE_RECEIPT_SMS_PATH = "/api/v1/rides/*/receipt/sms";
+
+    /** {@code x-roles} de {@code getRideReceipt} et de {@code sendRideReceiptSms}. */
     static final String[] RECEIPT_READ_ROLES = {Role.PASSENGER.name(), Role.OPERATOR.name(), Role.SUPPORT.name()};
 
     /**
@@ -738,6 +742,7 @@ class SecurityConfiguration {
                         // Reçu (getRideReceipt, x-roles [PASSENGER, OPERATOR, SUPPORT]) : refus au filtre de DRIVER,
                         // FLEET_MANAGER, ADMIN et TABLET.
                         .requestMatchers(HttpMethod.GET, RIDE_RECEIPT_PATH).hasAnyRole(RECEIPT_READ_ROLES)
+                        .requestMatchers(HttpMethod.POST, RIDE_RECEIPT_SMS_PATH).hasAnyRole(RECEIPT_READ_ROLES)
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise

@@ -94,7 +94,7 @@
  * remboursements réussis sur le reçu, événement {@link RefundSucceeded}.
  *
  * <p>Pas encore : renvoi d'une demande sans réponse et saisie de son issue, résultat d'un remboursement notifié,
- * {@code getRefund}, SMS du remboursement, envoi du reçu par SMS.
+ * {@code getRefund}, SMS du remboursement.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
  * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}
@@ -102,7 +102,13 @@
  * ({@code PaymentReceiptCreation}), ou à la première lecture si l'événement n'est pas encore traité. Le règlement et les
  * montants y sont figés ; les heures et les libellés de la course sont lus par
  * {@link sn.fidju.ride.RideQueries#findReceiptRide}, sans copie. Le passager lit le reçu de ses courses, l'opérateur et
- * le support tous les reçus. L'API {@code ReceiptQueries} viendra avec l'envoi par SMS (partie 2).
+ * le support tous les reçus.
+ *
+ * <p>L1-PAY-04, partie 2 : envoi du reçu par SMS ({@code POST /api/v1/rides/{rideId}/receipt/sms},
+ * {@code sendRideReceiptSms}, {@code PaymentReceiptSmsService}, migration V71), et automatique au passage à
+ * {@code PAYEE} d'une course saisie par l'opérateur. Ce module enregistre la demande et publie
+ * {@link RideReceiptSmsRequested} ; le module {@code notification} lit {@link ReceiptQueries}, envoie, et implémente
+ * {@link ReceiptSmsChannel}. Fermé tant que le texte du SMS et la limite des envois ne sont pas saisis.
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou
