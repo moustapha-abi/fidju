@@ -255,6 +255,50 @@ describe('Dossier du chauffeur', () => {
     );
   });
 
+  it('ne propose pas de modifier la photo ni une pièce remplacée', async () => {
+    await render();
+    await answer([
+      driverDocument({ id: 'photo', type: 'PHOTO' }),
+      driverDocument({ id: 'ancien', status: 'REPLACED' }),
+    ]);
+    click('[data-testid="toggle-replaced"]');
+    await fixture.whenStable();
+    const labels = (selector: string) => all(selector).map((item) => item.textContent?.trim());
+    expect(labels('tr[data-type="PHOTO"] button')).toEqual(['Consulter', 'Supprimer']);
+    expect(labels('[data-testid="replaced-table"] button')).toEqual(['Consulter', 'Supprimer']);
+  });
+
+  it('confirme une suppression, puis relit le dossier', async () => {
+    await render();
+    await answer([driverDocument()]);
+    rowButton('DRIVING_LICENSE', 'Supprimer').click();
+    await fixture.whenStable();
+    click('[data-testid="delete-confirm"]');
+    http
+      .expectOne('/api/v1/drivers/d-1/documents/doc-permis')
+      .flush(null, { status: 204, statusText: 'supprimée' });
+    http.expectOne(DOCUMENTS).flush({ items: [], nextCursor: null });
+    await fixture.whenStable();
+
+    expect(all('fj-drawer')).toHaveLength(0);
+    expect(text('[data-testid="file-notice"]')).toBe(
+      'Pièce supprimée. Le permis de conduire et son fichier sont effacés.',
+    );
+  });
+
+  it('passe de la fiche à la modification sans relire la pièce', async () => {
+    await render();
+    await answer([driverDocument()]);
+    rowButton('DRIVING_LICENSE', 'Consulter').click();
+    await fixture.whenStable();
+    http.expectOne('/api/v1/drivers/d-1/documents/doc-permis').flush(driverDocument());
+    await fixture.whenStable();
+    click('[data-doc-edit]');
+    await fixture.whenStable();
+
+    expect(all<HTMLInputElement>('#edit-number')[0].value).toBe('DEMO-PERMIS-0042');
+  });
+
   it('sans réseau, garde le dossier avec un avertissement et désactive les envois', async () => {
     await render();
     await answer([driverDocument()]);

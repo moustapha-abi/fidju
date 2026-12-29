@@ -147,5 +147,22 @@
       </button>
     </div>
     <p class="note">{{ 'bo.dc.v.voirNote' | translate }}</p>
+    @if (!image()) {
+      <div class="actions">
+        @if (piece.status === 'CURRENT' && piece.type !== 'PHOTO') {
+          <button type="button" class="btn btn-secondary" data-doc-edit (click)="edit.emit(piece)">
+            {{ 'bo.dc.modifier' | translate }}
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-doc-remove
+          (click)="remove.emit(piece)"
+        >
+          {{ 'bo.dc.supprimer' | translate }}
+        </button>
+      </div>
+    }
   }
 }

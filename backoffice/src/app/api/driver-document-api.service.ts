@@ -2,7 +2,12 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
-import { DriverDocument, DriverDocumentPage, DriverDocumentUpload } from './driver-document.models';
+import {
+  DriverDocument,
+  DriverDocumentPage,
+  DriverDocumentUpdate,
+  DriverDocumentUpload,
+} from './driver-document.models';
 import { collectPages, MAX_PAGE_SIZE } from './fleet-api.service';
 import { Uuid } from './fleet.models';
 import { API_BASE, idempotencyHeaders, toParams } from './http-options';
@@ -52,6 +57,25 @@ export class DriverDocumentApi {
       form.append(name, value);
     }
     return this.http.post<DriverDocument>(documentsUrl(driverId), form, {
+      headers: idempotencyHeaders(key),
+    });
+  }
+
+  /** `updateDriverDocument` : numéro et dates seulement, le fichier ne se remplace pas. */
+  update(
+    driverId: Uuid,
+    documentId: Uuid,
+    body: DriverDocumentUpdate,
+    key: string,
+  ): Observable<DriverDocument> {
+    return this.http.patch<DriverDocument>(documentUrl(driverId, documentId), body, {
+      headers: idempotencyHeaders(key),
+    });
+  }
+
+  /** `deleteDriverDocument` : suppression définitive de la pièce et de son fichier. */
+  remove(driverId: Uuid, documentId: Uuid, key: string): Observable<void> {
+    return this.http.delete<void>(documentUrl(driverId, documentId), {
       headers: idempotencyHeaders(key),
     });
   }

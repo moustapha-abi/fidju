@@ -32,6 +32,8 @@ import { dakarDay } from '../../shared/dakar-time';
 import { Drawer } from '../../shared/drawer';
 import { CalendarDayPipe, formatCalendarDay } from '../../shared/format.pipes';
 import { DocumentBadge } from './document-badge';
+import { DocumentDelete } from './document-delete/document-delete';
+import { DocumentEdit } from './document-edit/document-edit';
 import { DocumentUpload } from './document-upload/document-upload';
 import { DocumentView } from './document-view/document-view';
 import { daysSinceExpiry } from './driver-file-format';
@@ -41,12 +43,14 @@ type FileState =
   | { readonly kind: 'loaded'; readonly items: readonly DriverDocument[] }
   | { readonly kind: 'error'; readonly error: ApiError };
 
-/** Contenu du volet : l'ajout d'une pièce ou la fiche d'une pièce. */
+/** Contenu du volet : un seul volet, qui change de contenu depuis la fiche. */
 type Panel =
   | { readonly kind: 'upload'; readonly type: DriverDocumentType }
-  | { readonly kind: 'view'; readonly document: DriverDocument };
+  | { readonly kind: 'view'; readonly document: DriverDocument }
+  | { readonly kind: 'edit'; readonly document: DriverDocument; readonly loaded: boolean }
+  | { readonly kind: 'delete'; readonly document: DriverDocument };
 
-/** Confirmation affichée après un ajout. */
+/** Confirmation affichée après un ajout, une modification ou une suppression. */
 interface Notice {
   readonly title: string;
   readonly text: string;
@@ -74,8 +78,8 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
 
 /**
  * « Dossier de {nom} » (L1-DRV-03) : une ligne par type de pièce attendu, pièces remplacées
- * repliées, ajout et consultation dans un volet. Gestionnaire de flotte et administrateur
- * (`DRIVER_DOCUMENT_ROLES`, garde de la route ; l'API reste la seule garantie).
+ * repliées, ajout, consultation, modification et suppression dans un volet. Gestionnaire de flotte
+ * et administrateur (`DRIVER_DOCUMENT_ROLES`, garde de la route ; l'API reste la seule garantie).
  * Rien n'est gardé sur le poste. Un refus 401 ou 403 efface tout, nom du chauffeur compris. Sans
  * réseau, le dossier déjà lu reste affiché avec un avertissement et les envois sont inactifs.
  */
@@ -85,6 +89,8 @@ function row(type: DriverDocumentType, document: DriverDocument | null): Row {
     BackHome,
     CalendarDayPipe,
     DocumentBadge,
+    DocumentDelete,
+    DocumentEdit,
     DocumentUpload,
     DocumentView,
     Drawer,
@@ -189,6 +195,15 @@ export class DriverFile implements OnChanges {
     this.openPanel({ kind: 'view', document });
   }
 
+  /** `loaded` : pièce lue par la fiche, numéro compris ; sinon le formulaire la relit. */
+  protected edit(document: DriverDocument, loaded = false): void {
+    this.openPanel({ kind: 'edit', document, loaded });
+  }
+
+  protected remove(document: DriverDocument): void {
+    this.openPanel({ kind: 'delete', document });
+  }
+
   protected closeView(): void {
     this.panel.set(null);
     this.panelBusy.set(false);
@@ -227,6 +242,15 @@ export class DriverFile implements OnChanges {
     });
   }
 
+  protected modified(document: DriverDocument): void {
+    this.saved({ title: 'bo.dc.modifieeOk', text: `bo.dc.modifieeTexte.${document.type}` });
+  }
+
+  protected removed(document: DriverDocument): void {
+    const texts = document.status === 'REPLACED' ? 'supprimeeRemplaceeTexte' : 'supprimeeTexte';
+    this.saved({ title: 'bo.dc.supprimeeOk', text: `bo.dc.${texts}.${document.type}` });
+  }
+
   protected reconnect(): void {
     this.auth.login(this.router.url);
   }
@@ -258,9 +282,14 @@ export class DriverFile implements OnChanges {
   }
 
   private openPanel(panel: Panel): void {
+    // Depuis la fiche, le bouton activé disparaît : le focus va au nouveau contenu du volet.
+    const switched = this.panel() !== null;
     this.fileShown.set(false);
     this.notice.set(null);
     this.panel.set(panel);
+    if (switched) {
+      this.focusLater('fj-drawer .drawer-body input:not([hidden]), fj-drawer .drawer-body button');
+    }
   }
 
   /** La confirmation reçoit le focus : la ligne qui a ouvert le volet a pu changer. */

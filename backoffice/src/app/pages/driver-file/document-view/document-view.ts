@@ -54,6 +54,9 @@ export class DocumentView implements OnInit {
   readonly gone = output<void>();
   /** « Actualiser le dossier » : la page ferme le volet et relit la liste. */
   readonly refresh = output<void>();
+  /** « Modifier » et « Supprimer » : la page change le contenu du volet. */
+  readonly edit = output<DriverDocument>();
+  readonly remove = output<DriverDocument>();
   /** Le fichier est affiché : le volet s'élargit. */
   readonly showingFile = output<boolean>();
 
