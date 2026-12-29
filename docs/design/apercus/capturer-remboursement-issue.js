@@ -145,6 +145,16 @@ function controles() {
     await app('[data-act="riVerifier"]'); if (!(await texte()).includes('Saisissez la référence')) erreurs.push('référence non exigée');
     await page.fill('#ri-ref', 'TEST-WAVE-R-CONTROLE');
     await app('[data-act="riVerifier"]'); await attend('p17/ri-confirme');
+    /* « Modifier » puis retour du navigateur : la saisie est conservée */
+    const conservee = async (moyen) => {
+      await attend('p17/ri-saisie');
+      if (await page.locator('.appareil [data-v="SUCCEEDED"][aria-checked="true"]').count() !== 1) erreurs.push(moyen + ' : issue effacée');
+      if (await page.inputValue('#ri-ref') !== 'TEST-WAVE-R-CONTROLE') erreurs.push(moyen + ' : référence effacée');
+      if (await page.inputValue('#ri-com') !== 'Vérification saisie pendant le contrôle') erreurs.push(moyen + ' : vérification effacée');
+      await app('[data-act="riVerifier"]'); await attend('p17/ri-confirme');
+    };
+    await app('[data-go="ri-saisie"]'); await conservee('Modifier');
+    await page.goBack(); await conservee('retour du navigateur');
     await app('[data-act="riEnvoyer"]'); await attend('p17/ri-envoi');
     await page.click('button[data-evt]'); await attend('p17/ri-note');
     let x = await texte();
@@ -163,6 +173,11 @@ function controles() {
     await page.click('button[data-evt]'); await attend('p17/ri-note');
     x = await texte();
     for (const s of ['Vérification de l’échec', 'Échec', '[à fixer]', 'Nouvelle tentative']) if (!x.includes(s)) erreurs.push('échec : absent : ' + s);
+    /* Saisie quittée depuis la confirmation : une nouvelle saisie repart vide */
+    await depart('ri-confirme');
+    await app('.fsb-vtete [data-go="ri-course"]'); await attend('p17/ri-course');
+    await app('[data-act="riOuvrir"]'); await attend('p17/ri-saisie');
+    if (await nb('[role="radio"][aria-checked="true"]') || await page.inputValue('#ri-com') !== '') erreurs.push('nouvelle saisie non vide');
     /* 409 puis relecture */
     await depart('ri-r-plus');
     await app('[data-act="riRelireCourse"]'); await attend('p17/ri-relue');

@@ -7,7 +7,7 @@
 
   function etat(plus) {
     return function (d) {
-      var base = { riRole: 'support', riEtat: 'support', riIssue: null, riRef: '', riCom: '', riErr: null, riAlerte: null, riMessage: false, riDefile: 'ri-hist' };
+      var base = { riRole: 'support', riEtat: 'support', riIssue: null, riRef: '', riCom: '', riErr: null, riAlerte: null, riMessage: false, riGarder: false, riDefile: 'ri-hist' };
       var k;
       for (k in base) d[k] = base[k];
       for (k in plus) d[k] = plus[k];
@@ -72,6 +72,18 @@
     e.set = function (d) {
       if (d.riIssue === null) etat(defauts || REMPLI)(d);
       d.riErr = null;
+      /* La saisie est en cours : un retour depuis la confirmation la garde */
+      d.riGarder = true;
+    };
+    return e;
+  }
+  /* La saisie repart vide, sauf au retour depuis la confirmation (« Modifier » ou retour du navigateur) */
+  function saisie(titre, note, plus) {
+    var e = bo(titre, 'ri_saisie', {}, note, plus);
+    var vide = etat({ riDefile: null });
+    e.set = function (d) {
+      if (!d.riGarder) return vide(d);
+      d.riGarder = false; d.riErr = null; d.riDefile = null;
     };
     return e;
   }
@@ -83,7 +95,7 @@
       var oui = (issue || d.riIssue || 'SUCCEEDED') === 'SUCCEEDED';
       if (issue || d.riIssue === null) etat(oui ? REMPLI : REMPLI_NON)(d);
       d.riEtat = oui ? 'effectue' : 'echec';
-      d.riMessage = true; d.riAlerte = null; d.riDefile = null;
+      d.riMessage = true; d.riAlerte = null; d.riDefile = null; d.riGarder = false;
     };
     return e;
   }
@@ -99,7 +111,7 @@
         v('Deux remboursements à vérifier', 'ri-alerte-deux'), v('Alertes non lues', 'ri-alerte-erreur', null, true)] }),
       'ri-course': bo('Remboursement à vérifier, à noter', 'ri_detail', {}, 'Renvois épuisés (supportCheckRequiredAt renseigné)\u00a0: le support voit «\u00a0Noter l\'issue\u00a0».', { variantes: [
         v('Renvois encore en cours', 'ri-renvois', 'Rien à noter avant le dernier renvoi.'), v('Vu par l\'administrateur', 'ri-admin', 'Il lit, il ne note pas (choix 146 A).')] }),
-      'ri-saisie': bo('Saisie de l\'issue', 'ri_saisie', { riDefile: null }, 'Aucune présélection. La référence Wave n\'est demandée que pour «\u00a0Wave a remboursé\u00a0».', { hl: 'Réseau coupé\u00a0: «\u00a0Vérifier\u00a0» est inactif, rien ne part.', variantes: [
+      'ri-saisie': saisie('Saisie de l\'issue', 'Aucune présélection. La référence Wave n\'est demandée que pour «\u00a0Wave a remboursé\u00a0».', { hl: 'Réseau coupé\u00a0: «\u00a0Vérifier\u00a0» est inactif, rien ne part.', variantes: [
         v('Exemple rempli\u00a0: Wave a remboursé', 'ri-saisie-oui'), v('Exemple rempli\u00a0: Wave n\'a pas remboursé', 'ri-saisie-non'), v('Saisie incomplète', 'ri-saisie-erreurs', null, true)] }),
       'ri-confirme': garde('Confirmation', 'ri_confirme', 'Une seule saisie (choix 147 A)\u00a0: les effets sont écrits avant d\'enregistrer.', { variantes: [
         v('Confirmation d\'un échec', 'ri-confirme-non')] }),
