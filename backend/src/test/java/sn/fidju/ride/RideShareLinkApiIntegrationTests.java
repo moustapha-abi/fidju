@@ -28,6 +28,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import sn.fidju.TestDatabaseConfiguration;
@@ -68,6 +69,12 @@ class RideShareLinkApiIntegrationTests {
 
     @Autowired
     private RecordingSmsGateway sms;
+
+    @Autowired
+    private RideShareLinkService service;
+
+    @Autowired
+    private RideShareLinkProperties configured;
 
     private UUID passenger;
 
@@ -233,7 +240,53 @@ class RideShareLinkApiIntegrationTests {
         create(passenger, second, UUID.randomUUID(), null).andExpect(status().isTooManyRequests());
     }
 
+    /**
+     * Partage fermé, une propriété manquante à la fois : {@code 429} sans {@code Retry-After}, ni lien, ni SMS, ni réponse
+     * mémorisée ; la même clé, une fois le partage ouvert, est traitée comme neuve. La configuration du service est
+     * remplacée le temps du test, pour fermer puis ouvrir dans le même contexte.
+     */
+    @ParameterizedTest(name = "sans {0}")
+    @ValueSource(strings = {"url-template", "max-links-per-ride", "max-links-per-passenger", "limit-window"})
+    void whileSharingIsClosedNothingIsCreatedSentNorMemorised(String property) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+        UUID key = UUID.randomUUID();
+        RideShareLinkProperties closed = without(property);
+        assertThat(closed.missing()).containsExactly("fidju.ride.share-link." + property);
+
+        ReflectionTestUtils.setField(service, "properties", closed);
+        try {
+            create(passenger, ride, key, withPhone(RECIPIENT))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER))
+                    .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+            assertLinks(0);
+            assertThat(sms.shareLinks()).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_idempotent_requests", Integer.class))
+                    .isZero();
+        } finally {
+            ReflectionTestUtils.setField(service, "properties", configured);
+        }
+
+        create(passenger, ride, key, withPhone(RECIPIENT))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER))
+                .andExpect(jsonPath("$.smsSent").value(true));
+        assertLinks(1);
+        assertThat(sms.shareLinks()).hasSize(1);
+    }
+
     // ---------------------------------------------------------------- outils
+
+    /** La configuration des tests, privée d'une propriété. */
+    private RideShareLinkProperties without(String property) {
+        return new RideShareLinkProperties(
+                configured.validity(),
+                property.equals("url-template") ? null : configured.urlTemplate(),
+                property.equals("max-links-per-ride") ? null : configured.maxLinksPerRide(),
+                property.equals("max-links-per-passenger") ? null : configured.maxLinksPerPassenger(),
+                property.equals("limit-window") ? null : configured.limitWindow());
+    }
 
     /** Course d'app écrite directement ; une course annulée porte son annulation (rides_cancellation_ck). */
     private UUID insertRide(UUID owner, String status) {
