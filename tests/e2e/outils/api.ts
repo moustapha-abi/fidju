@@ -41,8 +41,11 @@ export interface Course {
   driver?: { id: string; firstName?: string; lastName?: string | null; averageRating?: number | null } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
-  /** Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). */
-  passenger?: { id?: string | null } | null;
+  /**
+   * Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). Nom et numéro : ceux
+   * saisis par l'opérateur ; le numéro n'est rendu au chauffeur que pendant une partie de la course (ADR 0019).
+   */
+  passenger?: { id?: string | null; displayName?: string | null; phoneNumber?: string | null } | null;
   /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
   dropoff?: Lieu | null;
   finalPriceXof?: number | null;
@@ -139,11 +142,13 @@ export class ClientApi {
    * @param compte nom du compte, tel qu'il figure au journal (jamais un jeton)
    * @param fournisseurJeton obtient le jeton ; par défaut, celui du compte de test par `fidju-dev-cli`. Le chauffeur de
    *     test passe ici son jeton d'un client `fidju-tablette-<tabletId>` (préalable P2).
+   * @param envoi envoi HTTP ; les scénarios du journal du cœur y passent une adresse source témoin
    */
   constructor(
     private readonly compte: string,
     private readonly config: Config = lireConfig(),
     private readonly fournisseurJeton: () => Promise<string> = () => jetonDe(compte as CompteTest, config),
+    private readonly envoi: typeof fetch = fetch,
   ) {}
 
   async requete<T = unknown>(
@@ -165,7 +170,7 @@ export class ClientApi {
       url += `?${parametres.toString()}`;
     }
 
-    const reponse = await fetch(url, {
+    const reponse = await this.envoi(url, {
       method: methode,
       headers: enTetes,
       body: options.corps === undefined ? undefined : JSON.stringify(options.corps),

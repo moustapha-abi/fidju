@@ -5,6 +5,8 @@ import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
+import 'package:chauffeur/features/service/planning/planning_gateway.dart';
+import 'package:chauffeur/features/service/planning/planning_models.dart';
 import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -134,6 +136,49 @@ class FakeShiftGateway implements ShiftGateway {
   Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey) => queued.stream
       .where(((String, OpenShiftResult) e) => e.$1 == idempotencyKey)
       .map(((String, OpenShiftResult) e) => e.$2);
+}
+
+/// Créneau fictif du planning (tricycle 02), début et fin en UTC (= heure de Dakar).
+PlannedShift demoPlannedShift({
+  required DateTime startsAt,
+  required DateTime endsAt,
+  String id = 'cccccccc-2222-4333-8444-000000000001',
+  PlannedShiftStatus status = PlannedShiftStatus.planned,
+  VehicleInfo vehicle = demoVehicle,
+}) => PlannedShift(id: id, startsAt: startsAt, endsAt: endsAt, vehicle: vehicle, status: status);
+
+/// Planning fictif : aujourd'hui (5 décembre 2026) et demain, 07:00 – 15:00, tricycle 02.
+List<PlannedShift> demoPlanning() => <PlannedShift>[
+  demoPlannedShift(startsAt: DateTime.utc(2026, 12, 5, 7), endsAt: DateTime.utc(2026, 12, 5, 15)),
+  demoPlannedShift(
+    id: 'cccccccc-2222-4333-8444-000000000002',
+    startsAt: DateTime.utc(2026, 12, 6, 7),
+    endsAt: DateTime.utc(2026, 12, 6, 15),
+  ),
+];
+
+/// Faux planning : le test décide de chaque lecture. Par défaut, aucun créneau.
+class FakePlanningGateway implements PlanningGateway {
+  FakePlanningGateway({this.shifts = const <PlannedShift>[]});
+
+  /// Rendu par [load] ; ignoré si [loadError] est posé.
+  List<PlannedShift> shifts;
+
+  /// Exception levée par [load] (coupure, refus du cœur).
+  Object? loadError;
+
+  /// Si posé, [load] attend ce signal.
+  Completer<void>? gate;
+
+  int loadCount = 0;
+
+  @override
+  Future<List<PlannedShift>> load() async {
+    loadCount++;
+    if (gate != null) await gate!.future;
+    if (loadError != null) throw loadError!;
+    return shifts;
+  }
 }
 
 /// Heure de fermeture fictive : 15:02 à Dakar (UTC+0).
@@ -319,6 +364,7 @@ class SettleTrace {
 /// proposition n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
 ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
+  FakePlanningGateway? planning,
   FakeCloseGateway? close,
   FakeSignOut? signOut,
   Stream<PositionProblem?>? positionProblems,
@@ -342,6 +388,7 @@ ProviderContainer serviceContainer(
       queueGatewayProvider.overrideWithValue(queue ?? FakeQueueGateway()),
       networkStatusProvider.overrideWithValue(network ?? FakeNetwork()),
       shiftGatewayProvider.overrideWithValue(gateway),
+      planningGatewayProvider.overrideWithValue(planning ?? FakePlanningGateway()),
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
       serviceClockProvider.overrideWithValue(clock ?? () => demoNow),
@@ -368,6 +415,7 @@ void usePhonePortrait(WidgetTester tester) {
 Future<ProviderContainer> pumpService(
   WidgetTester tester,
   FakeShiftGateway gateway, {
+  FakePlanningGateway? planning,
   double textScale = 1.0,
   Key? boundaryKey,
   bool settle = true,
@@ -378,6 +426,7 @@ Future<ProviderContainer> pumpService(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  DateTime Function()? clock,
   QueueGateway? queue,
   SettleTrace? trace,
   List<Override> extra = const <Override>[],
@@ -386,6 +435,7 @@ Future<ProviderContainer> pumpService(
   gateway.reflectsOpened = true;
   final ProviderContainer container = serviceContainer(
     gateway,
+    planning: planning,
     close: close,
     signOut: signOut,
     positionProblems: positionProblems,
@@ -393,6 +443,7 @@ Future<ProviderContainer> pumpService(
     locationReader: locationReader,
     offers: offers,
     network: network,
+    clock: clock,
     queue: queue,
     trace: trace,
     extra: extra,

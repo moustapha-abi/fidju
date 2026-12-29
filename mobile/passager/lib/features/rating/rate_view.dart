@@ -79,10 +79,13 @@ class _CommentFormatter extends TextInputFormatter {
 /// « Envoyer et terminer » et « Retour à l'accueil ». Ne fait aucun appel réseau : tout passe
 /// par [RateRideController]. « Retour à l'accueil » n'envoie rien et ne demande rien.
 class RateRideView extends ConsumerStatefulWidget {
-  const RateRideView({super.key, required this.onBackHome});
+  const RateRideView({super.key, required this.onBackHome, this.receiptLink});
 
   /// Termine le suivi et revient à l'accueil.
   final VoidCallback onBackHome;
+
+  /// Accès au reçu de la course payée (L1-PAY-04) ; `null` sans course.
+  final Widget? receiptLink;
 
   @override
   ConsumerState<RateRideView> createState() => _RateRideViewState();
@@ -198,9 +201,16 @@ class _RateRideViewState extends ConsumerState<RateRideView> {
                   ),
                 Expanded(
                   child: finished
-                      ? _ResultView(state: state, text: text, onBack: _back, notice: alertNotice)
+                      ? _ResultView(
+                          state: state,
+                          text: text,
+                          onBack: _back,
+                          notice: alertNotice,
+                          receiptLink: widget.receiptLink,
+                        )
                       : _FormView(
                           notice: alertNotice,
+                          receiptLink: widget.receiptLink,
                           state: state,
                           text: text,
                           textController: _text,
@@ -239,9 +249,11 @@ class _FormView extends StatelessWidget {
     required this.onSend,
     required this.onBack,
     required this.notice,
+    this.receiptLink,
   });
 
   final Widget notice;
+  final Widget? receiptLink;
   final RateState state;
   final TextTheme text;
   final TextEditingController textController;
@@ -343,6 +355,10 @@ class _FormView extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (receiptLink != null) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.sm),
+                  receiptLink!,
+                ],
                 const SizedBox(height: FidjuSpacing.lg),
                 Semantics(
                   header: true,
@@ -522,9 +538,11 @@ class _ResultView extends StatelessWidget {
     required this.text,
     required this.onBack,
     required this.notice,
+    this.receiptLink,
   });
 
   final Widget notice;
+  final Widget? receiptLink;
 
   final RateState state;
   final TextTheme text;
@@ -613,6 +631,11 @@ class _ResultView extends StatelessWidget {
               primary: true,
               onPressed: onBack,
             ),
+            // Après un refus, le reçu n'est proposé que si la course est bien payée.
+            if (receiptLink != null && (saved || refusal == RateRefusal.alreadyRated)) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.sm),
+              receiptLink!,
+            ],
           ],
         ),
       ),

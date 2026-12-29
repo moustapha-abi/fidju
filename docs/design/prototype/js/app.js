@@ -4,7 +4,11 @@
   var APP = {
     tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
     chf: { nom: 'App chauffeur · téléphone portrait', w: 360, h: 800 },
-    bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
+    bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 },
+    /* Partage du trajet (proposition 75) : app passager au format 360 × 800, page web du proche en deux largeurs */
+    pas: { nom: 'App passager · téléphone', w: 360, h: 800, cls: 'tel' },
+    web: { nom: 'Page du proche · navigateur du téléphone', w: 360, h: 800 },
+    webl: { nom: 'Page du proche · grand écran', w: 1280, h: 800, cls: 'web' }
   };
   var STATUTS = ['DEMANDEE', 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE', 'TERMINEE', 'PAYEE', 'ANNULEE'];
   var S = { pid: null, step: null, hist: [], online: true, d: {}, zoom: 'auto', dernier: null };
@@ -22,7 +26,8 @@
   }
   /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
   function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
-  function ctx(etape) { return { t: t, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
+  function appDe(etape) { return etape.app === 'web' && S.d.webLarge ? 'webl' : etape.app; }
+  function ctx(etape) { var a = etape && APP[appDe(etape)]; return { t: t, online: S.online, heure: etape && valeurEtape(etape.heure), w: a && a.w, h: a && a.h }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -64,7 +69,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-9])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-9]\d?)(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
@@ -88,17 +93,20 @@
   /* Actions ajoutées par un fichier à part (window.ACTS_EXT) : parcours 8, fermeture d'un service par le gestionnaire */
   function acte(nom) { return ACTS[nom] || (window.ACTS_EXT || {})[nom]; }
   var ACTS = {
-    dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
-    'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; },
+    dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; d.promoAvis = null; d.promoRefusCmd = false; },
+    'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; d.promoAvis = null; },
+    /* Code promotionnel (L1-PRC-02, proposition 74). Sans réseau, rien n'est vérifié. Sans compte, rien n'est envoyé au cœur
+       (ADR 0063, décision 9). La vérification simulée est dans parcours-codes-promo.js (PROMO_VERIFIER). */
     'promo-appliquer': function (v, d) {
       var code = val('code-promo').trim().toUpperCase();
-      d.promoValeur = code;
-      if (!S.online) { d.promoErreur = 'p.prix.promoHl'; return false; }
-      if (code === 'BIENVENUE') { d.promo = 'BIENVENUE'; d.promoSaisie = false; d.promoErreur = null; }
-      else d.promoErreur = code ? 'p.prix.promoInconnu' : 'p.prix.promoVide';
+      d.promoValeur = code; d.promoErreur = null; d.promoAvis = null; d.promoRefusCmd = false;
+      if (!code) d.promoErreur = 'p.prix.promoVide';
+      else if (!S.online) d.promoErreur = 'p.prix.promoHl';
+      else if (d.visiteur) d.promoAvis = 'visiteur';
+      else window.PROMO_VERIFIER(d, code);
       return false;
     },
-    'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
+    'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; d.promoPrixMaj = false; },
     paiement: function (v, d) { d.paiement = v; },
     note: function (v, d) { d.note = +v; },
     connexion: function (v, d) { d.msPerdue = false; d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
@@ -431,7 +439,7 @@
 
   function couverture(p) {
     var refs = {};
-    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r) refs[r] = true; });
+    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r && !p.etapes[k].emprunt) refs[r] = true; });
     return refs;
   }
 
@@ -446,12 +454,12 @@
     }).join(''); };
     /* Les sept parcours clés, puis les écrans complémentaires (parcours 8 et suivants), hors de la matrice des cinq écrans de référence */
     var cartes = cartesDe(P.filter(function (p) { return p.num <= 7; }));
-    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }));
+    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }).sort(function (a, b) { return a.num - b.num; }));
     var refs = window.PARCOURS_REF;
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
       P.filter(function (p) { return p.num <= 7; }).map(function (p) {
         var c = couverture(p);
-        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
+        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref && !p.etapes[k].emprunt; }).length;
         return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
       }).join('') + '</tbody></table>';
     return '<div class="page-accueil">' +
@@ -471,7 +479,8 @@
     var fin = S.step === 'fin';
     var id = fin ? S.dernier : S.step;
     var e = p.etapes[id];
-    var app = APP[e.app];
+    var app = APP[appDe(e)];
+    var cls = app.cls || e.app;
     var c = ctx(e);
     var ecran = window.ECRANS[e.ecran];
     var html = ecran ? ecran(c, S.d) : '<p>Écran manquant : ' + e.ecran + '</p>';
@@ -480,7 +489,7 @@
 
     var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
       (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
-      '<div class="appareil app-' + e.app + '" lang="fr" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="appareil app-' + cls + '" lang="fr" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
       '<div class="toast" role="status" aria-live="polite"></div></div></div>';
 
     var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +

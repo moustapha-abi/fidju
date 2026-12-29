@@ -18,10 +18,11 @@ import sn.fidju.ride.RideQueries.UnpaidRidePosition;
 
 /**
  * Implémentation de la SPI {@link ShiftWavePayments} du module Chauffeurs (issue #583) : les courses du service
- * {@code TERMINEE} au mode prévu {@code WAVE} et sans paiement réussi, lues par l'API publique du module Courses
- * ({@link RideQueries#findUnpaidRides}, par lots), puis filtrées par {@link PaymentRules#isWavePaymentPending} d'après
- * le dernier paiement mobile de chacune (table {@code payments}). Lu dans la transaction de l'appelant ; ni écriture, ni
- * donnée du passager.
+ * {@code TERMINEE} sans paiement réussi, lues par l'API publique du module Courses
+ * ({@link RideQueries#findUnpaidRides}, par lots), puis filtrées d'après le dernier paiement mobile de chacune (table
+ * {@code payments}) : {@link PaymentRules#isWavePaymentPending} pour une course prévue {@code WAVE},
+ * {@link PaymentRules#isOnlineWavePaymentPending} pour toute autre (contrat 3.34.0). Lu dans la transaction de
+ * l'appelant ; ni écriture, ni donnée du passager.
  */
 @Component
 class PaymentPendingWaveRides implements ShiftWavePayments {
@@ -42,28 +43,26 @@ class PaymentPendingWaveRides implements ShiftWavePayments {
     public List<PendingWaveRide> pendingRidesOf(UUID shiftId, Instant at) {
         Objects.requireNonNull(shiftId, "shiftId");
         Objects.requireNonNull(at, "at");
-        UnpaidRideCriteria criteria =
-                new UnpaidRideCriteria(null, shiftId, PaymentMethod.WAVE.name(), null, null);
+        UnpaidRideCriteria criteria = new UnpaidRideCriteria(null, shiftId, null, null, null);
         List<PendingWaveRide> pending = new ArrayList<>();
         UnpaidRidePosition after = null;
         while (true) {
             List<UnpaidRide> read = rides.findUnpaidRides(criteria, after, READ_BATCH);
-            // Une course sans échéance ou déjà échue n'est pas en attente : le dernier paiement n'est pas lu pour elle.
-            List<UnpaidRide> waiting = read.stream()
-                    .filter(ride -> ride.mobilePaymentDeadlineAt() != null
-                            && at.isBefore(ride.mobilePaymentDeadlineAt()))
+            // Une course prévue Wave sans échéance ou déjà échue n'est pas en attente : son paiement n'est pas lu.
+            List<UnpaidRide> candidates = read.stream()
+                    .filter(ride -> !plannedWave(ride)
+                            || (ride.mobilePaymentDeadlineAt() != null
+                                    && at.isBefore(ride.mobilePaymentDeadlineAt())))
                     .toList();
             Map<UUID, PaymentRepository.LastMobilePayment> last = payments.findLastMobileOfRides(
-                    waiting.stream().map(UnpaidRide::rideId).toList());
-            for (UnpaidRide ride : waiting) {
-                PaymentRepository.LastMobilePayment lastMobile = last.get(ride.rideId());
-                if (PaymentRules.isWavePaymentPending(
-                        ride.mobilePaymentDeadlineAt(),
-                        at,
-                        lastMobile == null ? null : lastMobile.method(),
-                        lastMobile == null ? null : lastMobile.status())) {
+                    candidates.stream().map(UnpaidRide::rideId).toList());
+            for (UnpaidRide ride : candidates) {
+                if (isPending(ride, last.get(ride.rideId()), at)) {
+                    // Hors mode prévu Wave, aucun délai d'attente : l'échéance rendue est nulle.
                     pending.add(new PendingWaveRide(
-                            ride.rideId(), amountDueXof(ride.ride()), ride.mobilePaymentDeadlineAt()));
+                            ride.rideId(),
+                            amountDueXof(ride.ride()),
+                            plannedWave(ride) ? ride.mobilePaymentDeadlineAt() : null));
                 }
             }
             if (read.size() < READ_BATCH) {
@@ -71,6 +70,23 @@ class PaymentPendingWaveRides implements ShiftWavePayments {
             }
             after = read.get(read.size() - 1).position();
         }
+    }
+
+    private static boolean plannedWave(UnpaidRide ride) {
+        return PaymentMethod.WAVE.name().equals(ride.paymentMethod());
+    }
+
+    private static boolean isPending(UnpaidRide ride, PaymentRepository.LastMobilePayment last, Instant at) {
+        if (plannedWave(ride)) {
+            return PaymentRules.isWavePaymentPending(
+                    ride.mobilePaymentDeadlineAt(),
+                    at,
+                    last == null ? null : last.method(),
+                    last == null ? null : last.status());
+        }
+        return last != null
+                && PaymentRules.isOnlineWavePaymentPending(
+                        last.method(), last.channel(), last.status(), last.expiresAt(), at);
     }
 
     /** Montant dû de la vue {@code Ride} de la course ({@code Ride.amountDueXof}), entier de francs CFA. */

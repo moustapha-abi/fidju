@@ -1,6 +1,16 @@
 spring:
   application:
     name: fidju-core
+  # Envois de fichiers (pièces du dossier chauffeur, L1-DRV-03, seule route multipart). Plafonds techniques du
+  # conteneur ; la limite métier est fidju.driver.documents.max-file-size. file-size-threshold égal à max-request-size :
+  # un fichier reçu reste en mémoire et n'est jamais écrit en clair sur le disque. resolve-lazily : un envoi interrompu
+  # ou trop gros est rendu en Problem Details par le module.
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 11MB
+      resolve-lazily: true
   # Base PostgreSQL `fidju` (story L1-FLT-01). Détail : backend/README.md, « Base de données ».
   # Adresse et comptes sans valeur par défaut hors du profil dev : SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME
   # (rôle d'exécution fidju_app), SPRING_DATASOURCE_PASSWORD, ou les fichiers de configtree en recette.
@@ -86,8 +96,36 @@ management:
       probes:
         enabled: true
       show-details: never
+  # Mesures envoyées à la supervision (issue #832, infra/recette/README.md, « Collecte des mesures »). Envoi OTLP :
+  # le cœur pousse vers un collecteur du réseau interne, il n'ouvre ni port ni route Actuator.
+  metrics:
+    enable:
+      # Seules les mesures de FIDJU (préfixe « fidju. », agrégats sans donnée personnelle) sont tenues et envoyées.
+      # Ni jvm, ni http.server.requests, ni http.client.requests : en ajouter passe par une revue.
+      all: false
+      fidju: true
+  otlp:
+    metrics:
+      export:
+        # Désactivé tant qu'aucun collecteur n'est posé. Activation par MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED=true et
+        # MANAGEMENT_OTLP_METRICS_EXPORT_URL (adresse interne, jamais un service tiers).
+        enabled: false
+        step: 1m
 
 fidju:
+  # Pièces du dossier chauffeur (L1-DRV-03). encryption-key : clé AES de 256 bits en Base64, secret sans valeur par
+  # défaut ; vide, le cœur démarre (avertissement) mais aucune pièce ne peut être enregistrée. max-file-size : valeur
+  # technique PROVISOIRE (question ouverte de L1-DRV-03), 10MB au plus. Images, valeurs techniques PROVISOIRES qui bornent
+  # la mémoire : max-image-pixels (largeur × hauteur) et max-image-memory (pixels décodés, profondeur et rotation
+  # comprises), contrôlés avant décodage ; image-wait-timeout, attente derrière l'image en cours de traitement (une à la
+  # fois). Détail : backend/README.md, « Dossier chauffeur ».
+  driver:
+    documents:
+      encryption-key: ${FIDJU_DRIVER_DOCUMENTS_ENCRYPTION_KEY:}
+      max-file-size: ${FIDJU_DRIVER_DOCUMENTS_MAX_FILE_SIZE:5MB}
+      max-image-pixels: 16000000
+      max-image-memory: 96MB
+      image-wait-timeout: 10s
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
   # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
   business-zone: Africa/Dakar
@@ -132,6 +170,24 @@ fidju:
   payment:
     wave-qr:
       enabled: ${FIDJU_PAYMENT_WAVE_QR_ENABLED:false}
+    # Paiement Wave en ligne (initiateMobileMoneyPayment, L1-PAY-02). provider : vide (fermé, 422
+    # PAYMENT_PROVIDER_NOT_AVAILABLE), « fake » (faux fournisseur, profil dev) ou « wave » (API de Wave, environnement de
+    # test seulement). Avec « wave », base-url, api-key, success-url et error-url sont obligatoires (https ; http admis
+    # pour base-url dans le seul profil dev). La clé ne vient que de l'environnement. connect-timeout et read-timeout :
+    # réglages techniques, read-timeout bornant tout l'échange (course verrouillée pendant l'appel). Ne pas ouvrir hors
+    # développement tant que la notification serveur de Wave n'est pas reçue par le cœur. default-session-ttl : durée
+    # d'une session dont Wave ne donne pas l'expiration, faux fournisseur compris (30 minutes, durée par défaut documentée
+    # par Wave ; une autre valeur demande une décision du product owner titulaire, ADR 0096).
+    wave:
+      checkout:
+        provider: ${FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER:}
+        base-url: ${FIDJU_PAYMENT_WAVE_API_BASE_URL:}
+        api-key: ${FIDJU_PAYMENT_WAVE_API_KEY:}
+        success-url: ${FIDJU_PAYMENT_WAVE_SUCCESS_URL:}
+        error-url: ${FIDJU_PAYMENT_WAVE_ERROR_URL:}
+        connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
+        read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
+        default-session-ttl: PT30M
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:

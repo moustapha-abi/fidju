@@ -47,6 +47,7 @@ export interface Refus {
 export class FauxLAfricaMobile {
   private readonly serveur: Server;
   private readonly recus = new Map<string, string[]>();
+  private readonly autres = new Map<string, string[]>();
   private numeroDEnvoi = 1_000_000;
   readonly refus: Refus = { identifiants: 0, corps: 0, methode: 0 };
 
@@ -90,6 +91,36 @@ export class FauxLAfricaMobile {
   /** Codes reçus pour ce numéro, du plus ancien au plus récent. */
   codesRecus(numero: string): readonly string[] {
     return this.recus.get(numero) ?? [];
+  }
+
+  /** Textes des autres SMS (course, escalade) reçus pour ce numéro, du plus ancien au plus récent. */
+  messagesRecus(numero: string): readonly string[] {
+    return this.autres.get(numero) ?? [];
+  }
+
+  /** Nombre de SMS autres que de code reçus, tous destinataires confondus : pour constater qu'aucun n'est parti. */
+  nombreAutresMessages(): number {
+    return [...this.autres.values()].reduce((total, textes) => total + textes.length, 0);
+  }
+
+  /**
+   * Attend au moins `nombre` SMS autres que de code pour ce numéro et rend leurs textes. L'envoi du cœur est
+   * asynchrone. Le message d'échec ne cite pas le numéro complet.
+   */
+  async attendreMessages(numero: string, nombre: number, delaiMs = 20_000): Promise<readonly string[]> {
+    try {
+      return await attendreJusqua(
+        `${nombre} SMS pour ${masquerNumero(numero)}`,
+        () => (this.messagesRecus(numero).length >= nombre ? this.messagesRecus(numero) : undefined),
+        { delaiMs, intervalleMs: 100 },
+      );
+    } catch {
+      throw new Error(
+        `${this.messagesRecus(numero).length} SMS reçu(s) au lieu de ${nombre} pour ${masquerNumero(numero)} en ${delaiMs} ms. ` +
+          "Le cœur est-il lancé avec FIDJU_NOTIFICATION_SMS_PROVIDER=lafricamobile, l'adresse du bouchon, les identifiants " +
+          `factices et ce numéro dans FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS (README du dossier, section 6.16) ? Refus du bouchon : ${JSON.stringify(this.refus)}.`,
+      );
+    }
   }
 
   /**
@@ -174,7 +205,9 @@ export class FauxLAfricaMobile {
     }
     const code = codeDuTexte(champs['text'] as string);
     if (code === undefined) {
-      // Un autre SMS (course, escalade) : accepté sans être gardé, comme le ferait le fournisseur.
+      // Un autre SMS (course, escalade) : accepté, comme le ferait le fournisseur, et gardé en mémoire pour les scénarios.
+      const destinataire = champs['to'] as string;
+      this.autres.set(destinataire, [...this.messagesRecus(destinataire), champs['text'] as string]);
       repondre(200, String(++this.numeroDEnvoi));
       return;
     }
