@@ -113,6 +113,7 @@ class TrackedRide {
     this.vehicle,
     this.anonymized = false,
     this.cancelledBy,
+    this.mobilePaymentDeadlineAt,
   });
 
   /// Course créée ou retrouvée, avant la première relecture : sa révision vaut 0,
@@ -162,8 +163,13 @@ class TrackedRide {
       vehicle: _readVehicle(json['vehicle']),
       anonymized: json['anonymizedAt'] != null,
       cancelledBy: _readCancelledBy(json['cancellation']),
+      mobilePaymentDeadlineAt: _readInstant(json['mobilePaymentDeadlineAt']),
     );
   }
+
+  /// Instant du contrat (UTC) ; `null` s'il est absent ou illisible.
+  static DateTime? _readInstant(Object? value) =>
+      value is String ? DateTime.tryParse(value)?.toUtc() : null;
 
   /// Lit le seul rôle de l'auteur de l'annulation. Le motif (`reason`) et le reste de
   /// `cancellation` ne sont jamais lus. Tout ce qui n'est pas `DRIVER` ou `OPERATOR`,
@@ -207,6 +213,11 @@ class TrackedRide {
       return null;
     }
   }
+
+  /// Échéance du délai d'attente du paiement mobile (`Ride.mobilePaymentDeadlineAt`), en UTC ;
+  /// `null` hors d'une course terminée en mode mobile ou sans délai saisi. Jamais affichée
+  /// (proposition 77, choix 6).
+  final DateTime? mobilePaymentDeadlineAt;
 
   /// Identifiant de la course.
   final String id;
