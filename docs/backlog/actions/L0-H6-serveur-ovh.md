@@ -81,6 +81,8 @@ Estimation de la mémoire en recette (à mesurer après installation) :
 | Système | 0,5 Go |
 | **Total** | **5 à 6 Go**, sur 8 Go, plus 2 Go de fichier d'échange créés par le script |
 
+Supervision : la ligne de 1 Go est partagée entre Prometheus, plafonné à **256 Mo** (`mem_limit`, ADR 0095), et, plus tard, Grafana et Loki (768 Mo restants). Consommation réelle de Prometheus en recette : **à mesurer après le premier déploiement** (`sudo -u deploy docker stats --no-stream fidju-recette-prometheus-1`) et à reporter ici. Pendant une préparation OSRM (3 Go au plus, ponctuelle), la somme des plafonds et du système dépasse les 8 Go et s'appuie sur le fichier d'échange.
+
 Disque en recette : environ 30 Go sur 75 (système, images Docker, données OSRM, base de recette, journaux et métriques à durée bornée).
 
 La sauvegarde automatisée du serveur est une copie du serveur entier : gardée un jour sur un VPS, sept copies en rotation sur l'instance de recette. Elle dépanne après une fausse manœuvre sur le système. Elle ne remplace pas la sauvegarde de la base par pgBackRest, la seule qui permette une restauration à un instant donné (dossier §10).
