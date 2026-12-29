@@ -1,0 +1,101 @@
+<form class="form deletion" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="fields">
+    <p class="effect">
+      <fj-sup-icon name="warning" />
+      <span
+        ><fj-sup-text key="bo.sup.volet.effet" [unset]="{ delai: 'bo.sup.aFixerDelai' }"
+      /></span>
+    </p>
+
+    <dl class="channel">
+      <dt>{{ 'bo.sup.canal.titre' | translate }}</dt>
+      <dd>{{ 'bo.sup.canal.courriel' | translate }}</dd>
+    </dl>
+
+    <div class="field">
+      <label class="field-label" for="sup-received">{{ 'bo.sup.recuLe' | translate }}</label>
+      <input
+        id="sup-received"
+        class="field-input"
+        type="datetime-local"
+        formControlName="receivedAt"
+        [readOnly]="sending()"
+        [attr.aria-invalid]="receivedAtError() ? true : null"
+        [attr.aria-describedby]="receivedAtError() ? 'sup-received-error' : null"
+      />
+      @if (receivedAtError(); as key) {
+        <p class="field-error" id="sup-received-error">{{ key | translate }}</p>
+      }
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="sup-reference">{{ 'bo.sup.reference' | translate }}</label>
+      <input
+        id="sup-reference"
+        class="field-input"
+        type="text"
+        autocomplete="off"
+        formControlName="reference"
+        [attr.maxlength]="maxLength"
+        [readOnly]="sending()"
+        [attr.aria-invalid]="referenceError() ? true : null"
+        [attr.aria-describedby]="
+          referenceError() ? 'sup-reference-error sup-reference-help' : 'sup-reference-help'
+        "
+      />
+      @if (referenceError(); as key) {
+        <p class="field-error" id="sup-reference-error">{{ key | translate }}</p>
+      }
+      <p class="field-help" id="sup-reference-help">{{ 'bo.sup.referenceAide' | translate }}</p>
+    </div>
+
+    <label class="field-check">
+      <!-- Pas de `readonly` sur une case : le clic est ignoré pendant l'envoi. -->
+      <input
+        type="checkbox"
+        formControlName="verified"
+        [attr.aria-disabled]="sending() || null"
+        (click)="lockWhileSending($event)"
+      />
+      <strong>{{ 'bo.sup.titulaire' | translate }}</strong>
+    </label>
+
+    @if (sending()) {
+      <p class="pending" data-testid="sup-sending">
+        <span class="spinner" aria-hidden="true"></span>
+        {{ 'bo.sup.envoi' | translate }}
+      </p>
+    } @else if (failure(); as current) {
+      <fj-error-alert [error]="current.error" [messageOverride]="current.key" />
+      @if (current.error.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      }
+    } @else if (!ready()) {
+      <p class="pending" id="sup-ready" data-testid="sup-incomplete">
+        {{ 'bo.sup.pret' | translate }}
+      </p>
+    }
+  </div>
+
+  <div class="foot">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="sending()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'bo.sup.annuler' | translate }}
+    </button>
+    <button
+      type="submit"
+      class="btn btn-dark"
+      [fjBusy]="sending()"
+      [disabled]="!sending() && !ready()"
+    >
+      <fj-sup-icon name="trash" />
+      {{ 'bo.sup.confirmer' | translate }}
+    </button>
+  </div>
+</form>
