@@ -64,6 +64,7 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/admin/account-deletion-requests/**} : en plus, le rôle {@code SUPPORT} ou {@code ADMIN} ;
  *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
@@ -235,6 +236,11 @@ class SecurityConfiguration {
      * {@code getUser} et les opérations à venir sous ce chemin, {@code x-roles: [ADMIN]} pour chacune.
      */
     static final String[] USER_ADMIN_PATHS = {"/api/v1/admin/users", "/api/v1/admin/users/**"};
+
+    /** Demandes de suppression de compte au back-office (L1-ACC-03) : {@code x-roles: [SUPPORT, ADMIN]}. */
+    static final String[] ACCOUNT_DELETION_ADMIN_PATHS = {
+        "/api/v1/admin/account-deletion-requests", "/api/v1/admin/account-deletion-requests/**"
+    };
 
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
     static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
@@ -574,6 +580,8 @@ class SecurityConfiguration {
                         // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
                         // (même principe que C57).
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        .requestMatchers(ACCOUNT_DELETION_ADMIN_PATHS)
+                        .hasAnyRole(Role.SUPPORT.name(), Role.ADMIN.name())
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
                         // configurée).

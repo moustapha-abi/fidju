@@ -20,7 +20,8 @@ import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.security.DeletionReplayAccess;
 
 /**
- * Demande de suppression de son compte par un passager (L1-ACC-03, {@code requestMyAccountDeletion}). Dans la
+ * Demande de suppression d'un compte passager (L1-ACC-03) : par le passager ({@code requestMyAccountDeletion}) ou par le
+ * support pour une demande reçue par courriel ({@code createAccountDeletionRequest}). Dans la
  * transaction de la demande : ligne du compte verrouillée, contrôle des courses ({@link PassengerDeletionGuard}), compte
  * inactif dans le cœur (ses jetons sont refusés dès la validation), demande enregistrée, journal d'audit et publication
  * de {@link PassengerAccountDeactivated}. La désactivation dans Keycloak suit la validation
@@ -68,38 +69,84 @@ class AccountDeletionService implements DeletionReplayAccess {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = AccountException.class)
     public AccountDeletionViews.Acknowledgement request(UUID passengerId, UUID idempotencyKey) {
-        StoredUser user = users.lockById(passengerId)
-                .filter(account -> account.roles().equals(Set.of(Role.PASSENGER)))
+        Objects.requireNonNull(idempotencyKey);
+        StoredUser user = lockPassenger(passengerId)
                 .orElseThrow(() -> new AccessDeniedException("Aucun compte passager pour ce jeton."));
+        Registered registered = register(
+                user.id(), new Origin("APP", passengerId, Role.PASSENGER, idempotencyKey, null, null));
+        // Statut à l'enregistrement : la désactivation dans Keycloak suit la validation.
+        return new AccountDeletionViews.Acknowledgement(
+                registered.requestId(), "RECEIVED", registered.requestedAt(), registered.erasureDueAt());
+    }
+
+    /**
+     * {@code createAccountDeletionRequest} : demande reçue par courriel, lancée par le support ou l'administrateur, avec
+     * les effets et les refus d'une demande faite depuis l'app.
+     *
+     * @return identifiant de la demande enregistrée
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} (compte inconnu ou qui n'est pas un compte passager),
+     *     ou les {@code 409} de {@link #request}
+     */
+    @Transactional(noRollbackFor = AccountException.class)
+    public UUID requestByEmail(
+            UUID passengerId, String requestReference, Instant receivedAt, UUID authorId, Role authorRole) {
+        StoredUser user = lockPassenger(passengerId).orElseThrow(AccountException::notFound);
+        return register(
+                        user.id(),
+                        new Origin("EMAIL", authorId, authorRole, null, requestReference, receivedAt))
+                .requestId();
+    }
+
+    /** Canal, auteur et traces propres au canal. */
+    private record Origin(
+            String channel,
+            UUID authorId,
+            Role authorRole,
+            UUID idempotencyKey,
+            String requestReference,
+            Instant receivedAt) {}
+
+    private record Registered(UUID requestId, Instant requestedAt, Instant erasureDueAt) {}
+
+    /** Ligne du compte verrouillée ; vide s'il est inconnu ou n'est pas un compte passager. */
+    private Optional<StoredUser> lockPassenger(UUID id) {
+        return users.lockById(id).filter(account -> account.roles().equals(Set.of(Role.PASSENGER)));
+    }
+
+    /** Contrôles et écritures communs aux deux canaux, la ligne du compte verrouillée. */
+    private Registered register(UUID userId, Origin origin) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        if (deletions.hasPending(user.id())) {
-            throw refused(user.id(), now, AccountException.Code.ACCOUNT_DELETION_IN_PROGRESS,
+        if (deletions.hasPending(userId)) {
+            throw refused(userId, origin, now, AccountException.Code.ACCOUNT_DELETION_IN_PROGRESS,
                     "La suppression de ce compte est déjà demandée.");
         }
         Optional<PassengerDeletionGuard.Blocker> blocker = guards.orderedStream()
-                .map(guard -> guard.blockerFor(user.id()))
+                .map(guard -> guard.blockerFor(userId))
                 .flatMap(Optional::stream)
                 // L'ordre de l'énumération : la course active passe avant l'impayé.
                 .min(Enum::compareTo);
         if (blocker.isPresent()) {
             throw switch (blocker.get()) {
-                case RIDE_IN_PROGRESS -> refused(user.id(), now,
+                case RIDE_IN_PROGRESS -> refused(userId, origin, now,
                         AccountException.Code.ACCOUNT_DELETION_RIDE_IN_PROGRESS,
                         "Une course est en cours : le compte pourra être supprimé après la course.");
-                case RIDE_UNPAID -> refused(user.id(), now, AccountException.Code.ACCOUNT_DELETION_RIDE_UNPAID,
+                case RIDE_UNPAID -> refused(userId, origin, now, AccountException.Code.ACCOUNT_DELETION_RIDE_UNPAID,
                         "Une course terminée n'est pas payée : le compte pourra être supprimé après le paiement.");
             };
         }
         Instant erasureDueAt = properties.processingDelayDays() == null
                 ? null
                 : now.plus(Duration.ofDays(properties.processingDelayDays()));
-        users.updateEnabled(user.id(), false, user.id(), now);
-        UUID requestId = deletions.insert(user.id(), Objects.requireNonNull(idempotencyKey), now, erasureDueAt);
-        deletions.journal(requestId, user.id(), "APP", "REQUEST", "SUCCEEDED", null, false, now);
-        events.publishEvent(new PassengerAccountDeactivated(user.id(), requestId, now));
-        log.info("Suppression demandée depuis l'app : compte {}, demande {}.", user.id(), requestId);
-        // Statut à l'enregistrement : la désactivation dans Keycloak suit la validation.
-        return new AccountDeletionViews.Acknowledgement(requestId, "RECEIVED", now, erasureDueAt);
+        users.updateEnabled(userId, false, origin.authorId(), now);
+        UUID requestId = deletions.insert(new AccountDeletionRepository.NewRequest(userId, origin.channel(),
+                origin.idempotencyKey(), origin.requestReference(), origin.receivedAt(), origin.authorId(),
+                origin.authorRole(), now, erasureDueAt));
+        deletions.journal(requestId, userId, origin.channel(), origin.authorId(), origin.requestReference(),
+                "REQUEST", "SUCCEEDED", null, false, now);
+        events.publishEvent(new PassengerAccountDeactivated(userId, requestId, now));
+        log.info("Suppression demandée (canal {}) : compte {}, demande {}, auteur {}.",
+                origin.channel(), userId, requestId, origin.authorId());
+        return new Registered(requestId, now, erasureDueAt);
     }
 
     @Override
@@ -108,8 +155,10 @@ class AccountDeletionService implements DeletionReplayAccess {
         return deletions.hasPendingWithKey(userId, idempotencyKey);
     }
 
-    private AccountException refused(UUID userId, Instant now, AccountException.Code code, String detail) {
-        deletions.journal(null, userId, "APP", "REQUEST", "REFUSED", code.name(), false, now);
+    private AccountException refused(
+            UUID userId, Origin origin, Instant now, AccountException.Code code, String detail) {
+        deletions.journal(null, userId, origin.channel(), origin.authorId(), origin.requestReference(), "REQUEST",
+                "REFUSED", code.name(), false, now);
         log.info("Suppression de compte refusée ({}) : compte {}.", code, userId);
         return new AccountException(code, detail);
     }

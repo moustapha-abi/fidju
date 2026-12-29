@@ -26,12 +26,21 @@ final class UserCursor {
     record Key(Instant createdAt, UUID id) {}
 
     static String of(Instant createdAt, UUID id) {
-        String raw = KIND + ":" + id + ":" + createdAt;
+        return of(KIND, createdAt, id);
+    }
+
+    /** Même forme pour une autre liste du module ; {@code kind}, deux caractères, distingue les listes. */
+    static String of(String kind, Instant createdAt, UUID id) {
+        String raw = kind + ":" + id + ":" + createdAt;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Clé du curseur, ou {@code null} pour la première page (curseur absent ou vide). */
     static Key read(String cursor) {
+        return read(KIND, cursor);
+    }
+
+    static Key read(String kind, String cursor) {
         if (cursor == null || cursor.isEmpty()) {
             return null;
         }
@@ -44,7 +53,7 @@ final class UserCursor {
         } catch (IllegalArgumentException e) {
             throw invalid();
         }
-        if (raw.length() <= VALUE_START || !raw.startsWith(KIND + ":") || raw.charAt(VALUE_START - 1) != ':') {
+        if (raw.length() <= VALUE_START || !raw.startsWith(kind + ":") || raw.charAt(VALUE_START - 1) != ':') {
             throw invalid();
         }
         String idText = raw.substring(KIND.length() + 1, VALUE_START - 1);

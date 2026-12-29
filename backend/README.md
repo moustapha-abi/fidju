@@ -127,6 +127,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V63__payment_wave_checkout.sql` (L1-PAY-02, issue #268 ; V60 et V62 sont prises par d'autres pull requests) | `payments` (colonnes `provider_reference`, `checkout_url`, `expires_at`) | référence, lien et expiration de la session d'un paiement en ligne seulement (`payments_provider_session_ck`) ; lien présent seulement sur un paiement `PENDING` ; référence unique ; au plus un paiement en ligne `PENDING` par course ; un paiement en ligne `PENDING` a toujours une expiration (`payments_online_pending_expiry_ck`) |
 | `V64__promo_codes.sql` (L1-PRC-02, partie 1, issue #818) | `promo_codes`, `promo_code_changes` | codes promotionnels et journal de leurs modifications : code unique en majuscules, de 6 à 30 caractères (`promo_codes_code_ck`), montant d'au moins 1 XOF ou pourcentage de 1 à 99 (`promo_codes_discount_ck`) ; la comparaison du montant au tarif est faite par le cœur ; droits réduits par `afterMigrate.sql` (voir « Codes promotionnels ») |
 | `V65__account_deletion_requests.sql` (L1-ACC-03, partie 1, issue #93) | `account_deletion_requests`, `account_deletion_events` | demandes de suppression de compte passager (canal, statut, échéance, dernier échec), une seule en cours par compte ; journal d'audit **en ajout seul** pour `fidju_app` (`UPDATE`, `DELETE` et `TRUNCATE` retirés par `afterMigrate.sql` ; la purge, une fois la durée fixée, rendra `DELETE` par une migration) ; ni numéro ni nom |
+| `V68__account_deletion_back_office.sql` (L1-ACC-03, partie 2, issue #93) | `account_deletion_requests`, `account_deletion_events` | référence, date de réception et auteur des demandes reçues par courriel ; référence au journal |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -809,10 +810,13 @@ Dans une transaction : verrou consultatif de l'annuaire (le même que `createUse
 
 Routes (rôle `PASSENGER`) : `getAccountDeletionTerms` (`GET /api/v1/me/deletion-terms`) et `requestMyAccountDeletion` (`POST /api/v1/me/deletion-request`, `Idempotency-Key` obligatoire, `202`). La demande est refusée pour une course active (`409 ACCOUNT_DELETION_RIDE_IN_PROGRESS`) ou une course impayée encore dans « Courses non payées » (`409 ACCOUNT_DELETION_RIDE_UNPAID`). Acceptée, elle désactive aussitôt le compte dans le cœur et publie `PassengerAccountDeactivated` ; la désactivation dans Keycloak et la révocation des sessions suivent, avec reprise automatique. Tables `account_deletion_requests` et `account_deletion_events` (journal en ajout seul), migration `V65__account_deletion_requests.sql`.
 
+Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué. Reste à livrer : `lookUpPassengerAccount` et l'effacement à l'échéance.
+
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
 | `processing-delay-days` | `FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS` | vide | délai de traitement en jours ; aucune valeur décidée : `processingDelayDays` et `erasureDueAt` valent `null` |
 | `accounting-records-retention-months` | `FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS` | vide | conservation des pièces comptables en mois ; aucune valeur décidée : `null` |
+| `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
 | `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak en échec |
 
 Pas encore fait (parties suivantes) : effacement à l'échéance, routes du support, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.

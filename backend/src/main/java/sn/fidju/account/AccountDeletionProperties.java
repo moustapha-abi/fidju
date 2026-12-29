@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     réglé : aucune valeur décidée (question 4 de la story, question 112 du contrat)
  * @param accountingRecordsRetentionMonths conservation des pièces comptables, en mois ; {@code null} tant qu'elle n'est
  *     pas réglée (question 8 de la story)
+ * @param responseDelayDays délai, en jours, de la réponse par courriel à une demande reçue hors de l'app ;
+ *     {@code null} tant qu'il n'est pas réglé (question 4 de la story)
  * @param retryInterval valeur technique, pas une règle métier : intervalle des reprises d'une désactivation Keycloak qui
  *     n'a pas abouti
  */
@@ -18,6 +20,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 record AccountDeletionProperties(
         Integer processingDelayDays,
         Integer accountingRecordsRetentionMonths,
+        Integer responseDelayDays,
         @DefaultValue("1m") Duration retryInterval) {
 
     AccountDeletionProperties {
@@ -30,6 +33,10 @@ record AccountDeletionProperties(
             throw new IllegalArgumentException(
                     "fidju.account.deletion.accounting-records-retention-months doit valoir au moins 1, reçu : "
                             + accountingRecordsRetentionMonths);
+        }
+        if (responseDelayDays != null && responseDelayDays < 0) {
+            throw new IllegalArgumentException(
+                    "fidju.account.deletion.response-delay-days doit être positif ou nul, reçu : " + responseDelayDays);
         }
         if (retryInterval == null || retryInterval.isNegative() || retryInterval.isZero()) {
             throw new IllegalArgumentException(

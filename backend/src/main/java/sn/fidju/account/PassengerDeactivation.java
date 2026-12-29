@@ -69,22 +69,25 @@ class PassengerDeactivation implements SchedulingConfigurer {
     private void deactivate(UUID requestId, boolean retry) {
         deletions.lockAwaitingDeactivation(requestId).ifPresent(request -> {
             try {
-                keycloak.setEnabled(request.userId(), request.userId(), false);
-                keycloak.logout(request.userId(), request.userId());
+                keycloak.setEnabled(request.requestedById(), request.userId(), false);
+                keycloak.logout(request.requestedById(), request.userId());
             } catch (RuntimeException e) {
                 Instant failedAt = now();
                 deletions.markDeactivationFailed(requestId, failedAt);
-                deletions.journal(requestId, request.userId(), request.channel(), "DEACTIVATION", "FAILED", null,
-                        retry, failedAt);
+                journal(request, "FAILED", retry, failedAt);
                 log.error("Désactivation Keycloak du compte {} inachevée (demande {}) : reprise automatique.",
                         request.userId(), requestId);
                 return;
             }
             Instant at = now();
             deletions.markDisabled(requestId, at);
-            deletions.journal(requestId, request.userId(), request.channel(), "DEACTIVATION", "SUCCEEDED", null,
-                    retry, at);
+            journal(request, "SUCCEEDED", retry, at);
         });
+    }
+
+    private void journal(AccountDeletionRepository.Pending request, String outcome, boolean retry, Instant at) {
+        deletions.journal(request.id(), request.userId(), request.channel(), request.requestedById(),
+                request.requestReference(), "DEACTIVATION", outcome, null, retry, at);
     }
 
     private Instant now() {
