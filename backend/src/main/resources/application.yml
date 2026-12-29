@@ -217,6 +217,13 @@ fidju:
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
   account:
+    # Suppression du compte passager (L1-ACC-03). Délai de traitement (jours) et conservation des pièces comptables
+    # (mois) : aucune valeur décidée ; vides, le contrat répond null. retry-interval : valeur technique des reprises
+    # d'une désactivation Keycloak en échec. Détail : backend/README.md, « Suppression du compte passager ».
+    deletion:
+      processing-delay-days: ${FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS:}
+      accounting-records-retention-months: ${FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS:}
+      retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
     # RATE_LIMITED avec Retry-After. Valeur décidée pour la recette (ADR 0078) : 100 par 1h. Pas de valeur par défaut

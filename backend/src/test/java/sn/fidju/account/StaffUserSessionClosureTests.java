@@ -69,6 +69,7 @@ class StaffUserSessionClosureTests {
                 new StaticListableBeanFactory(Map.<String, Object>of("guard", guard))
                         .getBeanProvider(AccountDeactivationGuard.class),
                 sessions,
+                mock(AccountDeletionRepository.class),
                 clock);
         update = new StaffUserUpdateService(users, keycloak, mock(StaffUserChangeTrace.class), sessions, clock);
         TransactionSynchronizationManager.initSynchronization();

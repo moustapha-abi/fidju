@@ -58,6 +58,7 @@ class StaffUserAccessTraceTests {
                 trace,
                 new StaticListableBeanFactory().getBeanProvider(AccountDeactivationGuard.class),
                 mock(AccountSessions.class),
+                mock(AccountDeletionRepository.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

@@ -456,3 +456,16 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des suppressions de compte (L1-ACC-03, V65) : en ajout seul, comme staff_user_changes et
+-- payment_settings_changes. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation
+-- n'est pas fixée : la purge, une fois la durée fixée, rendra DELETE par une migration.
+--
+-- Retrait conditionnel, pour une base migrée en deçà de V65.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".account_deletion_events') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".account_deletion_events FROM fidju_app;
+    END IF;
+END
+$$;
