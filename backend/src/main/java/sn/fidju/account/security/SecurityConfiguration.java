@@ -437,8 +437,8 @@ class SecurityConfiguration {
     };
 
     /**
-     * Dossier chauffeur ({@code uploadDriverDocument}, {@code listDriverDocuments}, {@code getDriverDocument} et
-     * sous-chemins à venir, L1-DRV-03) : {@code x-roles: [FLEET_MANAGER, ADMIN]}.
+     * Dossier chauffeur ({@code uploadDriverDocument}, {@code listDriverDocuments}, {@code getDriverDocument},
+     * {@code downloadDriverDocumentFile} et sous-chemins à venir, L1-DRV-03) : {@code x-roles: [FLEET_MANAGER, ADMIN]}.
      */
     static final String[] DRIVER_DOCUMENT_PATHS = {
         "/api/v1/drivers/*/documents", "/api/v1/drivers/*/documents/**"
