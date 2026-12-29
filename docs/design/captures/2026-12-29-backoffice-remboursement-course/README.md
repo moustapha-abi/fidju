@@ -26,6 +26,8 @@ Back-office Angular (build de production), 1280 × 800, Chromium, fuseau `Africa
 | `18-remboursements-non-lus` | `listRefunds` en échec : aucun remboursement proposé |
 | `19-operateur-sans-action` | Opérateur : ni action ni historique, montant remboursé lu sur le paiement |
 
+Après la relecture `design` : les refus (14 à 17) rappellent la demande (paiement, montant à rembourser, motif) ; la carte « À vérifier » (08) dit de ne pas rembourser par un autre moyen ; les cartes (07 à 10 et 13) séparent « Paiement remboursé » et « Mode ».
+
 ## Limites de ces captures
 
 - Le cœur ne sert pas encore `createRefund` ni `listRefunds` : aucun essai de bout en bout.
