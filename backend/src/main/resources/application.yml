@@ -192,6 +192,11 @@ fidju:
         connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
         read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
         default-session-ttl: PT30M
+      # Remboursement par l'API marchande (createRefund, mode PROVIDER, L1-PAY-03). provider : vide, mode fermé (422
+      # REFUND_PROVIDER_NOT_SUPPORTED) ; « fake » : bouchon, développement et tests seulement, refusé avec le paiement
+      # « wave ». Aucun fournisseur réel avant l'essai en recette du comportement de Wave.
+      refund:
+        provider: ${FIDJU_PAYMENT_WAVE_REFUND_PROVIDER:}
       # Notification serveur de Wave (receiveWaveWebhook). secret : secret de signature du webhook, de l'environnement
       # seulement ; vide, toute notification est refusée (401). tolerance : âge maximal de l'horodatage signé (5 minutes,
       # demandé par la documentation de Wave).
@@ -235,6 +240,10 @@ fidju:
       accounting-records-retention-months: ${FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS:}
       response-delay-days: ${FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS:}
       retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
+      # Effacement à l'échéance, irréversible : fermé par défaut. Il faut aussi processing-delay-days et
+      # accounting-records-retention-months. Verrou : avec true, le cœur refuse de démarrer tant que ride, safety et
+      # notification n'ont pas leur implémentation de PassengerDataEraser.
+      erasure-enabled: ${FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED:false}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
     # RATE_LIMITED avec Retry-After. Valeur décidée pour la recette (ADR 0078) : 100 par 1h. Pas de valeur par défaut

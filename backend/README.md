@@ -826,22 +826,27 @@ Dans une transaction : verrou consultatif de l'annuaire (le même que `createUse
 
 `GET /api/v1/me` (`getMyProfile`) rend le profil du compte désigné par le `sub` du jeton, sans paramètre, à `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` ; un compte inconnu du cœur reçoit `403 FORBIDDEN`. `PASSENGER`, admis par le contrat, est encore refusé : la valeur de `language` d'un compte sans langue reste à décider (question 92 de `docs/api/README.md`). Un compte du personnel sans langue saisie reçoit `fr` (ADR 0057). `roles` liste les rôles du compte. `averageRating` n'est renseigné que pour un appel en tant que `DRIVER` : note arrêtée au dernier passage de minuit (`Africa/Dakar`, ADR 0033), lue par la SPI `DriverOwnRatingProvider`, implémentée par `driver`. Rien n'est journalisé.
 
-## Module Comptes : suppression du compte passager (L1-ACC-03, partie 1 ; label `validation-humaine`)
+## Module Comptes : suppression du compte passager (L1-ACC-03 ; label `validation-humaine`)
 
 Routes (rôle `PASSENGER`) : `getAccountDeletionTerms` (`GET /api/v1/me/deletion-terms`) et `requestMyAccountDeletion` (`POST /api/v1/me/deletion-request`, `Idempotency-Key` obligatoire, `202`). La demande est refusée pour une course active (`409 ACCOUNT_DELETION_RIDE_IN_PROGRESS`) ou une course impayée encore dans « Courses non payées » (`409 ACCOUNT_DELETION_RIDE_UNPAID`). Acceptée, elle désactive aussitôt le compte dans le cœur et publie `PassengerAccountDeactivated` ; la désactivation dans Keycloak et la révocation des sessions suivent, avec reprise automatique. Tables `account_deletion_requests` et `account_deletion_events` (journal en ajout seul), migration `V65__account_deletion_requests.sql`.
 
-Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué. Reste à livrer : l'effacement à l'échéance.
+Demandes reçues hors de l'app (partie 2, rôles `SUPPORT` et `ADMIN`, migration `V68__account_deletion_back_office.sql`) : `createAccountDeletionRequest` et `listAccountDeletionRequests` (`POST` et `GET /api/v1/admin/account-deletion-requests`), `getAccountDeletionRequest` (`GET .../{deletionRequestId}`). Mêmes effets et mêmes refus que depuis l'app ; canal `EMAIL`, référence, date de réception et auteur enregistrés, jamais le contenu du courriel. Le numéro n'est rendu que masqué.
 
 Recherche du compte visé (partie 3, rôles `SUPPORT` et `ADMIN`) : `lookUpPassengerAccount` (`POST /api/v1/admin/passenger-accounts/lookup`), numéro dans le corps seulement, lecture seule, `Idempotency-Key` ignoré. Réponse : `userId`, `createdAt`, `enabled`, `deletionBlocker` (même règle que la demande), `activeDeletionRequestId`. Numéro inconnu, compte chauffeur ou back-office, compte effacé : même `404 RESOURCE_NOT_FOUND`. Journal applicatif : auteur, heure et identifiant du compte trouvé, ou « aucun compte trouvé » ; jamais le numéro.
+
+Effacement à l'échéance (partie 4, `PassengerErasure`, migration `V73__account_deletion_erasure.sql` : `erased_at`). **Fermé par défaut** : il faut `erasure-enabled`, `processing-delay-days` et `accounting-records-retention-months`. À chaque passage (`retry-interval`), les demandes dont l'échéance est passée et la désactivation Keycloak confirmée sont effacées, une transaction par demande : interfaces `PassengerDataEraser` des autres modules, demandes de code SMS, état des essais et réponses mémorisées de `requestOtp` du numéro, nom d'utilisateur réservé, ligne `users` (supprimée, le numéro redevient libre), compte Keycloak ; demande `DATA_ERASED`, journal, événement `PassengerAccountErased`. Un échec annule les écritures en base, marque la demande `FAILED` (étape `ERASURE`) et elle est reprise après `retry-interval`. Un jeton d'un compte effacé reçoit `401` sur l'API REST.
+
+**Verrou au démarrage** (`PassengerErasureLock`) : avec `erasure-enabled=true`, le cœur **refuse de démarrer** tant que `ride`, `safety` et `notification` n'ont pas chacun une implémentation de `PassengerDataEraser` (déclarée par `module()`), même si les deux durées sont vides ; le message du journal nomme les modules manquants. Aucune n'existe à ce jour : l'interrupteur doit rester à `false` sur tous les environnements. Sans ce verrou, les courses, notes, alertes et jetons de notification resteraient rattachés à l'identifiant du compte effacé alors que la demande passerait `DATA_ERASED`. La pull request qui livre la dernière implémentation retire le verrou. Interrupteur fermé : aucun contrôle.
 
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
 | `processing-delay-days` | `FIDJU_ACCOUNT_DELETION_PROCESSING_DELAY_DAYS` | vide | délai de traitement en jours ; aucune valeur décidée : `processingDelayDays` et `erasureDueAt` valent `null` |
 | `accounting-records-retention-months` | `FIDJU_ACCOUNT_DELETION_ACCOUNTING_RECORDS_RETENTION_MONTHS` | vide | conservation des pièces comptables en mois ; aucune valeur décidée : `null` |
 | `response-delay-days` | `FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS` | vide | délai de réponse au courriel, en jours ; aucune valeur décidée : `responseDueAt` vaut `null` |
-| `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak en échec |
+| `retry-interval` | `FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL` | `1m` | valeur technique : reprise d'une désactivation Keycloak ou d'un effacement en échec, et intervalle des passages de l'effacement |
+| `erasure-enabled` | `FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED` | `false` | ouvre l'effacement à l'échéance, irréversible ; refusé au démarrage tant que le verrou ci-dessus n'est pas retiré |
 
-Pas encore fait (parties suivantes) : effacement à l'échéance, suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
+Pas encore fait (parties suivantes) : effacement des données des autres modules (`ride`, `safety`, `notification`), suppression des jetons de notification, arrêt des liens de partage, fermeture des sessions STOMP. La durée de conservation du journal n'est pas fixée.
 
 ## Module Chauffeurs : prise et fin de service (`sn.fidju.driver`)
 
@@ -1214,6 +1219,16 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 - **Automatique** : au passage à `PAYEE` d'une course `OPERATEUR`, une fois par course, si le texte du mode est saisi ; non compté dans la limite, jamais rattrapé après coup.
 - **Envoi** : `payment` publie `RideReceiptSmsRequested`, `notification` envoie après `SmsSendPolicy` (liste fermée et plafond quotidien avec un fournisseur réel). Un SMS au plus par demande, jamais retenté ; un échec reste compté dans la limite.
 - **Journaux** : identifiants seulement, ni numéro ni texte.
+
+### Remboursement (L1-PAY-03, partie 1, migration V74 ; contrat 3.37.0)
+
+`createRefund` (`POST /api/v1/payments/{paymentId}/refunds`) et `listRefunds` (`GET /api/v1/refunds`), rôles `SUPPORT` et `ADMIN`. Remboursement total seulement. Pour un remboursement par le fournisseur, le remboursement `PENDING` et sa réservation sont validés en base avant l'appel, fait hors transaction ; tout doute donne `UNCONFIRMED`, montant réservé. Au démarrage, un `PENDING` dont l'appel n'a pas abouti passe `UNCONFIRMED`. Deux gardes en base contre un double remboursement : cumuls du paiement bornés au montant payé, et un seul remboursement non `FAILED` par paiement. Journal d'audit : `payment_refund_journal`.
+
+| Variable | Rôle |
+| --- | --- |
+| `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
+
+Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
 
 ## Module Attribution (`sn.fidju.dispatch`)
 

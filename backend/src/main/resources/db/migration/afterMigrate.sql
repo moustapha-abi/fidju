@@ -507,6 +507,22 @@ BEGIN
 END
 $$;
 
+-- Remboursements (L1-PAY-03, V74 ; même règle que cash_handovers). Un remboursement est écrit une fois ; seule son issue
+-- change. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table, et ne reçoit que UPDATE des
+-- colonnes de l'issue : ni le montant, ni le motif, ni l'auteur ne se réécrivent. La suppression en cascade avec le
+-- paiement reste possible (elle est faite au nom du propriétaire de la table). Le journal d'audit est en SELECT et
+-- INSERT seulement. Une migration qui renommerait ces tables ou colonnes adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_refunds') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_refunds FROM fidju_app;
+        GRANT UPDATE (status, provider_reference, failure_reason, unconfirmed_reason, provider_answered, completed_at)
+            ON TABLE "${flyway:defaultSchema}".payment_refunds TO fidju_app;
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_refund_journal FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Essais de code promotionnel refusés (V75, limite par compte sur createPriceEstimate.promoCode). Une ligne est écrite
 -- une fois et jamais modifiée : fidju_app garde SELECT, INSERT et DELETE (effacement des essais sortis de la période),
 -- perd UPDATE et TRUNCATE. Retrait conditionnel, pour une base migrée en deçà de V75.

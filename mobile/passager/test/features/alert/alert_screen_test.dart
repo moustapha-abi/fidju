@@ -45,8 +45,11 @@ void main() {
 
         expect(find.byKey(alertButtonKey), findsOneWidget);
         expect(find.text(fr.alertButton), findsOneWidget);
-        final FidjuButton button = tester.widget<FidjuButton>(find.byKey(alertButtonKey));
-        expect(button.variant, FidjuButtonVariant.danger);
+        final TextButton button = tester.widget<TextButton>(
+          find.descendant(of: find.byKey(alertButtonKey), matching: find.byType(TextButton)),
+        );
+        expect(button.style!.backgroundColor!.resolve(<WidgetState>{}), FidjuColors.red);
+        expect(button.style!.foregroundColor!.resolve(<WidgetState>{}), FidjuColors.white);
         final Size size = tester.getSize(find.descendant(
           of: find.byKey(alertButtonKey),
           matching: find.byType(TextButton),

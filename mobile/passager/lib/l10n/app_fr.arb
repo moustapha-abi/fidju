@@ -1832,6 +1832,175 @@
   "@accountDeletedLogin": {
     "description": "Ouvre l’écran du numéro."
   },
+  "shareTitle": "Partager mon trajet",
+  "@shareTitle": {
+    "description": "Bouton du suivi et titre du choix."
+  },
+  "shareBack": "Retour",
+  "@shareBack": {
+    "description": "Retour à l’écran précédent."
+  },
+  "shareOfflineBanner": "Pas de réseau",
+  "@shareOfflineBanner": {
+    "description": "Bandeau hors réseau du partage."
+  },
+  "shareSeenTitle": "La personne qui ouvre le lien verra :",
+  "@shareSeenTitle": {
+    "description": "Avant tout envoi."
+  },
+  "shareSeenStatus": "où en est la course",
+  "@shareSeenStatus": {
+    "description": "Ce que voit le proche."
+  },
+  "shareSeenDriver": "le prénom du chauffeur",
+  "@shareSeenDriver": {
+    "description": "Ce que voit le proche."
+  },
+  "shareSeenVehicle": "le numéro et la plaque du tricycle",
+  "@shareSeenVehicle": {
+    "description": "Ce que voit le proche."
+  },
+  "shareSeenPosition": "la position du tricycle sur une carte ; pendant la course, c’est la vôtre",
+  "@shareSeenPosition": {
+    "description": "Ce que voit le proche."
+  },
+  "shareNoPhone": "Aucun numéro de téléphone n’est montré.",
+  "@shareNoPhone": {
+    "description": "Ce que ne voit pas le proche."
+  },
+  "shareAnyoneWithLink": "Toute personne qui reçoit le lien peut ouvrir la page.",
+  "@shareAnyoneWithLink": {
+    "description": "Portée du lien."
+  },
+  "shareDuration": "Le lien est valable 2 heures au plus, et s’arrête 15 minutes après la fin de la course.",
+  "@shareDuration": {
+    "description": "Durées fixées le 28 décembre 2026."
+  },
+  "shareBySms": "Envoyer par SMS",
+  "@shareBySms": {
+    "description": "Ouvre la saisie du numéro."
+  },
+  "shareSmsTitle": "Envoyer par SMS",
+  "@shareSmsTitle": {
+    "description": "Titre de la saisie."
+  },
+  "shareNumberLabel": "Numéro de votre proche",
+  "@shareNumberLabel": {
+    "description": "Libellé du champ."
+  },
+  "sharePhonePrefix": "+221",
+  "@sharePhonePrefix": {
+    "description": "Indicatif fixe du Sénégal."
+  },
+  "shareNumberHint": "77 123 45 67",
+  "@shareNumberHint": {
+    "description": "Exemple de saisie."
+  },
+  "shareNumberInvalid": "Ce numéro n’est pas valable. Saisissez les 9 chiffres d’un numéro du Sénégal.",
+  "@shareNumberInvalid": {
+    "description": "Sous le champ."
+  },
+  "shareNumberNotKept": "Ce numéro n’est pas gardé après l’envoi\u00a0: seul le journal des SMS en garde une forme masquée.",
+  "@shareNumberNotKept": {
+    "description": "Sous le champ du numéro : conservation du numéro du proche."
+  },
+  "shareSmsPreviewTitle": "FIDJU enverra ce SMS :",
+  "@shareSmsPreviewTitle": {
+    "description": "Avant l’aperçu."
+  },
+  "shareSmsPreview": "Un proche partage son trajet FIDJU avec vous. Suivez-le ici : (lien)",
+  "@shareSmsPreview": {
+    "description": "Aperçu du SMS envoyé par le cœur."
+  },
+  "shareNumberEmpty": "Saisissez les 9 chiffres du numéro.",
+  "@shareNumberEmpty": {
+    "description": "Raison du bouton inactif."
+  },
+  "shareNumberReady": "Vérifiez le numéro, puis envoyez.",
+  "@shareNumberReady": {
+    "description": "Numéro complet."
+  },
+  "shareSend": "Envoyer le SMS",
+  "@shareSend": {
+    "description": "Envoi."
+  },
+  "shareSending": "Envoi en cours…",
+  "@shareSending": {
+    "description": "Envoi en cours."
+  },
+  "shareRetry": "Réessayer",
+  "@shareRetry": {
+    "description": "Nouvel essai."
+  },
+  "shareBackToTracking": "Retour au suivi",
+  "@shareBackToTracking": {
+    "description": "Ferme le partage."
+  },
+  "shareOffline": "Pas de réseau : rien n’est envoyé. Réessayez quand le réseau revient.",
+  "@shareOffline": {
+    "description": "Sans réseau."
+  },
+  "shareDoubtOffline": "Pas de réseau : nous ne savons pas si le SMS est parti.",
+  "@shareDoubtOffline": {
+    "description": "Réponse perdue, sans réseau."
+  },
+  "shareDoubt": "La réponse n’est pas arrivée : nous ne savons pas si le SMS est parti.",
+  "@shareDoubt": {
+    "description": "Réponse perdue."
+  },
+  "shareDoubtRetryFailed": "Le nouvel essai a échoué. Nous ne savons toujours pas si le premier SMS est parti.",
+  "@shareDoubtRetryFailed": {
+    "description": "Réessai en échec."
+  },
+  "shareDoubtRateLimited": "Nous ne savons pas si le SMS est parti. Trop de demandes : réessayez plus tard.",
+  "@shareDoubtRateLimited": {
+    "description": "429 après une réponse perdue."
+  },
+  "shareRateLimited": "Trop de demandes de partage. Réessayez plus tard.",
+  "@shareRateLimited": {
+    "description": "429."
+  },
+  "shareSmsFailed": "L’envoi a échoué. Réessayez dans un moment.",
+  "@shareSmsFailed": {
+    "description": "Échec de l’envoi."
+  },
+  "shareSentTitle": "SMS envoyé",
+  "@shareSentTitle": {
+    "description": "201 avec smsSent."
+  },
+  "shareSentText": "Le lien est parti au {num}.",
+  "@shareSentText": {
+    "description": "Numéro rappelé.",
+    "placeholders": { "num": { "type": "String" } }
+  },
+  "shareSentCheck": "Demandez à votre proche s’il l’a bien reçu.",
+  "@shareSentCheck": {
+    "description": "« Envoyé » n’est pas « reçu »."
+  },
+  "shareNotSentTitle": "Le SMS n’est pas parti",
+  "@shareNotSentTitle": {
+    "description": "201 sans smsSent."
+  },
+  "shareNotSentText": "L’envoi du SMS a échoué. Pour réessayer, revenez au suivi, puis touchez «\u00a0Partager mon trajet\u00a0».",
+  "@shareNotSentText": {
+    "description": "Texte de l'écran « Le SMS n’est pas parti »."
+  },
+  "shareInactiveTitle": "Partage impossible",
+  "@shareInactiveTitle": {
+    "description": "409 RIDE_NOT_ACTIVE."
+  },
+  "shareInactiveText": "Cette course n’est plus en cours. Aucun lien n’a été créé.",
+  "@shareInactiveText": {
+    "description": "409."
+  },
+  "shareInactiveDoubt": "Cette course n’est plus en cours. Nous ne savons pas si le premier SMS est parti.",
+  "@shareInactiveDoubt": {
+    "description": "409 après une réponse perdue."
+  },
+  "shareSeeRide": "Voir ma course",
+  "@shareSeeRide": {
+    "description": "Retour au suivi relu."
+  },
   "receiptSmsButton": "Recevoir le reçu par SMS",
   "@receiptSmsButton": {
     "description": "Demande d'envoi du reçu au numéro du compte (maquette p_recu)."

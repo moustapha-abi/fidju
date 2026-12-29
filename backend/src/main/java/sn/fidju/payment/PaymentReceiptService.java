@@ -33,6 +33,7 @@ class PaymentReceiptService {
     private final PaymentRepository payments;
 
     private final PaymentReceiptStore receipts;
+    private final RefundStore refunds;
     private final IdGenerator ids;
     private final Clock clock;
 
@@ -40,11 +41,13 @@ class PaymentReceiptService {
             RideQueries rides,
             PaymentRepository payments,
             PaymentReceiptStore receipts,
+            RefundStore refunds,
             IdGenerator ids,
             Clock clock) {
         this.rides = rides;
         this.payments = payments;
         this.receipts = receipts;
+        this.refunds = refunds;
         this.ids = ids;
         this.clock = clock;
     }
@@ -63,7 +66,7 @@ class PaymentReceiptService {
             throw new PaymentException(
                     PaymentErrorCode.RIDE_NOT_PAID, "La course n'est pas encore payée : reçu indisponible.");
         }
-        PaymentReceiptView receipt = PaymentReceiptView.of(ride, recorded(ride));
+        PaymentReceiptView receipt = PaymentReceiptView.of(ride, recorded(ride), refunds.findSucceededOfRide(rideId));
         if (reader.isSupport()) {
             log.info("Accès du support {} au reçu de la course {}.", reader.userId(), rideId);
         }

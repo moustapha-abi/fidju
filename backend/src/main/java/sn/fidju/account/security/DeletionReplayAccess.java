@@ -3,9 +3,10 @@ package sn.fidju.account.security;
 import java.util.UUID;
 
 /**
- * Seule exception au refus d'un compte désactivé (contrat, {@code requestMyAccountDeletion}, « Idempotence et réponse
- * perdue ») : le renvoi, avec la même clé, de la demande de suppression qui a désactivé le compte. Implémentée par le
- * module Comptes.
+ * Ce que le filtre des comptes désactivés lit des demandes de suppression : sa seule exception (contrat,
+ * {@code requestMyAccountDeletion}, « Idempotence et réponse perdue » : le renvoi, avec la même clé, de la demande qui a
+ * désactivé le compte) et les comptes effacés, qui n'ont plus de ligne dans l'annuaire. Implémentée par le module
+ * Comptes.
  */
 public interface DeletionReplayAccess {
 
@@ -15,4 +16,7 @@ public interface DeletionReplayAccess {
 
     /** Vrai si la demande en cours de ce compte a été faite avec cette clé. */
     boolean isReplayOfDeletion(UUID userId, UUID idempotencyKey);
+
+    /** Vrai si les données de ce compte ont été effacées à la suite d'une demande. */
+    boolean isErasedAccount(UUID userId);
 }

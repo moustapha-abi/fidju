@@ -39,6 +39,9 @@ fidju:
       checkout:
         # Faux fournisseur Wave sur le poste du développeur : aucune requête ne sort, rien n'est débité.
         provider: ${FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER:fake}
+      refund:
+        # Bouchon : aucun argent n'est rendu. A vider si le paiement Wave passe sur « wave ».
+        provider: ${FIDJU_PAYMENT_WAVE_REFUND_PROVIDER:fake}
   notification:
     push:
       # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, « fake » se

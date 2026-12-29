@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/live_providers.dart';
+import '../../share/share_controller.dart';
 import '../order/order_controller.dart';
 import '../order/order_models.dart';
 import 'driver_position.dart';
@@ -387,6 +388,7 @@ class RideTrackingController extends Notifier<TrackingState> {
       if (known == null || known.id != fresh.id) return false;
       final TrackedRide applied = fresh.revision > known.revision ? fresh : known;
       state = state.withRide(applied, null);
+      _tellShare(applied);
       read = true;
       if (applied.isClosed) {
         _cancelTimer();
@@ -434,6 +436,15 @@ class RideTrackingController extends Notifier<TrackingState> {
     final TrackedRide? known = state.ride;
     if (known == null || known.id != incoming.id || incoming.revision <= known.revision) return;
     _applyIncoming(incoming);
+  }
+
+  /// Le partage oublie le numéro du proche quand la course n'est plus partageable. Appel
+  /// direct : l'écoute d'un contrôleur que personne ne regarde serait en pause.
+  void _tellShare(TrackedRide ride) {
+    if (!ref.exists(shareControllerProvider)) return;
+    ref
+        .read(shareControllerProvider.notifier)
+        .onRide(ride.id, shareable: ride.hasDriverPosition);
   }
 
   // --- direct (STOMP) ---------------------------------------------------------
@@ -696,6 +707,7 @@ class RideTrackingController extends Notifier<TrackingState> {
     final TrackingIssue? issue = state.issue;
     final bool transient = issue == TrackingIssue.offline || issue == TrackingIssue.unavailable;
     state = state.withRide(incoming, transient ? null : issue);
+    _tellShare(incoming);
     if (incoming.isClosed) {
       _cancelTimer();
       _closeLive();
