@@ -123,6 +123,14 @@ services:
       # 28 décembre 2026. Fixée ici, pas dans .env. Sans elle, toute estimation échoue en erreur serveur : aucune course
       # ne peut être commandée, ni par l'opérateur ni depuis l'app passager.
       FIDJU_PRICING_ESTIMATE_VALIDITY: 10m
+      # Reçu par SMS (L1-PAY-04, #814) : ouvert en recette par décision du product owner titulaire du 29 décembre 2026
+      # (consignée dans #865, texte sans « FIDJU » au début, ADR 0061). Un envoi sur demande par course ; l'envoi
+      # automatique à la fin d'une course saisie par l'opérateur ne compte pas. Un texte par mode de paiement, sans
+      # accent, 160 caractères au plus une fois rempli (sinon le cœur ne démarre pas). Ces trois variables ne branchent
+      # aucun fournisseur de SMS : coeur/demarrer.sh le choisit. Fixée ici, pas dans .env.
+      FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE: "1"
+      FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE: "Recu {receiptNumber} du {date} {time} : {amountXof} FCFA paye par Wave. Merci d'avoir voyage avec FIDJU."
+      FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH: "Recu {receiptNumber} du {date} {time} : {amountXof} FCFA paye en especes. Merci d'avoir voyage avec FIDJU."
       # Limite de verifyOtp par adresse IP (ADR 0090) : 60 vérifications par 15 minutes. Fixée ici, pas dans .env. Elle
       # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée.
       # Connexion du passager : les DEUX routes (requestOtp et verifyOtp) s'ouvrent ensemble, d'après la clé de signature
