@@ -1,5 +1,5 @@
-/* Onglet « Mes courses » et reçu ouvert depuis la liste (L1-PAY-04, proposition 79) */
-.p-mc { top: 52px; bottom: 84px; padding: 4px 16px 14px; gap: 10px; }
+/* Accueil provisoire avec « Mes courses », liste et reçu ouvert depuis la liste (L1-PAY-04, proposition 79) */
+.p-mc { top: 52px; bottom: 24px; padding: 4px 16px 10px; gap: 10px; }
 .p-mc > *, .mc-recu-zone > * { flex-shrink: 0; }
 .mc-logo { width: 140px; height: auto; align-self: flex-start; }
 .p-mc .titre-page, .mc-recu-zone .titre-page { margin: 0; }
@@ -27,3 +27,17 @@ button.mc-carte:hover { border-color: var(--noir); }
 .p-mc-recu { padding: 56px 16px 24px; gap: 10px; overflow: hidden; }
 .mc-recu-zone { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .mc-recu-pied { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.mc-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mc-entete .mc-logo { align-self: center; }
+.mc-retour { box-shadow: inset 0 0 0 1.5px var(--gris-300); }
+.p-mc-acc { padding: 56px 24px 24px; background: var(--jaune); overflow-y: auto; }
+.mc-acc-centre { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin: auto 0; text-align: center; }
+.mc-acc-centre > *, .mc-acc-bas > * { flex-shrink: 0; margin: 0; }
+.mc-plaque { align-self: center; background: var(--blanc); border-radius: 24px; padding: 20px; line-height: 0; }
+.mc-plaque img { width: 260px; height: auto; }
+.mc-accroche { font-size: 20px; font-weight: 700; line-height: 1.3; }
+.mc-statut { align-self: center; background: var(--vert); color: var(--blanc); border-radius: 18px; padding: 12px 20px; font-size: 16px; font-weight: 600; margin-bottom: 20px !important; }
+.mc-langue { font-size: 16px; margin-top: 12px !important; }
+.p-mc-acc.a-payer { background: var(--blanc); gap: 16px; }
+.p-mc-acc.a-payer > * { flex-shrink: 0; }
+.mc-acc-bas { display: flex; flex-direction: column; gap: 12px; margin-top: auto; }

@@ -1,7 +1,12 @@
-/* FIDJU — prototype : textes de l'onglet « Mes courses » et de l'accès au reçu (L1-PAY-04, proposition 79).
+/* FIDJU — prototype : textes de l'écran « Mes courses », de l'accueil et de l'accès au reçu (L1-PAY-04, proposition 79).
    Les textes du reçu reprennent ceux de l'app livrée (mobile/passager, clés receipt*). Français seul (ADR 0057). */
 Object.assign(window.I18N.fr, {
   'p.mc.titre': 'Mes courses',
+  /* Accueil provisoire : textes de l'app livrée (homeLogoLabel, homeTagline, homeStatus, currentLanguage) */
+  'p.mc.acc.logo': 'FIDJU. Petit prix, grand confort\u00a0!',
+  'p.mc.acc.accroche': 'Le tricycle à petit prix, à Ziguinchor',
+  'p.mc.acc.statut': 'Application en préparation',
+  'p.mc.acc.langue': 'Langue : français',
   'p.mc.depart': 'Départ',
   'p.mc.arrivee': 'Arrivée',
   'p.mc.efface': 'Départ et arrivée effacés après 12 mois',
@@ -9,10 +14,10 @@ Object.assign(window.I18N.fr, {
   'p.mc.st.acceptee': 'Chauffeur en route',
   'p.mc.st.surplace': 'Chauffeur sur place',
   'p.mc.st.encourse': 'En course',
-  'p.mc.st.terminee': 'Terminée',
+  'p.mc.st.terminee': 'Non payée',
   'p.mc.st.payee': 'Payée',
+  'p.mc.st.remboursee': 'Remboursée',
   'p.mc.st.annulee': 'Annulée',
-  'p.mc.attente': 'Paiement pas encore enregistré.',
   'p.mc.ann.passager': 'Vous avez annulé la course.',
   'p.mc.ann.chauffeur': 'Votre chauffeur a annulé la course.',
   'p.mc.ann.operateur': 'Un opérateur FIDJU a annulé la course.',

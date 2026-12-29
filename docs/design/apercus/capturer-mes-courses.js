@@ -1,4 +1,4 @@
-// Captures de l'onglet « Mes courses » et du reçu ouvert depuis la liste (L1-PAY-04, issue #814, proposition 79).
+// Captures de l'accueil avec « Mes courses », de la liste et du reçu ouvert depuis la liste (L1-PAY-04, issue #814, proposition 79).
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
 //   node docs/design/apercus/capturer-mes-courses.js <dossier de sortie>
@@ -16,13 +16,16 @@ const POLICE = 'file://' + path.join(RACINE, 'site', 'fonts', 'outfit-latin-wght
 
 // [fichier, étape, hors ligne, défilé jusqu'en bas, aussi à 130 %]
 const CAPTURES = [
+  ['00-accueil', 'mc-accueil', false, false, true],
+  ['00b-accueil-course-a-payer', 'mc-accueil-a-payer', false, false, true],
+  ['00c-accueil-sans-compte', 'mc-accueil-visiteur'],
   ['01-liste', 'mc-liste', false, false, true],
   ['02-liste-bas', 'mc-liste', false, true],
   ['03-liste-fin-course-anonymisee', 'mc-fin', false, true],
   ['04-courses-plus-anciennes-chargement', 'mc-suite', false, true],
   ['05-courses-plus-anciennes-echec', 'mc-suite-erreur', false, true],
   ['06-course-en-cours', 'mc-encours'],
-  ['07-course-pas-encore-payee', 'mc-impayee', false, false, true],
+  ['07-course-non-payee', 'mc-impayee', false, false, true],
   ['08-chargement', 'mc-chargement'],
   ['09-aucune-course', 'mc-vide', false, false, true],
   ['10-hors-ligne-liste-gardee', 'mc-liste', true, false, true],
@@ -38,7 +41,8 @@ const CAPTURES = [
   ['19-recu-hors-ligne-deja-charge', 'mc-recu', true],
   ['20-recu-hors-ligne-jamais-charge', 'mc-recu-hl', true],
   ['21-recu-erreur-serveur', 'mc-recu-erreur'],
-  ['22-recu-course-anonymisee', 'mc-recu-ancien']
+  ['22-recu-course-anonymisee', 'mc-recu-ancien'],
+  ['23-recu-course-remboursee', 'mc-recu-remboursee', false, false, true]
 ];
 
 function controle(selecteur) {

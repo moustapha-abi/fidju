@@ -1,4 +1,5 @@
-/* FIDJU — prototype : onglet « Mes courses » de l'app passager et accès au reçu (L1-PAY-04, issue #814, proposition 79).
+/* FIDJU — prototype : écran « Mes courses » de l'app passager, ouvert par un bouton de l'accueil, et accès au reçu
+   (L1-PAY-04, issue #814, proposition 79 ; choix du titulaire du 29 décembre 2026).
    Liste : listRides (rôle PASSENGER, tri par date de création décroissante). Reçu : getRideReceipt, course PAYEE seulement.
    Données toutes fictives. */
 (function () {
@@ -13,9 +14,11 @@
   function carteCourse(c, r) {
     var ST = {
       recherche: ['noir', 'p.mc.st.recherche'], acceptee: ['noir', 'p.mc.st.acceptee'], surplace: ['noir', 'p.mc.st.surplace'],
-      encourse: ['noir', 'p.mc.st.encourse'], terminee: ['jaune', 'p.mc.st.terminee'], payee: ['vert', 'p.mc.st.payee'], annulee: ['gris', 'p.mc.st.annulee']
+      encourse: ['noir', 'p.mc.st.encourse'], terminee: ['jaune', 'p.mc.st.terminee'], payee: ['vert', 'p.mc.st.payee'], remboursee: ['gris', 'p.mc.st.remboursee'], annulee: ['gris', 'p.mc.st.annulee']
     }[r.st];
-    var action = r.st === 'payee' ? { cle: 'p.mc.recu', go: r.go || 'mc-recu', recu: r.recu }
+    /* Une course remboursée reste une course payée : son montant et son reçu restent */
+    var payee = r.st === 'payee' || r.st === 'remboursee';
+    var action = payee ? { cle: 'p.mc.recu', go: r.go || 'mc-recu', recu: r.recu }
       : r.st === 'annulee' ? null
       : r.st === 'terminee' ? { cle: 'p.mc.payer', toast: 'proto.mcEcranExistant' }
       : { cle: 'p.mc.voir', toast: 'proto.mcEcranExistant' };
@@ -23,17 +26,17 @@
       ? '<span class="mc-efface">' + ic('info', 18) + '<span>' + c.t('p.mc.efface') + '</span></span>'
       : '<span class="mc-lieu"><i class="mc-pt" aria-hidden="true"></i><span><span class="mc-sr">' + c.t('p.mc.depart') + ' : </span>' + r.de + '</span></span>' +
         '<span class="mc-lieu"><i class="mc-pt fin" aria-hidden="true"></i><span><span class="mc-sr">' + c.t('p.mc.arrivee') + ' : </span>' + r.a + '</span></span>';
-    var note = r.st === 'terminee' ? '<span class="mc-note">' + c.t('p.mc.attente') + '</span>'
-      : r.par ? '<span class="mc-note">' + c.t('p.mc.ann.' + r.par) + '</span>' : '';
+    var note = r.par ? '<span class="mc-note">' + c.t('p.mc.ann.' + r.par) + '</span>' : '';
     var dedans = '<span class="mc-tete"><span class="mc-date">' + r.date + '</span><span class="badge ' + ST[0] + '">' + c.t(ST[1]) + '</span></span>' +
       lieux + note +
-      (action ? '<span class="mc-pied"><b class="mc-prix">' + (r.st === 'payee' ? ui.fcfa(r.prix) : '') + '</b><span class="mc-action">' + c.t(action.cle) + ic('suivant', 18) + '</span></span>' : '');
+      (action ? '<span class="mc-pied"><b class="mc-prix">' + (payee ? ui.fcfa(r.prix) : '') + '</b><span class="mc-action">' + c.t(action.cle) + ic('suivant', 18) + '</span></span>' : '');
     if (!action) return '<li><div class="mc-carte">' + dedans + '</div></li>';
     return '<li><button type="button" class="mc-carte" ' + (action.go ? (action.recu ? 'data-act="mcRecu" data-v="' + action.recu + '" ' : '') + 'data-go="' + action.go + '"' : 'data-toast="' + ui.esc(c.t(action.toast)) + '"') + '>' + dedans + '</button></li>';
   }
 
   var HISTORIQUE = [
     { st: 'payee', date: '23/10/2026 · 10:32', de: 'Boucotte, près de la pharmacie', a: 'Marché Saint-Maur', prix: 400, recu: 'r23' },
+    { st: 'remboursee', date: '22/10/2026 · 09:40', de: 'Gare routière', a: 'Boucotte, près de la pharmacie', prix: 500, recu: 'r22' },
     { st: 'annulee', date: '21/10/2026 · 18:05', de: 'Gare routière', a: 'Hôpital régional', par: 'chauffeur' },
     { st: 'payee', date: '19/10/2026 · 08:14', de: 'Marché Saint-Maur', a: 'Gare routière', prix: 500, recu: 'r19' },
     { st: 'annulee', date: '14/10/2026 · 12:47', de: 'Hôpital régional', a: 'Boucotte, près de la pharmacie', par: 'passager' },
@@ -47,6 +50,7 @@
   /* Un reçu par course payée : la carte touchée pose d.rcCourse, gardé par les étapes du reçu (chargement, erreur, réessai) */
   var RECUS = {
     r23: { num: 'R-DEMO-0042', date: '23/10/2026 · 10:42', de: 'Boucotte, près de la pharmacie', a: 'Marché Saint-Maur', prix: 500, reduc: 100, mode: 'Wave', ref: 'TEST-WAVE-000123' },
+    r22: { num: 'R-DEMO-0038', date: '22/10/2026 · 09:52', de: 'Gare routière', a: 'Boucotte, près de la pharmacie', prix: 500, mode: 'Wave', ref: 'TEST-WAVE-000117', remb: '22/10/2026' },
     r19: { num: 'R-DEMO-0031', date: '19/10/2026 · 08:25', de: 'Marché Saint-Maur', a: 'Gare routière', prix: 500 },
     ancien: { num: 'R-DEMO-0007', date: '12/08/2025 · 17:31', prix: 500 }
   };
@@ -68,13 +72,33 @@
       (titre ? '<h2 class="sous-titre">' + c.t(titre) + '</h2>' : '') + '<p class="texte">' + c.t(texte) + '</p>' + (bouton || '') + '</div>';
   }
 
+  /* ---------- Accueil provisoire de l'app livrée (home_screen.dart), avec le bouton « Mes courses » (choix 1 C) ----------
+     « Mes courses » est montré avec ou sans compte (l'écran propose alors de se connecter) ; « Compte » seulement connecté. */
+  function entrees(c, d) {
+    return btn(c, 'p.mc.titre', 'courses', 'btn-s', 'data-go="' + (d.mcCible || 'mc-liste') + '"') +
+      (d.mcSansCompte ? '' : btn(c, 'p.nav.compte', 'compte', 'btn-s', 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"'));
+  }
+
+  E.p_mc_accueil = function (c, d) {
+    if (d.mcAPayer) {
+      return ui.barreTel(c) + '<div class="p-plein p-mc-acc a-payer"><img class="mc-logo" src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU">' +
+        '<div class="mc-acc-bas"><h1 class="titre-page">' + c.t('p.wv.accTitre') + '</h1><p class="texte">' + c.t('p.wv.accTexte') + '</p>' +
+        '<div class="montant-du"><span>' + c.t('p.arr.du') + '</span><b>' + ui.fcfa(500) + '</b><small>Marché Saint-Maur</small></div>' +
+        btn(c, 'p.wv.accBouton', null, 'btn-p', 'data-toast="' + ui.esc(c.t('proto.mcEcranExistant')) + '"') + entrees(c, d) + '</div></div>';
+    }
+    return ui.barreTel(c) + '<div class="p-plein p-mc-acc"><div class="mc-acc-centre">' +
+      '<h1 class="mc-plaque"><img src="../logo/vectoriel/logo-fidju-complet.svg" alt="' + ui.esc(c.t('p.mc.acc.logo')) + '"></h1>' +
+      '<p class="mc-accroche">' + c.t('p.mc.acc.accroche') + '</p><p class="mc-statut">' + c.t('p.mc.acc.statut') + '</p>' +
+      entrees(c, d) + '<p class="mc-langue">' + c.t('p.mc.acc.langue') + '</p></div></div>';
+  };
+
   E.p_mc_liste = function (c, d) {
     var etat = d.mcEtat || null, corps = '';
     /* Sans réseau et sans liste gardée, le réessai ne montre aucune course : après une erreur il mène à l'état sans cache, sinon il y reste */
     var reessayer = btn(c, 'p.mc.reessayer', 'actualiser', 'btn-p', c.online ? 'data-go="mc-liste"'
       : etat === 'erreur' ? 'data-go="mc-hl"' : 'data-toast="' + ui.esc(c.t('p.mc.hl')) + '"');
     if (etat === 'chargement') corps = '<div class="mc-etat" role="status">' + ui.spinner(44) + '<p class="texte">' + c.t('p.mc.chargement') + '</p></div>';
-    else if (etat === 'vide') corps = vide(c, 'courses', 'jaune', 'p.mc.vide', 'p.mc.videTexte', btn(c, 'p.mc.commander', 'tricycle', 'btn-p', 'data-go="mc-accueil"'));
+    else if (etat === 'vide') corps = vide(c, 'courses', 'jaune', 'p.mc.vide', 'p.mc.videTexte', btn(c, 'p.mc.commander', 'tricycle', 'btn-p', 'data-toast="' + ui.esc(c.t('proto.mcCommande')) + '"'));
     else if (etat === 'visiteur' || etat === 'session') corps = vide(c, 'compte', 'jaune', null, etat === 'session' ? 'p.mc.session' : 'p.mc.visiteur', btn(c, 'p.mc.connexion', 'sms', 'btn-p', 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"'));
     else if (etat === 'refus') corps = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t('p.mc.refus') + '</span></p>';
     else if (etat === 'erreur') corps = '<p class="msg msg-err" role="alert">' + ic('erreur', 22) + '<span>' + c.t('p.mc.erreur') + '</span></p>' + reessayer;
@@ -84,8 +108,9 @@
       else if (etat === 'perime') corps = '<p class="msg mc-avert" role="status">' + ic('alerte', 22) + '<span>' + c.t('p.mc.perime') + '</span></p>' + btn(c, 'p.mc.reessayer', 'actualiser', 'btn-s', 'data-go="mc-liste"');
       corps += liste(c, d);
     }
-    return ui.barreTel(c) + '<div class="p-plein p-mc">' + LOGO + '<h1 class="titre-page">' + c.t('p.mc.titre') + '</h1>' + corps + '</div>' +
-      ui.nav(c, 'courses', { accueil: 'mc-accueil' });
+    /* Pas de barre basse : on arrive de l'accueil par un bouton, on y revient par « Retour » */
+    return ui.barreTel(c) + '<div class="p-plein p-mc"><div class="mc-entete"><button type="button" class="pastille mc-retour" data-go="' + (d.mcRetour || 'mc-accueil') + '">' + ic('retour', 22) + '<span>' + c.t('p.mc.retour') + '</span></button>' + LOGO + '</div>' +
+      '<h1 class="titre-page">' + c.t('p.mc.titre') + '</h1>' + corps + '</div>';
   };
 
   /* ---------- Reçu : écran de l'app livrée (receipt_screen.dart et envoi par SMS de la PR #889), ouvert depuis la liste ---------- */
@@ -103,6 +128,7 @@
       var paye = ui.fcfa(r.prix - (r.reduc || 0));
       lignes.push([c.t('p.recu.paye'), '<b class="recu-paye">' + paye + '</b>'], [c.t('p.recu.mode'), r.mode || c.t('p.pay.especes')]);
       if (r.ref) lignes.push([c.t('p.recu.ref'), r.ref]);
+      if (r.remb) lignes.push([c.t('p.rb.ligne', { le: r.remb }), paye]);
       corps = (c.online
         ? '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.mc.r.paye') + '</b></div></div>'
         : '<p class="msg msg-hl" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('p.mc.r.hlGarde') + '</span></p>') +
