@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.39.0
+  version: 3.40.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -6224,7 +6224,11 @@ paths:
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
         Un succès reçu pour un paiement déjà annulé (passage en espèces, ou déclaration par le QR
         fixe du marchand depuis 3.21.0, ADR 0082) ou expiré n'est jamais ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
-        rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
+        rapprochement par le support, qui peut le rembourser (`createRefund`). Un succès annoncé
+        pour un autre montant ou une autre devise que le paiement n'est pas appliqué, mais le
+        paiement est aussi mis en rapprochement (un débit est possible). La mise en rapprochement
+        se lit dans `Payment.reconciliationRequiredAt` et la liste
+        `listPaymentsRequiringReconciliation` (depuis 3.40.0). Si l'API marchande
         Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
         remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.37.0) passe `SUCCEEDED` et
         son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
@@ -6360,6 +6364,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UnpaidRidePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/payments/reconciliation-required:
+    get:
+      tags: [payment]
+      operationId: listPaymentsRequiringReconciliation
+      summary: Paiements à rapprocher
+      description: |
+        Liste des paiements mis en rapprochement par le cœur (`Payment.reconciliationRequiredAt`
+        renseigné ; L1-PAY-02, depuis 3.40.0), pour le rapprochement avec le relevé Wave du
+        compte marchand et, s'il y a lieu, le remboursement (`createRefund`, L1-PAY-03). C'est le
+        signalement au back-office de L1-PAY-02 : « Étant donné une course déjà payée en espèces,
+        quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est
+        enregistré et la course est signalée au back-office pour remboursement ; elle n'est jamais
+        ignorée. » Les cas mis en rapprochement sont décrits dans
+        `Payment.reconciliationRequiredAt`.
+
+        **Contenu.** Chaque élément est l'objet `Payment` dans la vue de l'appelant, avec
+        `reconciliationRequiredAt`, `rideId`, `status`, `amountXof`, `providerReference`,
+        `refundedAmountXof` et `pendingRefundAmountXof`. Les autres paiements de la course (par
+        exemple l'encaissement en espèces qui l'a payée) se lisent par `listRidePayments`, la
+        course par `getRide`. Aucune donnée du compte Wave du passager (numéro, nom, solde) : le
+        cœur n'en conserve aucune.
+
+        **Tri** : `reconciliationRequiredAt` croissante (les plus anciens d'abord), puis `id`
+        croissant ; pagination par curseur sur ce couple. L'heure est celle de la première mise en
+        rapprochement et ne change plus (question 154 de `docs/api/README.md`) : un paiement ne
+        change pas de place d'une page à l'autre.
+
+        **Durée dans la liste** (question 153 de `docs/api/README.md`, option A appliquée sans
+        décision écrite) : un paiement mis en rapprochement y reste, remboursé ou non. La liste
+        est un registre, sans état « rapproché » ni opération pour en sortir. Le support distingue
+        un paiement déjà remboursé (`refundedAmountXof` supérieur à 0) ou en cours de
+        remboursement (`pendingRefundAmountXof` supérieur à 0) d'un paiement encore à traiter.
+        Qui rapproche et à quelle fréquence (ADR 0081, question 3), et le sort d'un double
+        paiement présumé que le relevé ne confirme pas (question 80) ne sont pas fixés.
+
+        **Filtres** : `from` et `to` bornent `reconciliationRequiredAt` (borne basse incluse,
+        borne haute exclue), comme les autres listes du contrat.
+
+        **Signalement en direct** (question 155 de `docs/api/README.md`, option A appliquée sans
+        décision écrite) : aucune alerte ni aucun message WebSocket n'annonce une mise en
+        rapprochement ; le back-office relit cette liste.
+
+        **Rôles** (question 152, option A appliquée sans décision écrite) : `SUPPORT` et `ADMIN`,
+        les rôles qui remboursent (`createRefund`). Tout autre rôle : `403 FORBIDDEN`.
+
+        Hors de cette liste : les déclarations par le QR fixe du marchand, que le cœur ne met
+        jamais en rapprochement (liste de rapprochement des déclarations : question 85), et les
+        notifications de Wave qui ne désignent aucun paiement connu (question 158).
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de paiements à rapprocher.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -11439,7 +11510,8 @@ components:
 
         Un paiement passe de `PENDING` à l'un des autres statuts. Ensuite, seule une confirmation
         tardive du fournisseur fait passer un paiement mobile `CANCELLED` ou `EXPIRED` à
-        `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser.
+        `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser
+        (`Payment.reconciliationRequiredAt`, `listPaymentsRequiringReconciliation`, depuis 3.40.0).
         Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`,
         `pendingRefundAmountXof`).
         Chaque modification fait avancer `Payment.revision`. Une nouvelle tentative crée un
@@ -11482,7 +11554,9 @@ components:
             à sa création : jamais une séquence globale. Il augmente strictement à chaque
             modification enregistrée du paiement, quel que soit son statut : changement de statut,
             y compris la confirmation tardive par le fournisseur d'un paiement déjà `CANCELLED` ou
-            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), remboursement demandé, réussi
+            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), première mise en
+            rapprochement sans changement de statut (`reconciliationRequiredAt`, depuis 3.40.0),
+            remboursement demandé, réussi
             ou refusé qui modifie `pendingRefundAmountXof` ou `refundedAmountXof`. Il est
             indépendant de `Ride.revision`.
             Le client ne compare que l'ordre : un état de paiement remplace l'état connu du même
@@ -11595,6 +11669,51 @@ components:
         failureReason:
           type: [string, 'null']
           description: Motif lisible d'échec, sans donnée sensible.
+        reconciliationRequiredAt:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: |
+            Heure (UTC, horloge du serveur) à laquelle le cœur a mis ce paiement en rapprochement
+            pour le support (L1-PAY-02 ; ADR 0009 ; ADR 0082, décision 2 ; depuis 3.40.0) ; `null`
+            pour un paiement jamais mis en rapprochement. En lecture seule : aucune opération du
+            contrat ne la pose, ne la change ni ne l'efface.
+
+            **Quand le cœur la pose**, sur la notification serveur de Wave (`receiveWaveWebhook`),
+            pour un paiement Wave en ligne (`channel` à `ONLINE_CHECKOUT`) :
+            - succès confirmé pour un paiement sorti de l'attente (`CANCELLED` après un encaissement
+              en espèces ou une déclaration par le QR fixe du marchand, `EXPIRED`) : le paiement
+              passe `SUCCEEDED` et la course, déjà `PAYEE`, ne change pas (`PaymentStatus`). C'est
+              le cas « course déjà payée en espèces » de L1-PAY-02 ;
+            - succès confirmé pour un paiement encore `PENDING` dont la course n'a pas pu passer
+              `PAYEE` (course déjà payée par un autre paiement) : le paiement passe `SUCCEEDED` ;
+            - succès annoncé pour un autre montant ou une autre devise que le paiement : rien n'est
+              appliqué (statut, course et montant inchangés), mais un débit est possible.
+
+            Un paiement `SUCCEEDED` qui porte cette heure peut donc être un double paiement
+            présumé, à rapprocher avec le relevé Wave du compte marchand avant tout remboursement
+            (`createRefund` ; ADR 0082, décision 2) ; un paiement d'un autre statut qui la porte est
+            un succès annoncé à un autre montant, qui ne se rembourse pas par `createRefund`
+            (`409 REFUND_NOT_ALLOWED`). Le sort d'un double paiement présumé que le relevé ne
+            confirme pas n'est pas fixé (question 80 de `docs/api/README.md`).
+
+            **Première mise en rapprochement** (question 154 de `docs/api/README.md`, option A
+            appliquée sans décision écrite) : l'heure est celle de la première mise en
+            rapprochement ; une cause suivante sur le même paiement (par exemple un succès au bon
+            montant après un succès annoncé à un autre montant) ne la change pas. Sa pose fait
+            avancer `revision`, comme toute modification enregistrée du paiement ; aucun message
+            WebSocket n'est émis pour la seule pose (`docs/api/websocket.md`, section 3.4).
+
+            **Rôles** (question 152 de `docs/api/README.md`, option A appliquée sans décision
+            écrite) : rendu seulement au support (`SUPPORT`) et à l'administrateur (`ADMIN`), les
+            rôles qui remboursent (`createRefund`), quelle que soit l'opération qui rend le
+            paiement (`getPayment`, `listRidePayments`, `lastPayment` de `listUnpaidRides`,
+            `listPaymentsRequiringReconciliation`). Absent pour le passager (`PASSENGER`), le
+            chauffeur (`DRIVER`), l'opérateur (`OPERATOR`) et le gestionnaire de flotte
+            (`FLEET_MANAGER`), et de l'objet `data.payment` de tout message WebSocket, quel que soit
+            l'abonné. Le client traite un champ absent comme `null` ; son absence dans un message
+            n'efface pas la valeur reçue par REST pour le même paiement. Le champ ne porte aucune
+            donnée du compte Wave du passager.
         recordedBy:
           oneOf:
             - $ref: '#/components/schemas/Actor'
