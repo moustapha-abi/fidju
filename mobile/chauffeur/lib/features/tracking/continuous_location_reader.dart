@@ -18,15 +18,12 @@ import 'location_updates.dart';
 class ContinuousLocationReader implements LocationReader, LocationUpdates {
   /// Crée le lecteur. [elapsed] rend un temps qui ne recule jamais (remplaçable en test).
   ContinuousLocationReader({
-    required LocationReader inner,
-    required Stream<LocationFix> Function() openUpdates,
-    required Future<bool> Function() serviceEnabled,
+    required this._inner,
+    required this._openUpdates,
+    required this._serviceEnabled,
     Duration Function()? elapsed,
     this.maxFixAge = const Duration(seconds: 4),
-  }) : _inner = inner,
-       _openUpdates = openUpdates,
-       _serviceEnabled = serviceEnabled,
-       _elapsed = elapsed ?? _stopwatchElapsed();
+  }) : _elapsed = elapsed ?? _stopwatchElapsed();
 
   static Duration Function() _stopwatchElapsed() {
     final Stopwatch watch = Stopwatch()..start();
