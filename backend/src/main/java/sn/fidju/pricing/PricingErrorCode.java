@@ -19,7 +19,11 @@ enum PricingErrorCode {
     /** 422 : départ ou arrivée hors de la zone de service. */
     OUTSIDE_SERVICE_AREA(422, "Hors de la zone de service"),
     /** 422 : code promotionnel inconnu, inactif ou hors de sa période de validité. */
-    PROMO_CODE_INVALID(422, "Code promotionnel invalide");
+    PROMO_CODE_INVALID(422, "Code promotionnel invalide"),
+    /** 422 : nombre total d'usages du code atteint. */
+    PROMO_CODE_EXHAUSTED(422, "Code promotionnel épuisé"),
+    /** 422 : nombre d'usages du code atteint pour ce passager. */
+    PROMO_CODE_PASSENGER_LIMIT_REACHED(422, "Code promotionnel déjà utilisé");
 
     private final int httpStatus;
     private final String title;

@@ -294,10 +294,10 @@ class PromoCodeApiIntegrationTests {
     }
 
     @Test
-    void theApplicationRoleCannotRewriteTheCodeOrItsUsages() throws Exception {
+    void theApplicationRoleCannotRewriteTheCodeOrItsAuthorship() throws Exception {
         create("GARDE-27");
 
-        for (String assignment : List.of("code = 'AUTRE'", "first_used_at = NULL", "usage_count = 0")) {
+        for (String assignment : List.of("code = 'AUTRE'", "discount_type = 'PERCENTAGE'", "created_at = now()")) {
             assertThatThrownBy(() -> jdbc.update("UPDATE fidju.promo_codes SET " + assignment))
                     .hasStackTraceContaining("permission denied");
         }

@@ -27,7 +27,8 @@ class EstimateRepository {
     private static final String COLUMNS = "id, fare_id, price_xof, discount_xof, amount_due_xof,"
             + " ST_Y(pickup::geometry) AS pickup_lat, ST_X(pickup::geometry) AS pickup_lng,"
             + " ST_Y(dropoff::geometry) AS dropoff_lat, ST_X(dropoff::geometry) AS dropoff_lng,"
-            + " created_by_user_id, created_by_role, customer_phone, created_at, expires_at";
+            + " created_by_user_id, created_by_role, customer_phone, created_at, expires_at, promo_code_id,"
+            + " (SELECT code FROM promo_codes WHERE promo_codes.id = price_estimates.promo_code_id) AS promo_code";
 
     private final JdbcTemplate jdbc;
 
@@ -38,8 +39,9 @@ class EstimateRepository {
     void insert(StoredEstimate estimate) {
         jdbc.update(
                 "INSERT INTO price_estimates (id, fare_id, price_xof, discount_xof, amount_due_xof, pickup, dropoff,"
-                        + " created_by_user_id, created_by_role, customer_phone, created_at, expires_at)"
-                        + " VALUES (?, ?, ?, ?, ?, " + POINT_PARAM + ", " + POINT_PARAM + ", ?, ?, ?, ?, ?)",
+                        + " created_by_user_id, created_by_role, customer_phone, created_at, expires_at,"
+                        + " promo_code_id)"
+                        + " VALUES (?, ?, ?, ?, ?, " + POINT_PARAM + ", " + POINT_PARAM + ", ?, ?, ?, ?, ?, ?)",
                 estimate.id(),
                 estimate.fareId(),
                 estimate.priceXof(),
@@ -53,7 +55,8 @@ class EstimateRepository {
                 estimate.createdByRole().name(),
                 estimate.customerPhone() == null ? null : estimate.customerPhone().value(),
                 utc(estimate.createdAt()),
-                utc(estimate.expiresAt()));
+                utc(estimate.expiresAt()),
+                estimate.promo() == null ? null : estimate.promo().id());
     }
 
     Optional<StoredEstimate> findById(UUID id) {
@@ -63,6 +66,7 @@ class EstimateRepository {
 
     private StoredEstimate estimate(ResultSet rs, int row) throws SQLException {
         String phone = rs.getString("customer_phone");
+        UUID promoCodeId = rs.getObject("promo_code_id", UUID.class);
         return new StoredEstimate(
                 rs.getObject("id", UUID.class),
                 rs.getObject("fare_id", UUID.class),
@@ -75,7 +79,8 @@ class EstimateRepository {
                 EstimateRequesterRole.valueOf(rs.getString("created_by_role")),
                 phone == null ? null : PhoneNumber.of(phone),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("expires_at", OffsetDateTime.class).toInstant());
+                rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                promoCodeId == null ? null : new StoredEstimate.Promo(promoCodeId, rs.getString("promo_code")));
     }
 
     private static OffsetDateTime utc(Instant instant) {
