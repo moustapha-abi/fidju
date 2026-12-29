@@ -1,4 +1,4 @@
-/* Contenus du volet du dossier chauffeur : ajout d'une pièce. */
+/* Contenus du volet du dossier chauffeur : ajout, modification et suppression d'une pièce. */
 
 :host {
   display: block;
@@ -60,6 +60,13 @@
 
 .file-box .btn {
   flex: none;
+}
+
+/* Saisie verrouillée : envoi en cours ou demande non confirmée. */
+.field-input[readonly],
+.field-input[readonly]:focus {
+  background: var(--fj-disabled-bg);
+  color: var(--fj-text-secondary);
 }
 
 .sending {
