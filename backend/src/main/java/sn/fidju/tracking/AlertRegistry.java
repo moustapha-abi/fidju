@@ -2,6 +2,7 @@ package sn.fidju.tracking;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import sn.fidju.account.Role;
@@ -52,6 +53,17 @@ public interface AlertRegistry {
      * @param safetyAlertId alerte {@code SAFETY} arrivée
      */
     void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId);
+
+    /**
+     * Détache le compte d'un passager des alertes {@code SAFETY}, à l'échéance de la suppression de son compte
+     * (L1-ACC-03), quel que soit leur statut : {@code passenger_id} effacé et, pour une alerte qu'il a déclenchée,
+     * auteur remplacé par un identifiant aléatoire (rôle gardé). L'alerte, sa course, sa position et son suivi restent.
+     * Dans les réponses mémorisées de {@code acknowledgeAlert} de ces alertes, le passager et son identifiant d'auteur
+     * sont retirés. Aucun message n'est publié. Dans la transaction de l'appelant ; sans effet si c'est déjà fait.
+     *
+     * @return les identifiants des alertes détachées par cet appel
+     */
+    List<UUID> detachPassenger(UUID passengerId);
 
     /**
      * Déclenchement d'une alerte de sécurité, contrôlé par le module {@code safety} (course active, appartenance de

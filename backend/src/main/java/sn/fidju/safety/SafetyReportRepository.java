@@ -10,9 +10,10 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Table {@code ride_reports} (V49) : écriture d'un signalement. Un signalement est écrit une fois et jamais modifié
- * ({@code fidju_app} n'a pas le droit {@code UPDATE}, {@code afterMigrate.sql}). Aucun journal : la description est un
- * texte libre sur une personne.
+ * Table {@code ride_reports} (V49) : écriture d'un signalement. Un signalement est écrit une fois ; seul l'effacement
+ * d'un compte passager ({@link SafetyPassengerDataEraser}) détache ensuite son auteur ({@code fidju_app} n'a le droit
+ * {@code UPDATE} que sur cette colonne, {@code afterMigrate.sql}). Aucun journal : la description est un texte libre sur
+ * une personne.
  */
 @Repository
 class SafetyReportRepository {

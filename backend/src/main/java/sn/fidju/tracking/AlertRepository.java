@@ -102,6 +102,14 @@ class AlertRepository {
             + " CAST(:createdAt AS timestamptz), CAST(:raisedById AS uuid), :raisedByRole,"
             + " CAST(:passengerId AS uuid))";
 
+    /** Auteur passager remplacé, jamais effacé : une alerte {@code SAFETY} a toujours un auteur (V31). */
+    static final String DETACH_PASSENGER = "UPDATE alerts SET passenger_id = NULL,"
+            + " raised_by_id = CASE WHEN raised_by_id = CAST(:passengerId AS uuid) THEN gen_random_uuid()"
+            + " ELSE raised_by_id END"
+            + " WHERE type = 'SAFETY' AND (passenger_id = CAST(:passengerId AS uuid)"
+            + " OR raised_by_id = CAST(:passengerId AS uuid))"
+            + " RETURNING id";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     AlertRepository(NamedParameterJdbcTemplate jdbc) {
@@ -346,6 +354,11 @@ class AlertRepository {
         public String toString() {
             return "NewSafetyAlert[id=" + id + ", rideId=" + rideId + ", coordonnées masquées]";
         }
+    }
+
+    /** Détache le compte du passager des alertes {@code SAFETY} et rend les alertes modifiées (L1-ACC-03). */
+    List<UUID> detachPassenger(UUID passengerId) {
+        return jdbc.queryForList(DETACH_PASSENGER, new MapSqlParameterSource("passengerId", passengerId), UUID.class);
     }
 
     /** Crée l'alerte {@code SAFETY}, ouverte. */
