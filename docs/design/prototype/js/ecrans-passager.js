@@ -62,7 +62,7 @@
       '<button type="button" class="repere" data-act="dest" data-v="gare" data-go="prix">' + ic('gare', 20) + '<span>' + c.t('p.rep.gare') + '</span></button>' +
       '<button type="button" class="repere" data-act="dest" data-v="hopital" data-go="prix">' + ic('hopital', 20) + '<span>' + c.t('p.rep.hopital') + '</span></button>' +
       '<button type="button" class="repere" data-act="dest" data-v="maison" data-go="prix">' + ic('maison', 20) + '<span>' + c.t('p.rep.maison') + '</span></button>' +
-      '</div></section>' + ui.nav(c, 'accueil', d.lienCompte ? { compte: d.lienCompte } : null);
+      '</div></section>' + ui.nav(c, 'accueil', d.lienCompte || d.lienCourses ? { compte: d.lienCompte, courses: d.lienCourses } : null);
   };
 
   /* Écran 1 (variante) — recherche d'une destination */

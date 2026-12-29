@@ -1,0 +1,29 @@
+/* Onglet « Mes courses » et reçu ouvert depuis la liste (L1-PAY-04, proposition 79) */
+.p-mc { top: 52px; bottom: 84px; padding: 4px 16px 14px; gap: 10px; }
+.p-mc > *, .mc-recu-zone > * { flex-shrink: 0; }
+.mc-logo { width: 140px; height: auto; align-self: flex-start; }
+.p-mc .titre-page, .mc-recu-zone .titre-page { margin: 0; }
+.mc-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mc-carte { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 14px; border-radius: 18px; border: 1.5px solid var(--gris-300); background: var(--blanc); text-align: left; font: inherit; color: var(--noir); }
+button.mc-carte:hover { border-color: var(--noir); }
+.mc-tete, .mc-pied { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.mc-date { font-size: 14px; font-weight: 600; color: var(--gris-600); }
+.mc-carte .badge { font-size: 13px; height: auto; min-height: 24px; white-space: normal; }
+.mc-lieu, .mc-efface { display: flex; align-items: baseline; gap: 10px; font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.mc-efface { align-items: center; font-weight: 500; color: var(--gris-600); font-size: 14.5px; }
+.mc-pt { width: 9px; height: 9px; border-radius: 50%; border: 2.5px solid var(--noir); flex: none; }
+.mc-pt.fin { border-radius: 2px; background: var(--noir); }
+.mc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mc-note { font-size: 14px; color: var(--gris-800); }
+.mc-pied { min-height: 28px; }
+.mc-prix { font-size: 18px; font-weight: 800; }
+.mc-action { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 15px; font-weight: 700; }
+.mc-etat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; flex: 1 0 auto; text-align: center; padding: 24px 4px; }
+.mc-etat .btn { width: 100%; }
+.mc-raison { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--gris-600); }
+.mc-raison.centre { justify-content: center; min-height: 52px; }
+.mc-avert { background: var(--jaune-clair); color: var(--noir); }
+.p-mc .msg, .mc-recu-zone .msg { margin: 0; }
+.p-mc-recu { padding: 56px 16px 24px; gap: 10px; overflow: hidden; }
+.mc-recu-zone { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.mc-recu-pied { display: flex; flex-direction: column; gap: 8px; flex: none; }
