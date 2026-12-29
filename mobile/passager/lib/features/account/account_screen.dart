@@ -81,26 +81,7 @@ class AccountScreen extends ConsumerWidget {
                       color: FidjuColors.gray50,
                       borderRadius: BorderRadius.circular(FidjuRadii.field),
                     ),
-                    child: Row(
-                      children: <Widget>[
-                        const ExcludeSemantics(
-                          child: Icon(Icons.phone_outlined, color: FidjuColors.black),
-                        ),
-                        const SizedBox(width: FidjuSpacing.lg),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                l10n.accountNumberLabel,
-                                style: text.bodySmall?.copyWith(color: FidjuColors.gray600),
-                              ),
-                              Text(formatAccountNumber(number), style: text.titleLarge),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _NumberCard(number: formatAccountNumber(number)),
                   ),
                 ),
               ],
@@ -140,6 +121,50 @@ class AccountScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Icône, libellé et numéro. En grand texte, l'icône passe au-dessus (maquette) ; le numéro tient
+/// toujours sur une ligne, réduit au besoin plutôt que coupé entre deux chiffres.
+class _NumberCard extends StatelessWidget {
+  const _NumberCard({required this.number});
+
+  final String number;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
+    final bool stacked = MediaQuery.textScalerOf(context).scale(10) > 15;
+    const Widget icon = ExcludeSemantics(
+      child: Icon(Icons.phone_outlined, color: FidjuColors.black),
+    );
+    final Widget details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          AppLocalizations.of(context).accountNumberLabel,
+          style: text.bodySmall?.copyWith(color: FidjuColors.gray600),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(number, style: text.titleLarge),
+        ),
+      ],
+    );
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[icon, const SizedBox(height: FidjuSpacing.sm), details],
+      );
+    }
+    return Row(
+      children: <Widget>[
+        icon,
+        const SizedBox(width: FidjuSpacing.lg),
+        Expanded(child: details),
+      ],
     );
   }
 }
