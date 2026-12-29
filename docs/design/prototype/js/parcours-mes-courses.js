@@ -12,7 +12,10 @@
     for (k in o) r[k] = o[k];
     return r;
   }
-  var R = { rcEtat: null, rcAncien: false };
+  /* rcCourse (reçu choisi dans la liste) n'est pas remis à zéro : le réessai relit le reçu de la même course */
+  var R = { rcEtat: null };
+  /* Carte d'une course payée touchée : son reçu (app.js, window.ACTS_EXT) */
+  (window.ACTS_EXT = window.ACTS_EXT || {}).mcRecu = function (v, d) { d.rcCourse = v; };
 
   window.PARCOURS.push({
     id: 'p16', num: 16, titre: 'Mes courses et reçu', acteur: 'Passager', appareils: ['pas'],
@@ -60,10 +63,10 @@
             { label: 'Erreur du serveur', go: 'mc-recu-erreur', erreur: true },
             { label: 'Course anonymisée', go: 'mc-recu-ancien' }
           ] }),
-      'mc-recu-chargement': e('p_mc_recu', 'Reçu : chargement', 'Première lecture du reçu.', { rcEtat: 'chargement', rcAncien: false }, { evt: { label: 'Le reçu arrive', go: 'mc-recu' } }),
-      'mc-recu-hl': e('p_mc_recu', 'Reçu : sans réseau', 'Ce reçu n’a jamais été chargé sur ce téléphone.', { rcEtat: 'nonCharge', rcAncien: false }),
-      'mc-recu-erreur': e('p_mc_recu', 'Reçu : erreur', 'Le serveur ne répond pas.', { rcEtat: 'erreur', rcAncien: false }),
-      'mc-recu-ancien': e('p_mc_recu', 'Reçu d’une course anonymisée', 'Départ et arrivée absents du reçu (ADR 0063) : les deux lignes sont omises.', { rcEtat: null, rcAncien: true })
+      'mc-recu-chargement': e('p_mc_recu', 'Reçu : chargement', 'Première lecture du reçu.', { rcEtat: 'chargement' }, { evt: { label: 'Le reçu arrive', go: 'mc-recu' } }),
+      'mc-recu-hl': e('p_mc_recu', 'Reçu : sans réseau', 'Ce reçu n’a jamais été chargé sur ce téléphone.', { rcEtat: 'nonCharge' }),
+      'mc-recu-erreur': e('p_mc_recu', 'Reçu : erreur', 'Le serveur ne répond pas.', { rcEtat: 'erreur' }),
+      'mc-recu-ancien': e('p_mc_recu', 'Reçu d’une course anonymisée', 'Départ et arrivée absents du reçu (ADR 0063) : les deux lignes sont omises.', { rcEtat: null, rcCourse: 'ancien' })
     }
   });
 })();
