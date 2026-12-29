@@ -121,6 +121,17 @@ Captures des golden tests : `docs/design/captures/2026-12-17-passager-noter-cour
 
 Captures des golden tests : `docs/design/captures/2026-12-18-passager-alerte-hors-reseau/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/alert/alert_queue_captures_test.dart`).
 
+## Suppression du compte (L1-ACC-03)
+
+Accueil, « Compte » (passager connecté), « Supprimer mon compte », confirmation, résultat. Code : `lib/features/account/`.
+
+- `getAccountDeletionTerms` à l'ouverture de la confirmation ; durée `null` ou illisible : texte sans durée.
+- `requestMyAccountDeletion` en appel direct, jamais en file locale (question 111, option A). Clé d'idempotence gardée en mémoire et réutilisée au renvoi.
+- « Compte supprimé » seulement sur `202`. Jetons, dernier compte connu et file locale du compte sont alors effacés.
+- Réponse non reçue puis fin de session : mêmes effacements, retour à l'écran du numéro, sans « Compte supprimé ».
+
+Captures des golden tests : `docs/design/captures/2026-12-29-passager-suppression-compte-app/` (360 × 800 dp, densité 2).
+
 ## Notifications push (L1-NOT-01)
 
 L'app enregistre le jeton Firebase Cloud Messaging de l'installation après la connexion du passager (`registerPushDevice`) et à chaque nouveau jeton, seulement si les notifications sont autorisées. Elle le retire (`unregisterPushDevice`) à la déconnexion et quand l'autorisation est retirée. Si le cœur ferme la session, le jeton est invalidé sur le téléphone. L'autorisation n'est demandée que si elle ne l'a jamais été. La réception des notifications n'est pas encore faite.

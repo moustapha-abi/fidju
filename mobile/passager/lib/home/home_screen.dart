@@ -1,6 +1,9 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../features/account/account_routes.dart';
 import '../features/alert/alert_status_strip.dart';
 import '../l10n/generated/app_localizations.dart';
 
@@ -62,6 +65,27 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+                // Entrée du compte, pour un passager connecté (L1-ACC-03).
+                Consumer(
+                  builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                    final bool signedIn = ref.watch(
+                      sessionControllerProvider.select(
+                        (AsyncValue<SessionState> s) => s.value is SessionSignedIn,
+                      ),
+                    );
+                    if (!signedIn) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: FidjuButton(
+                        key: const ValueKey<String>('account-open'),
+                        label: l10n.accountTitle,
+                        icon: Icons.person_outline,
+                        variant: FidjuButtonVariant.secondary,
+                        onPressed: () => context.push(accountRoutePath),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 24),
                 Text(

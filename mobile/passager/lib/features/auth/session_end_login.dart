@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../app_router.dart';
 import '../../core/router_locations.dart';
+import '../account/account_deletion_controller.dart';
+import '../account/account_routes.dart';
 import '../cancel/cancel_route.dart';
 import '../ride/order/order_controller.dart';
 import '../ride/tracking/tracking_route.dart';
@@ -69,6 +71,8 @@ void _openLogin(Ref ref) {
   if (!ref.mounted) return;
   // La session a pu être reprise (ou finir autrement) pendant l'attente.
   if (!_opensLogin(ref.read(sessionControllerProvider).value)) return;
+  // La suppression du compte décide elle-même de l'écran à montrer (L1-ACC-03).
+  if (ref.read(accountDeletionProvider.notifier).ownsSessionEnd) return;
   final GoRouter router = ref.read(appRouterProvider);
   final List<String> paths = openPaths(router);
   if (paths.isEmpty) {
@@ -89,5 +93,9 @@ void _openLogin(Ref ref) {
 }
 
 /// Route à rejoindre après la connexion : l'écran courant, sauf l'annulation, qui ne
-/// vit qu'au-dessus du suivi.
-String _returnPathFor(String current) => current == cancelRoutePath ? trackingRoutePath : current;
+/// vit qu'au-dessus du suivi, et la suppression du compte, qui ramène à « Compte ».
+String _returnPathFor(String current) => switch (current) {
+  cancelRoutePath => trackingRoutePath,
+  accountDeletionRoutePath => accountRoutePath,
+  _ => current,
+};

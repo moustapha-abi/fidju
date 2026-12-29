@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_router.dart';
+import 'features/account/account_deletion_guard.dart';
 import 'features/auth/session_end_login.dart';
 import 'features/auth/session_opening.dart';
 import 'features/push/push_registration.dart';
@@ -21,6 +22,9 @@ class PassagerApp extends ConsumerWidget {
     // Course en cours retrouvée à l'ouverture d'une session : ouvre le suivi (L1-RID-01,
     // L1-RID-04, L1-ACC-01).
     ref.watch(rideRecoveryProvider);
+    // Suppression du compte : session prise en compte écran ouvert ou non (L1-ACC-03). Avant
+    // l'ouverture automatique de l'écran du numéro.
+    ref.watch(accountDeletionGuardProvider);
     // Session renouvelée à l'ouverture de l'app et à chaque retour au premier plan, écran du
     // numéro ouvert quand elle prend fin (L1-ACC-01, ADR 0086).
     ref.watch(sessionOpeningProvider);

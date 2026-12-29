@@ -12,6 +12,7 @@ import 'package:passager/core/api_providers.dart';
 import 'package:passager/core/outbox_config.dart';
 import 'package:passager/core/outbox_wiring.dart';
 import 'package:passager/data/local/local_databases.dart';
+import 'package:passager/features/account/account_local_wipe.dart';
 import 'package:passager/features/alert/alert_controller.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
@@ -656,6 +657,24 @@ void main() {
       expect(phone.alertCalls, hasLength(1));
       expect(_key(phone.alertCalls.single), key);
       expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $renewed');
+      expect(await phone.store.all(), isEmpty);
+    });
+  });
+
+  group('suppression du compte (L1-ACC-03)', () {
+    test('l\'effacement vide la file du compte, actions mises à l\'écart comprises', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      await phone.session.endBecause(SessionEndReason.accountDisabled);
+      await settle();
+      expect((await phone.store.all()).single.isolated, isTrue);
+
+      await c.read(accountLocalWipeProvider)(_userA);
+      await settle();
+
       expect(await phone.store.all(), isEmpty);
     });
   });
