@@ -52,3 +52,8 @@
 .empty .btn {
   margin-top: 8px;
 }
+
+/* Sans réseau : titre sur sa propre ligne (la confirmation d'ajout garde le sien en ligne). */
+.offline-banner strong {
+  display: block;
+}

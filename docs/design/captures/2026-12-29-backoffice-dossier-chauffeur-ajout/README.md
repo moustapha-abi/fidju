@@ -19,6 +19,7 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 | `11-dossier-piece-ajoutee` | Confirmation d'ajout |
 | `12-piece-introuvable` | Pièce supprimée entre-temps, avertissement jaune clair |
 | `13-dossier-sans-reseau` | Réseau coupé après la lecture |
+| `14-envoi-en-attente-sans-reseau` | Envoi non confirmé puis réseau coupé : renvoi et actualisation inactifs |
 
 Contrôles du script : aucun débordement horizontal, boutons et champs d'au moins 48 px, aucune clé non traduite, aucune erreur de console autre que les réponses simulées.
 

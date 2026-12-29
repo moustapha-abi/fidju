@@ -28,6 +28,15 @@
       </p>
     </div>
 
+    @if (!online()) {
+      <div class="alert alert-info" role="status" data-testid="resend-offline">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.f.horsReseauRenvoi' | translate }}
+        </p>
+      </div>
+    }
+
     <dl class="recap">
       <div>
         <dt>{{ 'bo.dc.colPiece' | translate }}</dt>
@@ -64,7 +73,8 @@
         <button
           type="button"
           class="btn btn-secondary"
-          [disabled]="saving()"
+          data-testid="upload-refresh"
+          [disabled]="saving() || !online()"
           (click)="refresh.emit()"
         >
           {{ 'bo.dc.f.actualiser' | translate }}

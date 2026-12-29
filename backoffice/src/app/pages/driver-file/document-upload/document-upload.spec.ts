@@ -187,6 +187,29 @@ describe('Ajout d’une pièce', () => {
     retry.flush(driverDocument());
   });
 
+  it('sans réseau, garde la demande et désactive le renvoi et l’actualisation', async () => {
+    await open();
+    await send();
+    http.expectOne(URL).error(new ProgressEvent('error'));
+    fixture.componentRef.setInput('online', false);
+    await fixture.whenStable();
+
+    expect(find('[data-testid="resend-offline"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Pas de réseau Le renvoi n’est pas possible. La demande est gardée tant que ce volet reste ouvert.',
+    );
+    const refresh = find<HTMLButtonElement>('[data-testid="upload-refresh"]')!;
+    expect(resendButton().disabled).toBe(true);
+    expect(refresh.disabled).toBe(true);
+    resendButton().click();
+    http.expectNone(URL);
+
+    fixture.componentRef.setInput('online', true);
+    await fixture.whenStable();
+    expect(find('[data-testid="resend-offline"]')).toBeNull();
+    expect(resendButton().disabled).toBe(false);
+    expect(refresh.disabled).toBe(false);
+  });
+
   it('montre le refus du fichier par le serveur, avec une nouvelle clé ensuite', async () => {
     await open();
     await send();
