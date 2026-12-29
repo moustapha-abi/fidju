@@ -49,6 +49,8 @@ _Screen _screenOf(WavePaymentState state, {required bool offline}) {
     WaveStep.notPayable => _Screen.notPayable,
     WaveStep.refused => _Screen.refused,
     WaveStep.abandoned => _Screen.abandoned,
+    // Session échue : retour à l'écran de départ « Payer avec Wave ».
+    WaveStep.expired => state.deadlinePassed ? _Screen.deadlineNoRequest : _Screen.arrival,
     WaveStep.cash => _Screen.cash,
   };
   return offline && (screen == _Screen.pending || screen == _Screen.alreadyPending)
@@ -147,6 +149,8 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
         ? watched
         : WavePaymentState(step: offline ? WaveStep.idle : WaveStep.checking);
     final _Screen screen = _screenOf(state, offline: offline);
+    // Le cœur dit encore « en attente » : un paiement validé juste avant l'échéance peut arriver.
+    final bool expired = state.step == WaveStep.expired;
 
     final List<Widget> notices = <Widget>[
       if (offline) ...<Widget>[
@@ -172,9 +176,17 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
         children: <Widget>[
           ...notices,
           if (screen == _Screen.arrival)
-            ..._arrival(l10n, text, ride, offline: offline)
+            ..._arrival(l10n, text, ride, offline: offline, confirmCash: expired)
           else
-            ..._status(l10n, text, ride, screen, offline: offline),
+            ..._status(
+              l10n,
+              text,
+              ride,
+              screen,
+              offline: offline,
+              pastDue: state.pastDue,
+              confirmCash: expired,
+            ),
         ],
       ),
     );
@@ -222,6 +234,7 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
     TextTheme text,
     TrackedRide ride, {
     required bool offline,
+    required bool confirmCash,
   }) => <Widget>[
     ArrivalHeader(ride: ride, text: text),
     const SizedBox(height: FidjuSpacing.lg),
@@ -234,7 +247,7 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
       disabledReason: offline ? l10n.waveArrivalOffline : null,
     ),
     const SizedBox(height: FidjuSpacing.md),
-    _cashButton(l10n, FidjuButtonVariant.secondary, confirm: false),
+    _cashButton(l10n, FidjuButtonVariant.secondary, confirm: confirmCash),
     const SizedBox(height: FidjuSpacing.sm),
     _backHome(l10n),
   ];
@@ -263,6 +276,8 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
     TrackedRide ride,
     _Screen screen, {
     required bool offline,
+    required bool pastDue,
+    required bool confirmCash,
   }) {
     final String amount = l10n.priceAmount(formatXofNumber(ride.amountDueXof));
     final (_Mark mark, String title, String message) = switch (screen) {
@@ -316,6 +331,15 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
     );
     Widget reopen(FidjuButtonVariant variant) =>
         network('wave-reopen', l10n.waveReopen, _payment.reopen, variant: variant);
+    final List<Widget> payAgain = <Widget>[
+      if (pastDue)
+        network(
+          'wave-pay',
+          l10n.wavePay(amount),
+          _payment.pay,
+          variant: FidjuButtonVariant.secondary,
+        ),
+    ];
 
     final List<Widget> buttons = switch (screen) {
       _Screen.checking || _Screen.cash => const <Widget>[],
@@ -333,10 +357,12 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
       ],
       _Screen.pending => <Widget>[
         reopen(FidjuButtonVariant.secondary),
+        ...payAgain,
         _cashButton(l10n, FidjuButtonVariant.link, confirm: true),
       ],
       _Screen.alreadyPending => <Widget>[
         reopen(FidjuButtonVariant.primary),
+        ...payAgain,
         _cashButton(l10n, FidjuButtonVariant.link, confirm: true),
       ],
       _Screen.pendingOffline => <Widget>[
@@ -374,7 +400,7 @@ class _WavePaymentViewState extends ConsumerState<WavePaymentView> with WidgetsB
         reopen(FidjuButtonVariant.secondary),
       ],
       _Screen.deadlineNoRequest => <Widget>[
-        _cashButton(l10n, FidjuButtonVariant.primary, confirm: false),
+        _cashButton(l10n, FidjuButtonVariant.primary, confirm: confirmCash),
         network(
           'wave-pay',
           l10n.wavePay(amount),

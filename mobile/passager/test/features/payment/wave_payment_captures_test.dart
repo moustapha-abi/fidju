@@ -177,6 +177,14 @@ void main() {
     await _shoot(tester, '15-delai-ecoule-sans-demande');
   });
 
+  testWidgets('capture : session Wave échue', (WidgetTester tester) async {
+    payments.listAnswer = PaymentsLoaded(<RidePayment>[
+      payment(expiresAt: '2026-12-28T10:45:00Z'),
+    ]);
+    await open(tester, overrides: afterDeadline);
+    await _shoot(tester, '34-session-expiree');
+  });
+
   testWidgets('capture : lecture en échec', (WidgetTester tester) async {
     payments.listAnswer = const PaymentsUnavailable();
     await open(tester);

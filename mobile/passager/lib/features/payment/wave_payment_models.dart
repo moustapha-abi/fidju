@@ -16,6 +16,7 @@ class RidePayment {
     required this.status,
     required this.amountXof,
     this.checkoutUrl,
+    this.expiresAt,
   });
 
   /// Lève une [FormatException] si un champ requis manque ou n'a pas le bon type.
@@ -31,6 +32,7 @@ class RidePayment {
     }
     if (amount is! int || amount < 0) throw const FormatException('montant invalide');
     final Object? url = json['checkoutUrl'];
+    final Object? expiresAt = json['expiresAt'];
     return RidePayment(
       id: id,
       rideId: rideId,
@@ -53,6 +55,8 @@ class RidePayment {
       },
       amountXof: amount,
       checkoutUrl: url is String ? Uri.tryParse(url) : null,
+      // Absente ou illisible : aucune échéance n'est devinée.
+      expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
     );
   }
 
@@ -65,6 +69,9 @@ class RidePayment {
 
   /// Adresse à ouvrir, fournie tant que le paiement est `PENDING`.
   final Uri? checkoutUrl;
+
+  /// Expiration de la session du fournisseur, `null` sans session.
+  final DateTime? expiresAt;
 
   /// Vrai pour un paiement Wave en ligne.
   bool get isOnlineWave => method == 'WAVE' && channel == RidePaymentChannel.onlineCheckout;

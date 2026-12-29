@@ -492,4 +492,158 @@ void main() {
     expect(find.text(fr.paidAlready), findsOneWidget);
     await close(tester);
   });
+
+  group('session Wave échue', () {
+    const String expiry = '2026-12-28T11:12:00Z';
+    const String newUrl = 'https://pay.test/c/nouvelle';
+    late DateTime now;
+    late List<Override> clock;
+
+    setUp(() {
+      now = DateTime.utc(2026, 12, 28, 10, 42);
+      clock = <Override>[paymentClockProvider.overrideWithValue(() => now)];
+    });
+
+    /// L'heure du téléphone passe l'échéance, puis une relecture périodique a lieu.
+    Future<void> expire(WidgetTester tester) async {
+      now = DateTime.utc(2026, 12, 28, 11, 13);
+      await elapse(tester, pollInterval);
+    }
+
+    testWidgets('relancée avec une nouvelle clé, l\'ancienne adresse jamais rouverte', (
+      WidgetTester tester,
+    ) async {
+      payments.checkoutAnswers.addAll(<CheckoutResult>[
+        CheckoutCreated(payment(expiresAt: expiry)),
+        CheckoutCreated(
+          payment(id: 'payment-demo-2', url: newUrl, expiresAt: '2026-12-28T11:43:00Z'),
+        ),
+      ]);
+      await pump(tester, overrides: clock);
+      await tapKey(tester, 'wave-pay');
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[payment(expiresAt: expiry)]);
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.wavePendingTitle), findsOneWidget);
+
+      await expire(tester);
+
+      expect(find.byKey(const ValueKey<String>('wave-reopen')), findsNothing);
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      expect(find.text(fr.wavePayCash), findsOneWidget);
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+
+      await tapKey(tester, 'wave-pay');
+
+      expect(payments.checkoutKeys, hasLength(2));
+      expect(payments.checkoutKeys.toSet(), hasLength(2));
+      expect(opened, <Uri>[Uri.parse(fakeCheckoutUrl), Uri.parse(newUrl)]);
+      expect(find.text(fr.wavePendingTitle), findsOneWidget);
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('déjà échue à la réouverture de l\'écran : écran de départ', (
+      WidgetTester tester,
+    ) async {
+      now = DateTime.utc(2026, 12, 28, 11, 13);
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[payment(expiresAt: expiry)]);
+      await pump(tester, overrides: clock);
+
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('wave-reopen')), findsNothing);
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+      expect(opened, isEmpty);
+      expect(payments.checkoutKeys, isEmpty, reason: 'rien ne part sans geste');
+      await close(tester);
+    });
+
+    testWidgets('espèces : confirmation demandée avant tout envoi', (WidgetTester tester) async {
+      now = DateTime.utc(2026, 12, 28, 11, 13);
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[payment(expiresAt: expiry)]);
+      await pump(tester, overrides: clock);
+
+      await tapKey(tester, 'wave-cash');
+      expect(find.text(fr.waveConfirmCashText), findsOneWidget);
+      expect(payments.cashKeys, isEmpty);
+      await tapKey(tester, 'wave-confirm-yes');
+
+      expect(payments.cashKeys, hasLength(1));
+      expect(find.text(fr.waveCashTitle(amount)), findsOneWidget);
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('échéance pendant une coupure : rien n\'est gardé ni renvoyé', (
+      WidgetTester tester,
+    ) async {
+      const NetworkUnavailable cut = NetworkUnavailable(NetworkFailure.unreachable);
+      final RidePayment short = payment(expiresAt: '2026-12-28T10:42:20Z');
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[short]);
+      await pump(
+        tester,
+        script: <Object>[
+          trackedRideJson(status: 'TERMINEE'),
+          for (int i = 0; i < 8; i++) cut,
+          trackedRideJson(status: 'TERMINEE'),
+        ],
+        overrides: clock,
+      );
+      payments.listAnswer = const PaymentsUnavailable(offline: true);
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.waveUnverifiedOfflineText), findsOneWidget);
+
+      // Le minuteur de la session applique l'échéance sans lecture.
+      now = DateTime.utc(2026, 12, 28, 10, 43);
+      await elapse(tester, const Duration(seconds: 20));
+      expect(find.byKey(const ValueKey<String>('wave-reopen')), findsNothing);
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      await tapKey(tester, 'wave-pay');
+
+      // Retour du réseau : rien ne part de lui-même.
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[short]);
+      for (int i = 0; i < 10; i++) {
+        await elapse(tester, pollInterval);
+      }
+
+      expect(find.text(fr.waveOfflineBanner), findsNothing);
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      expect(payments.checkoutKeys, isEmpty, reason: 'rien en file');
+      expect(payments.cashKeys, isEmpty, reason: 'rien en file');
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('le cœur la dit encore en cours : réouverture et nouvelle demande offertes', (
+      WidgetTester tester,
+    ) async {
+      now = DateTime.utc(2026, 12, 28, 11, 13);
+      payments.listAnswer = PaymentsLoaded(<RidePayment>[payment(expiresAt: expiry)]);
+      payments.checkoutAnswers.add(const CheckoutRefused(CheckoutRefusal.inProgress));
+      await pump(tester, overrides: clock);
+
+      await tapKey(tester, 'wave-pay');
+
+      expect(find.text(fr.waveInProgressText), findsOneWidget);
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      await tapKey(tester, 'wave-reopen');
+      expect(opened, <Uri>[Uri.parse(fakeCheckoutUrl)]);
+      expect(find.text(fr.trackingPaidTitle), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('session créée à l\'instant, téléphone en avance : elle s\'ouvre', (
+      WidgetTester tester,
+    ) async {
+      now = DateTime.utc(2026, 12, 28, 12);
+      payments.checkoutAnswers.add(CheckoutCreated(payment(expiresAt: expiry)));
+      await pump(tester, overrides: clock);
+
+      await tapKey(tester, 'wave-pay');
+
+      expect(opened, <Uri>[Uri.parse(fakeCheckoutUrl)]);
+      expect(find.text(fr.wavePendingTitle), findsOneWidget);
+      expect(find.text(fr.wavePay(amount)), findsOneWidget);
+      await close(tester);
+    });
+  });
 }

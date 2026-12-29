@@ -17,6 +17,7 @@ Map<String, Object?> paymentJson({
   String? channel = 'ONLINE_CHECKOUT',
   int amount = 500,
   String? url = fakeCheckoutUrl,
+  String? expiresAt,
 }) => <String, Object?>{
   'id': id,
   'rideId': ride,
@@ -28,6 +29,7 @@ Map<String, Object?> paymentJson({
   'refundedAmountXof': 0,
   'checkoutUrl': status == 'PENDING' ? url : null,
   'createdAt': '2026-12-28T10:42:00Z',
+  'expiresAt': expiresAt,
 };
 
 RidePayment payment({
@@ -36,8 +38,18 @@ RidePayment payment({
   String? channel = 'ONLINE_CHECKOUT',
   int amount = 500,
   String? url = fakeCheckoutUrl,
+  String id = 'payment-demo-1',
+  String? expiresAt,
 }) => RidePayment.fromJson(
-  paymentJson(status: status, method: method, channel: channel, amount: amount, url: url),
+  paymentJson(
+    id: id,
+    status: status,
+    method: method,
+    channel: channel,
+    amount: amount,
+    url: url,
+    expiresAt: expiresAt,
+  ),
 );
 
 /// Faux cœur du paiement : le test décide de chaque réponse.

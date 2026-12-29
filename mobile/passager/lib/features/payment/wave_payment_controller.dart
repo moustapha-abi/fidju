@@ -68,6 +68,10 @@ enum WaveStep {
   /// `CANCELLED` ou `EXPIRED`.
   abandoned,
 
+  /// `PENDING` dont la session a dépassé son échéance à l'heure du téléphone : l'ancienne
+  /// adresse n'est plus rouverte, une nouvelle demande est proposée.
+  expired,
+
   /// Le passager paie en espèces : le chauffeur confirme.
   cash,
 
@@ -82,6 +86,7 @@ class WavePaymentState {
     this.step = WaveStep.idle,
     this.confirmingCash = false,
     this.deadlinePassed = false,
+    this.pastDue = false,
   });
 
   final String? rideId;
@@ -93,13 +98,22 @@ class WavePaymentState {
   /// L'échéance du délai d'attente servie par le cœur est passée.
   final bool deadlinePassed;
 
-  WavePaymentState copyWith({WaveStep? step, bool? confirmingCash, bool? deadlinePassed}) =>
-      WavePaymentState(
-        rideId: rideId,
-        step: step ?? this.step,
-        confirmingCash: confirmingCash ?? this.confirmingCash,
-        deadlinePassed: deadlinePassed ?? this.deadlinePassed,
-      );
+  /// En attente, échéance de la session passée à l'heure du téléphone, mais le cœur la dit
+  /// encore en cours : une nouvelle demande reste proposée à côté de la réouverture.
+  final bool pastDue;
+
+  WavePaymentState copyWith({
+    WaveStep? step,
+    bool? confirmingCash,
+    bool? deadlinePassed,
+    bool? pastDue,
+  }) => WavePaymentState(
+    rideId: rideId,
+    step: step ?? this.step,
+    confirmingCash: confirmingCash ?? this.confirmingCash,
+    deadlinePassed: deadlinePassed ?? this.deadlinePassed,
+    pastDue: pastDue ?? this.pastDue,
+  );
 }
 
 /// Paiement Wave en ligne après la course (L1-PAY-02, proposition 77).
@@ -111,6 +125,10 @@ class WavePaymentState {
 /// - Aucun encaissement n'est déclaré : en espèces, seul le mode prévu change.
 /// - Tant qu'une demande attend, les paiements sont relus au rythme technique du suivi
 ///   ([trackingPollIntervalProvider]).
+/// - La liste des paiements n'applique pas l'expiration : une session `PENDING` échue à l'heure
+///   du téléphone (`expiresAt`) n'est plus rouverte, et une nouvelle demande part avec une
+///   nouvelle clé. Si le cœur contredit le téléphone (session qu'il vient de créer ou `409`),
+///   le cœur fait foi et les deux gestes restent offerts.
 class WavePaymentController extends Notifier<WavePaymentState> {
   /// Étapes qu'une relecture ne doit pas remplacer quand aucune demande n'est en attente.
   static const Set<WaveStep> _refusalSteps = <WaveStep>{
@@ -138,6 +156,17 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   Timer? _poll;
   Timer? _deadlineTimer;
   DateTime? _deadline;
+
+  /// Session `PENDING` suivie : son identifiant et son échéance.
+  String? _sessionId;
+  DateTime? _sessionExpiresAt;
+  Timer? _sessionTimer;
+
+  /// Paiement échu à l'heure du téléphone, mais que le cœur dit encore en cours.
+  String? _heldByCoreId;
+
+  /// Un `409 PAYMENT_IN_PROGRESS` attend la lecture qui nomme le paiement concerné.
+  bool _coreSaysInProgress = false;
 
   @override
   WavePaymentState build() {
@@ -201,6 +230,8 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   void resume() {
     if (!ref.mounted || !_active) return;
     _paused = false;
+    // Avant toute lecture : sans réseau, l'échéance s'applique aussi.
+    _checkSession();
     // La demande a répondu et Wave s'ouvre : le retour se relit sans attendre le système.
     if (state.step == WaveStep.opening && _checkoutUrl != null) {
       _set(state.copyWith(step: WaveStep.pending));
@@ -265,21 +296,78 @@ class WavePaymentController extends Notifier<WavePaymentState> {
       case null:
         // Après `409 PAYMENT_IN_PROGRESS`, une liste sans ce paiement ne rouvre pas « Payer ».
         final bool stay = keep || previous == WaveStep.alreadyPending;
+        _forgetSession();
         _set(state.copyWith(step: stay ? previous : WaveStep.idle));
       case RidePaymentStatus.pending:
+        _watchSession(last!);
+        if (_coreSaysInProgress && _pastDue(last.expiresAt)) _heldByCoreId = last.id;
+        _coreSaysInProgress = false;
+        if (_pastDue(last.expiresAt) && _heldByCoreId != last.id) {
+          _checkoutUrl = null;
+          // Une nouvelle demande restée sans réponse garde son écran et sa clé.
+          if (keep) {
+            _set(state.copyWith(step: previous));
+          } else {
+            _key = null;
+            _set(state.copyWith(step: WaveStep.expired));
+          }
+          return;
+        }
         _key = null;
-        _checkoutUrl = last!.checkoutUrl;
+        _checkoutUrl = last.checkoutUrl;
         final bool same = previous == WaveStep.notOpened || previous == WaveStep.alreadyPending;
         _set(state.copyWith(step: same ? previous : WaveStep.pending));
       case RidePaymentStatus.failed:
         _checkoutUrl = null;
+        _forgetSession();
         _set(state.copyWith(step: keep ? previous : WaveStep.refused));
       case RidePaymentStatus.cancelled || RidePaymentStatus.expired:
         _checkoutUrl = null;
+        _forgetSession();
         _set(state.copyWith(step: keep ? previous : WaveStep.abandoned));
       case RidePaymentStatus.succeeded || RidePaymentStatus.unknown:
         _set(state.copyWith(step: WaveStep.readFailed));
     }
+  }
+
+  bool _pastDue(DateTime? expiresAt) =>
+      expiresAt != null && !expiresAt.isAfter(ref.read(paymentClockProvider)());
+
+  /// Suit l'échéance de la session [payment], pour qu'elle s'applique même sans lecture.
+  void _watchSession(RidePayment payment) {
+    _sessionId = payment.id;
+    _sessionExpiresAt = payment.expiresAt;
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    final DateTime? expiresAt = payment.expiresAt;
+    if (expiresAt == null || _pastDue(expiresAt)) return;
+    _sessionTimer = Timer(expiresAt.difference(ref.read(paymentClockProvider)()), () {
+      if (ref.mounted) _checkSession();
+    });
+  }
+
+  /// Si la session suivie est échue, son adresse est oubliée et l'attente prend fin à l'écran.
+  void _checkSession() {
+    if (!_pastDue(_sessionExpiresAt) || _sessionId == _heldByCoreId) return;
+    _checkoutUrl = null;
+    const Set<WaveStep> waits = <WaveStep>{
+      WaveStep.pending,
+      WaveStep.alreadyPending,
+      WaveStep.notOpened,
+    };
+    if (waits.contains(state.step)) {
+      _set(state.copyWith(step: WaveStep.expired));
+    } else if (waits.contains(_knownWait)) {
+      // Lecture ou ouverture en cours : l'attente à restaurer n'est plus la même.
+      _knownWait = WaveStep.expired;
+    }
+  }
+
+  void _forgetSession() {
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    _sessionId = null;
+    _sessionExpiresAt = null;
   }
 
   /// « Payer avec Wave », « Réessayer avec Wave » et « Réessayer » : une demande de paiement.
@@ -313,6 +401,9 @@ class WavePaymentController extends Notifier<WavePaymentState> {
           if (!ref.mounted || generation != _generation) return;
           if (state.step == WaveStep.pending && _checkoutUrl != null) await reopen();
         } else if (payment.status == RidePaymentStatus.pending) {
+          _watchSession(payment);
+          // Le cœur vient de la créer : une échéance déjà passée vient de l'heure du téléphone.
+          if (_pastDue(payment.expiresAt)) _heldByCoreId = payment.id;
           _checkoutUrl = payment.checkoutUrl;
           await _open();
         } else {
@@ -326,6 +417,7 @@ class WavePaymentController extends Notifier<WavePaymentState> {
         _key = null;
         switch (refusal) {
           case CheckoutRefusal.inProgress:
+            _coreSaysInProgress = true;
             _set(state.copyWith(step: WaveStep.alreadyPending));
             await reload();
           case CheckoutRefusal.alreadyCompleted:
@@ -341,6 +433,8 @@ class WavePaymentController extends Notifier<WavePaymentState> {
   /// « Ouvrir Wave à nouveau » : la même adresse, sans nouvelle demande.
   Future<void> reopen() async {
     if (!_active || state.step == WaveStep.opening || _offline) return;
+    _checkSession();
+    if (state.step == WaveStep.expired) return;
     if (_checkoutUrl == null) {
       final int generation = _generation;
       await reload(check: true);
@@ -426,10 +520,18 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     unawaited(ref.read(rideTrackingProvider.notifier).reload());
   }
 
-  void _set(WavePaymentState next) {
+  void _set(WavePaymentState value) {
+    final bool waiting =
+        value.step == WaveStep.pending || value.step == WaveStep.alreadyPending;
+    final WavePaymentState next = value.copyWith(
+      pastDue: waiting && _sessionId == _heldByCoreId && _pastDue(_sessionExpiresAt),
+    );
     state = next;
     switch (next.step) {
-      case WaveStep.pending || WaveStep.alreadyPending || WaveStep.notOpened:
+      case WaveStep.pending ||
+          WaveStep.alreadyPending ||
+          WaveStep.notOpened ||
+          WaveStep.expired:
         _knownWait = next.step;
       // Lecture ou ouverture en cours : rien de nouveau sur la demande.
       case WaveStep.checking || WaveStep.opening:
@@ -437,8 +539,6 @@ class WavePaymentController extends Notifier<WavePaymentState> {
       default:
         _knownWait = null;
     }
-    final bool waiting =
-        next.step == WaveStep.pending || next.step == WaveStep.alreadyPending;
     if (!_active || _paused || !waiting) {
       _poll?.cancel();
       _poll = null;
@@ -470,6 +570,9 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     _checkoutUrl = null;
     _knownWait = null;
     _deadline = null;
+    _forgetSession();
+    _heldByCoreId = null;
+    _coreSaysInProgress = false;
   }
 
   void _cancelTimers() {
@@ -478,6 +581,9 @@ class WavePaymentController extends Notifier<WavePaymentState> {
     _deadlineTimer?.cancel();
     _deadlineTimer = null;
     _deadline = null;
+    // L'échéance de la session est gardée : elle est revérifiée avant toute réouverture.
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
   }
 }
 
