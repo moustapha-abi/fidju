@@ -991,6 +991,7 @@
     }
   },
   "driverAlerts": {
+    "notYetCreated": "Les alertes chauffeurs ne sont pas encore créées\u00a0: une liste vide ne veut pas dire que tout est en règle. Vérifiez les permis dans le dossier de chaque chauffeur.",
     "title": "Alertes chauffeurs",
     "introLicense": "Permis de conduire expiré ou proche de son expiration.",
     "introOffSchedule": "Prise de service sans créneau planifié correspondant\u00a0: le service s'ouvre quand même.",

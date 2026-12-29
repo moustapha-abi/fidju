@@ -12,6 +12,9 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 | `04-volet-prise-en-charge-hors-planning-1280` | Volet de prise en charge de la prise de service hors planning |
 | `05-hors-planning-pris-en-charge-retire-1280` | Prise de service hors planning prise en charge, retirée de la liste |
 | `06-administrateur-permis-seul-1280` | Administrateur : l'alerte de permis seule |
+| `07-etat-vide-avis-1280` | Gestionnaire de flotte : aucune alerte, avec l'avis « pas encore créées » |
+
+L'avis « Les alertes chauffeurs ne sont pas encore créées » figure sur chaque état tant que le cœur ne les crée pas ; les alertes montrées ici sont simulées.
 
 ## Limites de ces captures
 

@@ -21,3 +21,8 @@
   align-items: center;
   text-decoration: none;
 }
+
+/* Avis « pas encore créées » détaché de la liste ou du bandeau vide. */
+.block > .alert {
+  margin: 0 0 16px;
+}

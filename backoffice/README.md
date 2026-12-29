@@ -126,6 +126,7 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Rôles** (`x-roles`) : `DRIVER_LICENSE_EXPIRING` pour le gestionnaire de flotte et l'administrateur (`/topic/alerts/driver-records`), `OFF_SCHEDULE_SHIFT` pour le seul gestionnaire de flotte (`/topic/alerts/driver-activity`). L'opérateur et le support n'ont ni la section ni les requêtes.
 - **Contrat** : `listAlerts` et `acknowledgeAlert`. L'alerte de permis prise en charge reste affichée jusqu'à sa fermeture par le cœur ; la prise de service hors planning, sans fermeture automatique, quitte la liste.
 - **Cœur** : ces deux alertes ne sont pas encore créées, et `/topic/alerts/driver-records` n'est pas encore ouverte (abonnement refusé, la page reste en relecture). Développé sur bouchon. Aucun préavis ni tolérance n'est calculé à l'écran (questions 120 et 121 de `docs/api/README.md`).
+- **Avis à retirer** : la section affiche « Les alertes chauffeurs ne sont pas encore créées… » (`driverAlerts.notYetCreated`). La pull request du cœur qui créera ces alertes devra retirer cet avis (gabarit, clé de `fr.json`, test).
 
 ## Véhicules et tablettes (L1-FLT-01)
 

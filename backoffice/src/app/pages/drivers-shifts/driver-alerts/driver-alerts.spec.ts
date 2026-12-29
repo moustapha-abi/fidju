@@ -149,6 +149,22 @@ describe('Alertes chauffeurs', () => {
     },
   );
 
+  it.each<BackofficeRole>(['FLEET_MANAGER', 'ADMIN'])(
+    '%s : avertit que les alertes ne sont pas encore créées, y compris liste vide',
+    async (role) => {
+      await render([role]);
+      for (const request of http.match((r) => r.url === '/api/v1/alerts')) {
+        request.flush({ items: [], nextCursor: null });
+      }
+      await settle();
+
+      expect(element(root, 'driver-alerts-empty')).not.toBeNull();
+      expect(text(element(root, 'driver-alerts-not-yet-created'))).toBe(
+        'Les alertes chauffeurs ne sont pas encore créées : une liste vide ne veut pas dire que tout est en règle. Vérifiez les permis dans le dossier de chaque chauffeur.',
+      );
+    },
+  );
+
   it('réserve les destinations aux rôles du contrat', () => {
     expect(REALTIME_DESTINATION_ROLES[DRIVER_RECORDS_TOPIC]).toEqual(['FLEET_MANAGER', 'ADMIN']);
     expect(REALTIME_DESTINATION_ROLES[DRIVER_ACTIVITY_TOPIC]).toEqual(['FLEET_MANAGER']);
