@@ -165,4 +165,17 @@ Sur le suivi, une course `TERMINEE` à payer par Wave montre l'écran de `featur
 | Adresse de paiement | Ouverte hors de l'app (`https` seulement), gardée en mémoire, jamais affichée ni journalisée ; relue par `listRidePayments`. |
 | Résultat | Relu au retour dans l'app, au retour du réseau, à chaque nouvelle révision de la course et, pendant l'attente, au rythme technique du suivi. La course ne passe à « payée » que par le cœur. |
 | Espèces | `changeRidePaymentMethod` (`CASH`), avec confirmation si une demande attend. Aucun encaissement n'est déclaré. Sans réseau : consigne seule. |
-| Reste | Accueil « Une course reste à payer » (maquette, étape `accueil-a-payer`). La page web de retour depuis Wave n'est pas dans l'app. |
+| Reste | La page web de retour depuis Wave n'est pas dans l'app. |
+
+## Accueil « Une course reste à payer » (L1-PAY-02, ADR 0071, décision 1)
+
+Tant qu'une course du passager est `TERMINEE` (terminée, pas encore payée), l'accueil remplace son contenu par « Une course reste à payer » : montant dû, arrivée, « Payer cette course », qui rouvre le suivi (paiement Wave ou consigne en espèces). Code : `lib/features/payment/unpaid_ride_controller.dart`.
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Lecture | `listRides` avec `status=TERMINEE` et `limit=1` : à l'ouverture de l'accueil, au retour à l'accueil, au retour au premier plan, au retour du réseau, puis toutes les 60 secondes (`trackingLiveSafetyIntervalProvider`) tant que la carte est affichée. |
+| Réseau dégradé | La course est gardée en mémoire seulement (rien sur le téléphone). Quittée depuis l'écran de paiement, elle est rappelée sans réseau. Une lecture en échec ne retire pas la carte. Après une fermeture de l'app, elle réapparaît au retour du réseau. |
+| Fin | La carte disparaît quand le cœur ne rend plus de course `TERMINEE`, ou quand la session change. |
+| Orange Money | Une course `TERMINEE` à payer par Orange Money n'affiche aucune carte : l'app ne lit pas encore ce mode de paiement, qui arrive au lot 2. |
+
+Captures : `docs/design/captures/2026-12-29-passager-paiement-wave-accueil/`.

@@ -14,6 +14,7 @@ import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
 import '../../payment/arrival_widgets.dart';
 import '../../payment/paid_summary.dart';
+import '../../payment/unpaid_ride_controller.dart';
 import '../../payment/wave_payment_controller.dart';
 import '../../payment/wave_payment_view.dart';
 import '../../rating/rate_controller.dart';
@@ -124,6 +125,12 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
     final TrackedRide? ride = tracking.ride;
 
     void backHome() {
+      // Course quittée sans paiement : l'accueil la rappelle, même sans réseau
+      // (ADR 0071, décision 1).
+      final TrackingState left = ref.read(rideTrackingProvider);
+      if (left.issue != TrackingIssue.notFound) {
+        ref.read(unpaidRideProvider.notifier).leftTracking(left.ride);
+      }
       // L'adresse change d'abord : l'écran ne passe pas par « Aucune course en cours ».
       GoRouter.maybeOf(context)?.go('/');
       ref.read(orderProvider.notifier).finish();

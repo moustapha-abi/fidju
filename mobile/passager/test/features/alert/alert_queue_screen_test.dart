@@ -8,12 +8,15 @@ import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_queue.dart';
 import 'package:passager/features/alert/alert_sent_screen.dart';
+import 'package:passager/features/ride/order/order_controller.dart' show rideApiProvider;
+import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/home/home_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../support/capture_fonts.dart';
 import '../rating/rate_fakes.dart' show FakeRateGateway, pumpRate;
-import '../ride/order/support.dart' show FakeSession, pumpFrames, signedInSession;
+import '../ride/order/support.dart'
+    show FakeSession, OrderBackend, pumpFrames, signedInSession;
 import '../ride/tracking/support.dart';
 import 'alert_fakes.dart';
 
@@ -351,6 +354,7 @@ void main() {
           overrides: <Override>[
             sessionControllerProvider.overrideWith(() => FakeSession(signedInSession())),
             alertQueueProvider.overrideWithValue(queue),
+            rideApiProvider.overrideWithValue(RideApi(OrderBackend().client)),
             networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
           ],
           child: MaterialApp(

@@ -9,11 +9,8 @@ import '../hailed/hailed_state.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
-import '../service/close_controller.dart';
-import '../service/close_state.dart';
+import '../service/open_shift.dart';
 import '../service/service_controller.dart';
-import '../service/service_state.dart';
-import '../service/shift_models.dart';
 import 'continuous_location_reader.dart';
 import 'geolocator_location_reader.dart';
 import 'position_store.dart';
@@ -63,23 +60,18 @@ final Provider<Duration> trackingTickPeriodProvider = Provider<Duration>(
 
 /// Ce que le suivi lit de l'app : chauffeur connecté, service ouvert, course en cours.
 ///
-/// Un service est « ouvert » quand le cœur l'a accepté et ne l'a pas encore fermé ;
-/// un service dont l'ouverture est seulement enregistrée sur le téléphone n'est pas
-/// ouvert, et rien n'est mesuré (ADR 0065, décision 1). Sans session, l'état du
-/// service n'est même pas lu.
+/// Le service ouvert est celui d'[openShiftIdProvider] : sans lui, rien n'est mesuré
+/// (ADR 0065, décision 1). Sans session, l'état du service n'est même pas lu.
 final Provider<TrackingInputs> trackingInputsProvider = Provider<TrackingInputs>((Ref ref) {
   final SessionState? session = ref.watch(sessionControllerProvider).value;
   if (session is! SessionSignedIn) return const TrackingInputs();
-  final Shift? shift = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shift));
-  final bool shiftClosed = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shiftClosed));
-  final ClosePhase closePhase = ref.watch(closeControllerProvider.select((CloseState state) => state.phase));
+  final String? shiftId = ref.watch(openShiftIdProvider);
   final RideStatus? rideStatus = ref.watch(rideControllerProvider.select((RideState state) => state.ride?.status));
   final RideStatus? hailedStatus = ref.watch(
     hailedControllerProvider.select((HailedState state) => state.ride?.status),
   );
-  final bool open = shift != null && !shiftClosed && closePhase != ClosePhase.closed;
   final bool onRide = rideStatus == RideStatus.inProgress || hailedStatus == RideStatus.inProgress;
-  return TrackingInputs(userId: session.userId, shiftId: open ? shift.id : null, onRide: open && onRide);
+  return TrackingInputs(userId: session.userId, shiftId: shiftId, onRide: shiftId != null && onRide);
 });
 
 /// [PositionStore] qui lit la base locale à chaque appel : tant que l'app ne la fournit
