@@ -28,10 +28,12 @@ class PaymentRepository {
     private static final String INSERT = "INSERT INTO fidju.payments"
             + " (id, ride_id, shift_id, method, channel, status, revision, amount_xof, announced_price_xof,"
             + " amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role, occurred_at, vehicle_id,"
-            + " vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at, completed_at)"
+            + " vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at, completed_at, provider_reference,"
+            + " checkout_url, expires_at)"
             + " VALUES (:id, :rideId, :shiftId, :method, :channel, :status, :revision, :amountXof, :announcedPriceXof,"
             + " :amountDueXof, :discrepancyReason, :recordedByUserId, :recordedByRole, :occurredAt, :vehicleId,"
-            + " :vehiclePlateNumber, :vehicleFleetNumber, :idempotencyKey, :createdAt, :completedAt)";
+            + " :vehiclePlateNumber, :vehicleFleetNumber, :idempotencyKey, :createdAt, :completedAt, :providerReference,"
+            + " :checkoutUrl, :expiresAt)";
 
     private static final String SHIFT_PAYMENTS = "SELECT method, status, amount_xof, amount_due_xof"
             + " FROM fidju.payments WHERE shift_id = :shiftId";
@@ -47,12 +49,13 @@ class PaymentRepository {
     private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
             + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role,"
             + " occurred_at, vehicle_id, vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at,"
-            + " completed_at";
+            + " completed_at, provider_reference, checkout_url, expires_at";
 
     private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
 
-    private static final String LAST_MOBILE_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) ride_id, method, status"
+    private static final String LAST_MOBILE_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) ride_id, method, channel,"
+            + " status, expires_at"
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) AND method <> 'CASH'"
             + " ORDER BY ride_id, created_at DESC, id DESC";
 
@@ -64,7 +67,7 @@ class PaymentRepository {
             + " FROM fidju.payments WHERE ride_id = :rideId AND status = 'PENDING' AND method = 'WAVE'"
             + " ORDER BY created_at, id FOR UPDATE";
 
-    private static final String CANCEL_PENDING = "UPDATE fidju.payments SET status = 'CANCELLED',"
+    private static final String CLOSE_PENDING = "UPDATE fidju.payments SET status = :status, checkout_url = NULL,"
             + " revision = revision + 1 WHERE id = :id AND status = 'PENDING'";
 
     private static final String PAYMENT_BY_ID = "SELECT " + PAYMENT_COLUMNS + " FROM fidju.payments WHERE id = :id";
@@ -108,7 +111,10 @@ class PaymentRepository {
                 .addValue("vehicleFleetNumber", payment.vehicleFleetNumber(), Types.VARCHAR)
                 .addValue("idempotencyKey", payment.idempotencyKey(), Types.OTHER)
                 .addValue("createdAt", utc(payment.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE));
+                .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("providerReference", payment.providerReference(), Types.VARCHAR)
+                .addValue("checkoutUrl", payment.checkoutUrl(), Types.VARCHAR)
+                .addValue("expiresAt", utc(payment.expiresAt()), Types.TIMESTAMP_WITH_TIMEZONE));
     }
 
     /**
@@ -126,15 +132,40 @@ class PaymentRepository {
                 (row, index) -> payment(row));
         List<StoredPayment> cancelled = new java.util.ArrayList<>(pending.size());
         for (StoredPayment payment : pending) {
-            int updated = jdbc.update(
-                    CANCEL_PENDING, new MapSqlParameterSource().addValue("id", payment.id(), Types.OTHER));
-            if (updated != 1) {
-                // Impossible : la ligne est verrouillée par cette transaction.
-                throw new IllegalStateException("Paiement " + payment.id() + " non annulé.");
-            }
-            cancelled.add(payment.cancelled());
+            cancelled.add(close(payment.cancelled()));
         }
         return List.copyOf(cancelled);
+    }
+
+    /**
+     * Paiement Wave en ligne {@code PENDING} de la course, verrouillé jusqu'à la fin de la transaction ; au plus un
+     * (index {@code payments_online_pending_uq}, V63).
+     */
+    Optional<StoredPayment> findPendingOnlineOfRide(UUID rideId) {
+        return jdbc
+                .query(
+                        PENDING_WAVE_OF_RIDE,
+                        new MapSqlParameterSource().addValue("rideId", rideId, Types.OTHER),
+                        (row, index) -> payment(row))
+                .stream()
+                .filter(payment -> payment.channel() == PaymentChannel.ONLINE_CHECKOUT)
+                .findFirst();
+    }
+
+    /** Passe un paiement en attente, verrouillé par l'appelant, à {@code EXPIRED}. */
+    StoredPayment expire(StoredPayment pending) {
+        return close(pending.expired());
+    }
+
+    private StoredPayment close(StoredPayment closed) {
+        int updated = jdbc.update(CLOSE_PENDING, new MapSqlParameterSource()
+                .addValue("id", closed.id(), Types.OTHER)
+                .addValue("status", closed.status().name()));
+        if (updated != 1) {
+            // Impossible : la ligne est verrouillée par cette transaction.
+            throw new IllegalStateException("Paiement " + closed.id() + " non mis à jour.");
+        }
+        return closed;
     }
 
     /**
@@ -203,7 +234,8 @@ class PaymentRepository {
     /**
      * Dernier paiement mobile (moyen autre que {@code CASH}) de chacune des courses données, lu dans la transaction en
      * cours : le plus récent par heure de réception, puis par identifiant, comme {@link #findLastOfRides}. Une course
-     * sans paiement mobile n'a pas d'entrée. Seuls le moyen et le statut sont lus.
+     * sans paiement mobile n'a pas d'entrée. Seuls le moyen, le canal, le statut et l'expiration de la session sont
+     * lus.
      */
     Map<UUID, LastMobilePayment> findLastMobileOfRides(Collection<UUID> rideIds) {
         if (rideIds.isEmpty()) {
@@ -213,16 +245,31 @@ class PaymentRepository {
         jdbc.query(
                 LAST_MOBILE_PAYMENTS_OF_RIDES,
                 new MapSqlParameterSource("rideIds", List.copyOf(rideIds)),
-                (RowCallbackHandler) row -> last.put(
-                        row.getObject("ride_id", UUID.class),
-                        new LastMobilePayment(
-                                PaymentMethod.valueOf(row.getString("method")),
-                                PaymentStatus.valueOf(row.getString("status")))));
+                (RowCallbackHandler) row -> {
+                    PaymentMethod method = PaymentMethod.valueOf(row.getString("method"));
+                    last.put(
+                            row.getObject("ride_id", UUID.class),
+                            new LastMobilePayment(
+                                    method,
+                                    channel(row, method),
+                                    PaymentStatus.valueOf(row.getString("status")),
+                                    instant(row.getObject("expires_at", OffsetDateTime.class))));
+                });
         return Map.copyOf(last);
     }
 
-    /** Moyen et statut du dernier paiement mobile d'une course. */
-    record LastMobilePayment(PaymentMethod method, PaymentStatus status) {}
+    /**
+     * Dernier paiement mobile d'une course.
+     *
+     * @param expiresAt expiration de la session d'un paiement en ligne, {@code null} pour tout autre canal
+     */
+    record LastMobilePayment(PaymentMethod method, PaymentChannel channel, PaymentStatus status, Instant expiresAt) {}
+
+    /** Canal du paiement ; une ligne sans canal (antérieure à V53) prend celui de son moyen. */
+    private static PaymentChannel channel(ResultSet row, PaymentMethod method) throws SQLException {
+        String channel = row.getString("channel");
+        return channel == null ? PaymentChannel.fallbackOf(method) : PaymentChannel.valueOf(channel);
+    }
 
     /**
      * Paiement d'identifiant donné, lu dans la transaction en cours ; vide s'il n'existe pas. Le motif d'écart est lu
@@ -263,13 +310,12 @@ class PaymentRepository {
 
     private static StoredPayment payment(ResultSet row) throws SQLException {
         PaymentMethod method = PaymentMethod.valueOf(row.getString("method"));
-        String channel = row.getString("channel");
         return new StoredPayment(
                 row.getObject("id", UUID.class),
                 row.getObject("ride_id", UUID.class),
                 row.getObject("shift_id", UUID.class),
                 method,
-                channel == null ? PaymentChannel.fallbackOf(method) : PaymentChannel.valueOf(channel),
+                channel(row, method),
                 PaymentStatus.valueOf(row.getString("status")),
                 row.getLong("revision"),
                 row.getLong("amount_xof"),
@@ -284,7 +330,10 @@ class PaymentRepository {
                 row.getString("vehicle_fleet_number"),
                 row.getObject("idempotency_key", UUID.class),
                 instant(row.getObject("created_at", OffsetDateTime.class)),
-                instant(row.getObject("completed_at", OffsetDateTime.class)));
+                instant(row.getObject("completed_at", OffsetDateTime.class)),
+                row.getString("provider_reference"),
+                row.getString("checkout_url"),
+                instant(row.getObject("expires_at", OffsetDateTime.class)));
     }
 
     private static Instant instant(OffsetDateTime value) {

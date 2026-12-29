@@ -460,6 +460,9 @@ class SecurityConfiguration {
      */
     static final String RIDE_WAVE_QR_PATH = "/api/v1/rides/*/payments/wave-qr";
 
+    /** Paiement mobile lancé par le passager ({@code initiateMobileMoneyPayment}) : {@code x-roles: [PASSENGER]}. */
+    static final String MOBILE_MONEY_PATH = "/api/v1/payments/mobile-money";
+
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
 
@@ -679,6 +682,7 @@ class SecurityConfiguration {
                         // Courses non payées (listUnpaidRides, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) :
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).
+                        .requestMatchers(HttpMethod.POST, MOBILE_MONEY_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
                         // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
                         // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
