@@ -312,9 +312,14 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
               hintStyle: text.bodyLarge!.copyWith(fontSize: 20, color: FidjuColors.gray600),
               prefixIcon: large
                   ? null
-                  : Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg),
-                      child: prefix,
+                  // Une rangée centre le préfixe sur la hauteur du champ.
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const SizedBox(width: FidjuSpacing.lg),
+                        prefix,
+                        const SizedBox(width: FidjuSpacing.lg),
+                      ],
                     ),
               prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               enabledBorder: border(invalid ? FidjuColors.red : FidjuColors.gray600),
