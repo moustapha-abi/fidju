@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,10 +22,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.Role;
+import sn.fidju.account.UserDirectory;
 import sn.fidju.notification.PushDeviceStore.Installation;
 import sn.fidju.ride.RideOrigin;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.ride.RideStatusChanged;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Écouteur des étapes d'une course, sans base : registre de déduplication et installations simulés, faux fournisseur
@@ -41,6 +47,7 @@ class RideStepPushTests {
     private PushDeviceStore devices;
     private FakePushSender sender;
     private RideStepSms smsFallback;
+    private UserDirectory directory;
     private RideStepPush listener;
     private UUID passenger;
     private UUID ride;
@@ -51,7 +58,8 @@ class RideStepPushTests {
         devices = mock(PushDeviceStore.class);
         sender = new FakePushSender();
         smsFallback = mock(RideStepSms.class);
-        listener = new RideStepPush(ledger, devices, sender, new RideStepTexts(), smsFallback);
+        directory = mock(UserDirectory.class);
+        listener = new RideStepPush(ledger, devices, sender, new RideStepTexts(), smsFallback, directory);
         passenger = UUID.randomUUID();
         ride = UUID.randomUUID();
         when(ledger.firstTime(any(), anyLong())).thenReturn(true);
@@ -164,7 +172,7 @@ class RideStepPushTests {
         PushSender failing = message -> {
             throw new IllegalStateException("panne simulée " + message.token());
         };
-        RideStepPush fragile = new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback);
+        RideStepPush fragile = new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback, directory);
 
         fragile.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
 
@@ -173,7 +181,7 @@ class RideStepPushTests {
 
     @Test
     void aDisabledProviderSendsAndRemovesNothing() {
-        RideStepPush disabled = new RideStepPush(ledger, devices, new DisabledPushSender(), new RideStepTexts(), smsFallback);
+        RideStepPush disabled = new RideStepPush(ledger, devices, new DisabledPushSender(), new RideStepTexts(), smsFallback, directory);
 
         disabled.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
 
@@ -186,7 +194,7 @@ class RideStepPushTests {
             throw new IllegalStateException("panne simulée " + message.token());
         };
         listener.on(event(RideOrigin.APP, RideStatus.TERMINEE, passenger, 5));
-        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback, directory)
                 .on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 6));
 
         PushMessage message = sender.sent().get(0);
@@ -198,6 +206,29 @@ class RideStepPushTests {
                 .doesNotContain(message.body())
                 .doesNotContain(passenger.toString());
         assertThat(message.toString()).doesNotContain(TOKEN_1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = RideStatus.class,
+            names = {"ACCEPTEE", "SUR_PLACE", "TERMINEE"})
+    void aDisabledAccountGetsNeitherPushNorSms(RideStatus status) {
+        // Suppression demandée (L1-ACC-03) : même avec une installation encore en base, rien ne part.
+        when(directory.findById(passenger))
+                .thenReturn(Optional.of(new DirectoryUser(
+                        passenger,
+                        PhoneNumber.of("+221770000000"),
+                        null,
+                        null,
+                        null,
+                        Set.of(Role.PASSENGER),
+                        false,
+                        null)));
+
+        listener.on(event(RideOrigin.APP, status, passenger, 3));
+
+        assertThat(sender.sent()).isEmpty();
+        verifyNoInteractions(devices, smsFallback);
     }
 
     // --- SMS de secours (L1-NOT-01, partie 3) : appareil non joignable = aucun envoi push accepté.
@@ -246,7 +277,7 @@ class RideStepPushTests {
     void aSmsIsAskedWhenEveryAttemptOfThePushFailed() {
         PushSender failing = message -> PushOutcome.FAILED;
 
-        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback, directory)
                 .on(event(RideOrigin.APP, RideStatus.SUR_PLACE, passenger, 3));
 
         verify(smsFallback).sendFallback(ride, passenger, RideStatus.SUR_PLACE);
@@ -258,7 +289,7 @@ class RideStepPushTests {
             throw new IllegalStateException("panne simulée");
         };
 
-        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback, directory)
                 .on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
 
         verify(smsFallback).sendFallback(ride, passenger, RideStatus.ACCEPTEE);
