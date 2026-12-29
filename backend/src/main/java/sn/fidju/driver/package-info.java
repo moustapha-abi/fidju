@@ -21,6 +21,10 @@
  * module Comptes (compte chauffeur, sinon {@code 404} ; désactivé, {@code 409 DRIVER_NOT_AVAILABLE}), qui fournit aussi
  * les noms du chauffeur et de l'auteur des vues du back-office (issue #149).
  *
+ * <p>Paramètres du module chauffeurs (routes {@code /api/v1/admin/driver/settings}, {@code getDriverSettings} et
+ * {@code updateDriverSettings}, tables {@code driver_settings} et {@code driver_settings_changes}, V70), sans valeur par
+ * défaut. Leur effet sur le rattachement au planning et sur l'alerte du permis n'est pas encore codé.
+ *
  * <p>L1-SAF-02, partie 1 : note moyenne du chauffeur ({@code Driver.averageRating} de {@code listDrivers}, ADR 0033).
  * Le module applique la fenêtre (12 mois glissants), le seuil (5 notes) et l'arrondi entier ({@code DriverRatingRules})
  * au nombre et à la somme des notes que lui rend la SPI {@link sn.fidju.driver.DriverRatingProvider}, implémentée par

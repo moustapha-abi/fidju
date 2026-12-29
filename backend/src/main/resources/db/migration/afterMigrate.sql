@@ -469,3 +469,18 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des paramètres du module chauffeurs (updateDriverSettings, V70). Même règle que tracking_settings_changes :
+-- fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE (aucune purge, durée non fixée). driver_settings
+-- reste modifiable, sans DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 DRIVER_SETTINGS_NOT_SET sans trace.
+-- Retrait conditionnel, pour une base migrée en deçà de V70.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".driver_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".driver_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".driver_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".driver_settings FROM fidju_app;
+    END IF;
+END
+$$;
