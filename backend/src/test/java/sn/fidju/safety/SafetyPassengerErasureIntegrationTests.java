@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,9 @@ class SafetyPassengerErasureIntegrationTests {
 
     @Autowired
     private AlertRegistry alerts;
+
+    @Autowired
+    private SafetyIdempotency idempotency;
 
     private final List<UUID> users = new ArrayList<>();
     private final List<UUID> rides = new ArrayList<>();
@@ -182,6 +186,40 @@ class SafetyPassengerErasureIntegrationTests {
         assertThat(rows("tracking_idempotent_requests")).anyMatch(row -> row.contains(other.toString()));
         assertThat(output.getAll()).doesNotContain(PHONE).doesNotContain(FIRST_NAME)
                 .doesNotContain(COMMENT).doesNotContain(DESCRIPTION);
+    }
+
+    /** Schéma {@code Rating} : {@code targetUserId} est obligatoire, {@code null} admis. */
+    @Test
+    void theRatingReplayedToTheDriverAfterTheErasureStillMatchesTheContract() {
+        UUID passenger = passenger(PHONE);
+        UUID ride = ride();
+        UUID received = rating(ride, driver, "DRIVER", passenger, 3);
+        SafetyCaller caller = new SafetyCaller(driver, Set.of(Role.DRIVER), null);
+        SafetyIdempotency.Call call = new SafetyIdempotency.Call(
+                driver,
+                UUID.randomUUID(),
+                "rateRide",
+                "requete-fictive",
+                201,
+                "/api/v1/safety/ratings",
+                stored -> SafetyRules.replayedFor(caller, stored));
+        idempotency.execute(call, () -> new RatingView(
+                received, ride, RatingView.Rater.of(driver, Role.DRIVER), null, 3, COMMENT, AT));
+
+        erase(passenger);
+        var replayed = idempotency.execute(call, () -> {
+            throw new AssertionError("Un rejeu ne retraite pas la requête.");
+        });
+
+        assertThat(replayed.getStatusCode().value()).isEqualTo(201);
+        assertThat(replayed.getHeaders().getFirst(SafetyIdempotency.REPLAYED_HEADER)).isEqualTo("true");
+        JsonNode body = replayed.getBody();
+        for (String required : List.of("id", "rideId", "rater", "targetUserId", "score", "createdAt")) {
+            assertThat(body.has(required)).as(required).isTrue();
+        }
+        assertThat(body.get("targetUserId").isNull()).isTrue();
+        assertThat(body.get("comment").isNull()).isTrue();
+        assertThat(body.get("score").asInt()).isEqualTo(3);
     }
 
     @Test

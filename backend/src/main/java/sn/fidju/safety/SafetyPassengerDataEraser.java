@@ -26,8 +26,9 @@ import sn.fidju.tracking.AlertRegistry;
  *   <li>alertes {@code SAFETY}, tenues par le module Suivi : détachées par {@link AlertRegistry#detachPassenger}. Les
  *       tables d'escalade ({@code safety_alert_escalations} et {@code safety_alert_escalation_outcomes}) ne portent que
  *       l'alerte et des dates ;
- *   <li>réponses mémorisées d'autres appelants (chauffeur) sur ces notes et alertes : le prénom du passager et le
- *       commentaire en sont retirés ; la clé d'idempotence reste, un renvoi ne crée pas de doublon.
+ *   <li>réponses mémorisées d'autres appelants (chauffeur) sur ces notes et alertes : {@code passenger} en est retiré,
+ *       {@code comment} et {@code targetUserId} passent à {@code null} (le schéma {@code Rating} exige
+ *       {@code targetUserId}) ; la clé d'idempotence reste, un renvoi ne crée pas de doublon.
  * </ul>
  *
  * <p>Idempotent. Un échec remonte à l'appelant, dont la transaction est annulée. Aucun journal.
@@ -49,7 +50,8 @@ class SafetyPassengerDataEraser implements PassengerDataEraser {
             + " SET reporter_user_id = gen_random_uuid() WHERE reporter_user_id = :passengerId";
 
     private static final String REDACT_RESPONSES = "UPDATE fidju.safety_idempotent_requests SET response_body ="
-            + " (response_body::jsonb - 'passenger' - 'comment' - 'targetUserId')::text"
+            + " jsonb_set(jsonb_set(response_body::jsonb - 'passenger', '{targetUserId}', 'null'::jsonb, false),"
+            + " '{comment}', 'null'::jsonb, false)::text"
             + " WHERE response_body::jsonb ->> 'id' IN (:ids)";
 
     private final NamedParameterJdbcTemplate jdbc;
