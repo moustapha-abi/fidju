@@ -6552,7 +6552,7 @@ paths:
           le cœur renvoie de lui-même à Wave la même demande : un premier renvoi après le passage à
           `UNCONFIRMED` (y compris celui d'un `PENDING` à la reprise), puis d'autres jusqu'à une
           réponse qui établit le résultat. Délai avant le premier renvoi, intervalle et nombre
-          maximal de renvois : à fixer (question 144 de `docs/api/README.md`) ; aucune valeur
+          maximal de renvois : à fixer (question 145 de `docs/api/README.md`) ; aucune valeur
           n'est posée par ce contrat. Le renvoi s'arrête dès que le remboursement sort de
           `UNCONFIRMED`, quelle que soit la voie. Réponse du renvoi : confirmation de Wave
           (`200`) : `SUCCEEDED`, avec sa référence quand Wave en donne une, et le montant passe de
@@ -11603,7 +11603,7 @@ components:
         notification de Wave, ou réponse au renvoi de la même demande par le cœur (même
         `Refund.id`, même session Wave, même clé d'idempotence ; jamais une seconde demande
         indépendante ; depuis 3.37.0, choix 139 B ; cadence et nombre de renvois à fixer,
-        question 144 de `docs/api/README.md` ; comportement de Wave à confirmer en recette).
+        question 145 de `docs/api/README.md` ; comportement de Wave à confirmer en recette).
         Voir `createRefund`, « Demande restée sans réponse ».
       enum: [PENDING, SUCCEEDED, FAILED, UNCONFIRMED]
     Refund:
