@@ -122,6 +122,11 @@
                 {{ 'shifts.drivers.table.rating' | translate }}
               </th>
             }
+            @if (showFile()) {
+              <th scope="col" data-testid="drivers-file-col">
+                {{ 'bo.dc.liste.colDossier' | translate }}
+              </th>
+            }
           </tr>
         </thead>
         <tbody>
@@ -187,6 +192,21 @@
                       'shifts.drivers.table.noRatingLabel' | translate
                     }}</span>
                   }
+                </td>
+              }
+              @if (showFile()) {
+                <td>
+                  <a
+                    class="btn btn-link"
+                    data-testid="drivers-file"
+                    [routerLink]="['/chauffeurs-services', row.id, 'dossier']"
+                    [attr.aria-label]="
+                      'bo.dc.liste.ouvrirAria'
+                        | translate: { nom: row.firstName + ' ' + row.lastName }
+                    "
+                  >
+                    {{ 'bo.dc.liste.ouvrir' | translate }}
+                  </a>
                 </td>
               }
             </tr>

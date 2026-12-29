@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 
 import { ACCESS_DENIED_PATH, authGuard, roleGuard } from './auth/auth.guards';
 import { HOME_PATH, NAVIGATION } from './layout/navigation';
+import { DRIVER_DOCUMENT_ROLES } from './pages/driver-file/driver-file-format';
 
 /** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
 const SCREENS: Record<string, Routes[number]['loadComponent']> = {
@@ -43,6 +44,14 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         loadComponent: SCREENS[item.path] ?? comingSoon,
       })),
+      {
+        // Dossier d'un chauffeur (L1-DRV-03), ouvert depuis la liste des chauffeurs.
+        path: 'chauffeurs-services/:driverId/dossier',
+        title: 'bo.dc.titreSansNom',
+        data: { titleKey: 'bo.dc.titreSansNom', roles: DRIVER_DOCUMENT_ROLES },
+        canActivate: [roleGuard],
+        loadComponent: () => import('./pages/driver-file/driver-file').then((m) => m.DriverFile),
+      },
       {
         path: ACCESS_DENIED_PATH,
         title: 'accessDenied.title',
