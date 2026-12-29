@@ -13,6 +13,7 @@ import 'features/auth/configuration_error_app.dart';
 import 'features/auth/driver_auth_config.dart';
 import 'features/commissioning/recette_build.dart';
 import 'features/commissioning/startup_root.dart';
+import 'features/service/keep_screen_on.dart';
 import 'features/startup/local_database_gate.dart';
 import 'features/tracking/driver_position_config.dart';
 import 'features/tracking/tracking_providers.dart';
@@ -64,9 +65,12 @@ Future<void> main() async {
         extraOverrides: recetteOverrides,
       ),
       // La file locale se relance au démarrage, au retour du réseau et à la connexion.
+      // L'écran reste allumé pendant le service (`KeepScreenOnHost`).
       // Suivi des positions (L1-TRK-01) : sans le réglage de compilation, le suivi reste à
       // l'arrêt (aucune position mesurée ni envoyée, aucune autorisation demandée).
-      child: const TrackingHost(child: AlertHost(child: OutboxHost(child: ChauffeurApp()))),
+      child: const KeepScreenOnHost(
+        child: TrackingHost(child: AlertHost(child: OutboxHost(child: ChauffeurApp()))),
+      ),
     ),
   );
   runApp(chauffeurRoot(plan: plan, app: app));
