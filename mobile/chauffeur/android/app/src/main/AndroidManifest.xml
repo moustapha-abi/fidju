@@ -39,7 +39,7 @@
         </activity>
         <service
             android:name="com.baseflow.geolocator.GeolocatorLocationService"
-            tools:node="remove" />
+            tools:remove="android:foregroundServiceType" />
         <activity
             android:name="io.flutter.plugins.urllauncher.WebViewActivity"
             tools:node="remove" />
