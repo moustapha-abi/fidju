@@ -64,7 +64,7 @@ import sn.fidju.fleet.TabletDirectory;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
+ *   <li>{@code /api/v1/admin/pricing/**}, {@code /api/v1/admin/promo-codes/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
@@ -226,7 +226,9 @@ class SecurityConfiguration {
     static final String[] MAINTENANCE_RECORD_PATHS = {"/api/v1/maintenance-records", "/api/v1/maintenance-records/**"};
 
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
-    static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+    static final String[] PRICING_ADMIN_PATHS = {
+        "/api/v1/admin/pricing", "/api/v1/admin/pricing/**", "/api/v1/admin/promo-codes", "/api/v1/admin/promo-codes/**"
+    };
 
     /**
      * Comptes chauffeurs et back-office (tag {@code account}, L1-ACC-02) : {@code listUsers}, {@code createUser},
@@ -460,6 +462,9 @@ class SecurityConfiguration {
      */
     static final String RIDE_WAVE_QR_PATH = "/api/v1/rides/*/payments/wave-qr";
 
+    /** Paiement mobile lancé par le passager ({@code initiateMobileMoneyPayment}) : {@code x-roles: [PASSENGER]}. */
+    static final String MOBILE_MONEY_PATH = "/api/v1/payments/mobile-money";
+
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
 
@@ -679,6 +684,7 @@ class SecurityConfiguration {
                         // Courses non payées (listUnpaidRides, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) :
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).
+                        .requestMatchers(HttpMethod.POST, MOBILE_MONEY_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
                         // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
                         // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture

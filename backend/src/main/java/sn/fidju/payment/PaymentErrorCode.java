@@ -12,6 +12,8 @@ enum PaymentErrorCode {
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 409 : course déjà payée. */
     PAYMENT_ALREADY_COMPLETED(409, "Course déjà payée"),
+    /** 409 : paiement mobile déjà en attente pour la course. */
+    PAYMENT_IN_PROGRESS(409, "Paiement en attente"),
     /** 409 : statut de course qui n'autorise pas ce paiement. */
     PAYMENT_NOT_ALLOWED_IN_STATUS(409, "Paiement non autorisé dans ce statut"),
     /** 409 : course pas encore payée, reçu indisponible ({@code getRideReceipt}, L1-PAY-04). */
@@ -19,7 +21,8 @@ enum PaymentErrorCode {
     /** 409 : remise de caisse du service déjà validée (ADR 0012) : encaissement refusé, course laissée non payée. */
     CASH_HANDOVER_ALREADY_VALIDATED(409, "Remise déjà validée"),
     /**
-     * 422 : moyen de paiement non ouvert : déclaration par le QR fixe du marchand quand le réglage « paiement Wave par QR
+     * 422 : moyen de paiement non ouvert : Orange Money (lot 2) ou Wave en ligne non configuré
+     * ({@code initiateMobileMoneyPayment}), ou déclaration par le QR fixe du marchand quand le réglage « paiement Wave par QR
      * fixe actif » est inactif ({@code declareWaveQrPayment}, ADR 0089).
      */
     PAYMENT_PROVIDER_NOT_AVAILABLE(422, "Moyen de paiement non disponible"),
@@ -28,7 +31,9 @@ enum PaymentErrorCode {
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : montant encaissé différent du montant dû, sans motif. */
-    CASH_DISCREPANCY_REASON_REQUIRED(422, "Motif d'écart obligatoire");
+    CASH_DISCREPANCY_REASON_REQUIRED(422, "Motif d'écart obligatoire"),
+    /** 502 : le fournisseur de paiement a refusé ou n'a pas répondu. */
+    PAYMENT_PROVIDER_ERROR(502, "Erreur du fournisseur de paiement");
 
     private final int httpStatus;
     private final String title;

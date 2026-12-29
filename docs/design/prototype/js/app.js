@@ -4,7 +4,11 @@
   var APP = {
     tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
     chf: { nom: 'App chauffeur · téléphone portrait', w: 360, h: 800 },
-    bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
+    bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 },
+    /* Partage du trajet (proposition 75) : app passager au format 360 × 800, page web du proche en deux largeurs */
+    pas: { nom: 'App passager · téléphone', w: 360, h: 800, cls: 'tel' },
+    web: { nom: 'Page du proche · navigateur du téléphone', w: 360, h: 800 },
+    webl: { nom: 'Page du proche · grand écran', w: 1280, h: 800, cls: 'web' }
   };
   var STATUTS = ['DEMANDEE', 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE', 'TERMINEE', 'PAYEE', 'ANNULEE'];
   var S = { pid: null, step: null, hist: [], online: true, d: {}, zoom: 'auto', dernier: null };
@@ -22,7 +26,8 @@
   }
   /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
   function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
-  function ctx(etape) { return { t: t, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
+  function appDe(etape) { return etape.app === 'web' && S.d.webLarge ? 'webl' : etape.app; }
+  function ctx(etape) { var a = etape && APP[appDe(etape)]; return { t: t, online: S.online, heure: etape && valeurEtape(etape.heure), w: a && a.w, h: a && a.h }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -434,7 +439,7 @@
 
   function couverture(p) {
     var refs = {};
-    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r) refs[r] = true; });
+    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r && !p.etapes[k].emprunt) refs[r] = true; });
     return refs;
   }
 
@@ -454,7 +459,7 @@
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
       P.filter(function (p) { return p.num <= 7; }).map(function (p) {
         var c = couverture(p);
-        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
+        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref && !p.etapes[k].emprunt; }).length;
         return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
       }).join('') + '</tbody></table>';
     return '<div class="page-accueil">' +
@@ -474,7 +479,8 @@
     var fin = S.step === 'fin';
     var id = fin ? S.dernier : S.step;
     var e = p.etapes[id];
-    var app = APP[e.app];
+    var app = APP[appDe(e)];
+    var cls = app.cls || e.app;
     var c = ctx(e);
     var ecran = window.ECRANS[e.ecran];
     var html = ecran ? ecran(c, S.d) : '<p>Écran manquant : ' + e.ecran + '</p>';
@@ -483,7 +489,7 @@
 
     var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
       (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
-      '<div class="appareil app-' + e.app + '" lang="fr" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="appareil app-' + cls + '" lang="fr" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
       '<div class="toast" role="status" aria-live="polite"></div></div></div>';
 
     var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +

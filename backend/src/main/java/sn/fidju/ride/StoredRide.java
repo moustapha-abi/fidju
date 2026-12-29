@@ -74,7 +74,8 @@ record StoredRide(
         Paid paid,
         UUID passengerId,
         Instant mobilePaymentDeadlineAt,
-        Instant anonymizedAt) {
+        Instant anonymizedAt,
+        String attemptStatus) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -89,6 +90,9 @@ record StoredRide(
         if (paid != null && status != RideStatus.PAYEE) {
             throw new IllegalArgumentException("Paiement réussi renseigné seulement pour une course PAYEE.");
         }
+        if (attemptStatus != null && paid != null) {
+            throw new IllegalArgumentException("Statut d'une tentative réservé à une course sans paiement réussi.");
+        }
         if (mobilePaymentDeadlineAt != null
                 && (paymentMethod == PaymentMethod.CASH
                         || amountDueXof <= 0L
@@ -96,6 +100,52 @@ record StoredRide(
             throw new IllegalArgumentException(
                     "Échéance du paiement mobile réservée à une course terminée, prévue en paiement mobile, à montant dû non nul.");
         }
+    }
+
+    /** Course sans tentative de paiement mobile en cours ({@code attemptStatus} à {@code null}). */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant arrivedAt,
+            Instant startedAt,
+            Instant completedAt,
+            Cancellation cancellation,
+            Paid paid,
+            UUID passengerId,
+            Instant mobilePaymentDeadlineAt,
+            Instant anonymizedAt) {
+        this(id, origin, status, version, revision, driverId, vehicleId, shiftId, pickup, dropoff, fareId,
+                announcedPriceXof, discountXof, amountDueXof, paymentMethod, customer, priceEstimateId, driverNote,
+                createdAt, acceptedAt, arrivedAt, startedAt, completedAt, cancellation, paid, passengerId,
+                mobilePaymentDeadlineAt, anonymizedAt, null);
+    }
+
+    /**
+     * La même course avec une nouvelle tentative de paiement mobile au statut donné : seule {@code revision} avance.
+     */
+    StoredRide withPaymentAttempt(String paymentStatus) {
+        return new StoredRide(id, origin, status, version, revision + 1, driverId, vehicleId, shiftId, pickup, dropoff,
+                fareId, announcedPriceXof, discountXof, amountDueXof, paymentMethod, customer, priceEstimateId,
+                driverNote, createdAt, acceptedAt, arrivedAt, startedAt, completedAt, cancellation, paid, passengerId,
+                mobilePaymentDeadlineAt, anonymizedAt, paymentStatus);
     }
 
     /** Course non anonymisée ({@code anonymizedAt} à {@code null}). */
@@ -724,7 +774,8 @@ record StoredRide(
                 paid,
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                attemptStatus);
     }
 
     /**
@@ -769,7 +820,8 @@ record StoredRide(
                 paid,
                 passengerId,
                 mobilePaymentDeadlineAt,
-                anonymizedAt);
+                anonymizedAt,
+                attemptStatus);
     }
 
     /**

@@ -782,6 +782,24 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         return true;
     }
 
+    /** Tentative de paiement mobile : voir {@link RidePaymentUpdates#applyPendingPayment}. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyPendingPayment(
+            UUID rideId,
+            RidePaymentUpdates.PaymentMessage pending,
+            List<RidePaymentUpdates.PaymentMessage> expired) {
+        StoredRide finished = rides.lockById(rideId)
+                .filter(ride -> ride.status() == RideStatus.TERMINEE)
+                .orElseThrow(() -> new IllegalStateException("Course " + rideId + " non payable."));
+        StoredRide awaiting = finished.withPaymentAttempt(pending.status());
+        rides.updatePaymentAttempt(finished, awaiting, pending.id());
+        for (RidePaymentUpdates.PaymentMessage previous : expired) {
+            realtime.paymentStatusChanged(awaiting, previous);
+        }
+        realtime.paymentStatusChanged(awaiting, pending);
+    }
+
     /**
      * File des demandes sans chauffeur ({@code listUnassignedRides}) : courses {@code DISPATCH_OPERATEUR}, des plus
      * anciennes aux plus récentes (heure de création, puis identifiant).

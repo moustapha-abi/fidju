@@ -38,7 +38,7 @@ final class PricingActor {
     }
 
     /**
-     * Auteur obligatoire d'une modification du tarif (constat C79) : le {@code sub} du jeton de la requête en cours, qui
+     * Auteur obligatoire d'une modification (tarif, code promotionnel ; constat C79) : le {@code sub} du jeton de la requête en cours, qui
      * doit être un UUID. Sinon, refus d'accès, rendu {@code 403 FORBIDDEN} par la sécurité du cœur, avec le corps
      * habituel : le {@code sub} reçu n'est recopié ni dans l'exception, ni dans la réponse, ni dans les journaux.
      *
@@ -47,7 +47,7 @@ final class PricingActor {
     static UUID requiredUserId() {
         UUID userId = currentUserId();
         if (userId == null) {
-            throw new AccessDeniedException("Auteur de la modification du tarif non identifié.");
+            throw new AccessDeniedException("Auteur de la modification non identifié.");
         }
         return userId;
     }

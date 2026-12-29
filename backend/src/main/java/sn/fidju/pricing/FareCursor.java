@@ -29,12 +29,26 @@ final class FareCursor {
     record Key(Instant effectiveFrom, UUID id) {}
 
     static String of(Instant effectiveFrom, UUID id) {
-        String raw = KIND + ":" + id + ":" + effectiveFrom;
+        return of(KIND, effectiveFrom, id);
+    }
+
+    /** Curseur d'une autre liste du module, distinguée par {@code kind} (deux caractères). */
+    static String of(String kind, Instant effectiveFrom, UUID id) {
+        String raw = kind + ":" + id + ":" + effectiveFrom;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Clé du curseur, ou {@code null} pour la première page (curseur absent ou vide). */
     static Key read(String cursor) {
+        return read(KIND, cursor);
+    }
+
+    /** Comme {@link #read(String)}, pour la liste {@code kind} : le curseur d'une autre liste est refusé. */
+    static Key read(String kind, String cursor) {
+        // Les positions lues ci-dessous supposent un préfixe de la longueur de KIND.
+        if (kind.length() != KIND.length()) {
+            throw new IllegalArgumentException("Préfixe de curseur de " + KIND.length() + " caractères attendu.");
+        }
         if (cursor == null || cursor.isEmpty()) {
             return null;
         }
@@ -47,7 +61,7 @@ final class FareCursor {
         } catch (IllegalArgumentException e) {
             throw invalid();
         }
-        if (raw.length() <= VALUE_START || !raw.startsWith(KIND + ":") || raw.charAt(VALUE_START - 1) != ':') {
+        if (raw.length() <= VALUE_START || !raw.startsWith(kind + ":") || raw.charAt(VALUE_START - 1) != ':') {
             throw invalid();
         }
         String idText = raw.substring(KIND.length() + 1, VALUE_START - 1);

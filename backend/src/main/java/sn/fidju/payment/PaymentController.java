@@ -21,7 +21,7 @@ import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment}, {@code declareWaveQrPayment},
- * {@code listUnpaidRides}, {@code getPayment}, {@code listRidePayments} et {@code getRideReceipt}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
+ * {@code initiateMobileMoneyPayment}, {@code listUnpaidRides}, {@code getPayment}, {@code listRidePayments} et {@code getRideReceipt}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
  * par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}), après les contrôles
  * d'entrée des jetons {@code DRIVER} (tablette identifiée et non révoquée). Les erreurs de lecture de la requête sont
  * rendues par {@link PaymentProblemHandler} ; les refus métier de l'encaissement sont rendus, et mémorisés avec la clé
@@ -57,12 +57,19 @@ class PaymentController {
     private final PaymentConsultationService consultation;
     private final PaymentReceiptService receipts;
 
+    /** {@code x-roles} de {@code initiateMobileMoneyPayment}. */
+    static final String PASSENGER_ROLE = "hasRole('PASSENGER')";
+
+    private final MobileMoneyPaymentService mobileMoney;
+
     PaymentController(
+            MobileMoneyPaymentService mobileMoney,
             PaymentService payments,
             PaymentIdempotency idempotency,
             UnpaidRideService unpaidRides,
             PaymentConsultationService consultation,
             PaymentReceiptService receipts) {
+        this.mobileMoney = mobileMoney;
         this.payments = payments;
         this.idempotency = idempotency;
         this.unpaidRides = unpaidRides;
@@ -136,6 +143,32 @@ class PaymentController {
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
                 () -> payments.recordCash(driver, tablet, order));
+    }
+
+    /**
+     * {@code initiateMobileMoneyPayment} : 201 et le paiement {@code PENDING} avec son {@code checkoutUrl}. Le montant
+     * vient de la course, jamais de la requête. Erreur du fournisseur : {@code 502 PAYMENT_PROVIDER_ERROR}, non
+     * mémorisée.
+     */
+    @PostMapping("/api/v1/payments/mobile-money")
+    @PreAuthorize(PASSENGER_ROLE)
+    public ResponseEntity<JsonNode> initiateMobileMoneyPayment(
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody MobileMoneyPaymentRequest request,
+            HttpServletRequest http) {
+        PaymentReader passenger = PaymentCaller.currentReader();
+        MobileMoneyPaymentOrder order = PaymentRules.mobileMoneyPayment(request);
+        return idempotency.execute(
+                new PaymentIdempotency.Call(
+                        passenger.userId(),
+                        idempotencyKey,
+                        "initiateMobileMoneyPayment",
+                        PaymentRules.fingerprint(order),
+                        HttpStatus.CREATED.value(),
+                        http.getRequestURI(),
+                        mobileMoney::withoutCheckoutUrl,
+                        mobileMoney::withCurrentCheckoutUrl),
+                () -> mobileMoney.initiate(passenger, order));
     }
 
     /**

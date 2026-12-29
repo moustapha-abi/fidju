@@ -30,6 +30,17 @@ class PaymentProblemHandler {
         return problem(e.code(), e.getMessage(), e.field(), request);
     }
 
+    /** Refus ou silence du fournisseur : la transaction est annulée, rien n'est mémorisé avec la clé d'idempotence. */
+    @ExceptionHandler(PaymentProviderException.class)
+    public ResponseEntity<Map<String, Object>> providerError(
+            PaymentProviderException e, HttpServletRequest request) {
+        return problem(
+                PaymentErrorCode.PAYMENT_PROVIDER_ERROR,
+                "Le service de paiement n'a pas répondu comme attendu : réessayez ou payez en espèces.",
+                null,
+                request);
+    }
+
     /** {@code Idempotency-Key} absent (ou vide) : obligatoire sur toutes les opérations du module réalisées. */
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<Map<String, Object>> missingHeader(
