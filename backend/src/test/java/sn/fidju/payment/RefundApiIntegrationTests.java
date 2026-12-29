@@ -473,7 +473,7 @@ class RefundApiIntegrationTests {
         "DELETE FROM fidju.payment_refund_journal"
     })
     void theRunningRoleCannotRewriteARefundNorItsJournal(String sql) {
-        assertThatThrownBy(() -> jdbc.update(sql)).hasMessageContaining("permission denied");
+        assertThatThrownBy(() -> jdbc.update(sql)).as(sql).hasStackTraceContaining("permission denied");
     }
 
     @Test
