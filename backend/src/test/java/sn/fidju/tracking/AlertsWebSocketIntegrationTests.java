@@ -669,10 +669,7 @@ class AlertsWebSocketIntegrationTests {
         Inbox others = subscribedInbox("OPERATOR");
         List<Inbox> records = new ArrayList<>();
         for (String role : List.of("FLEET_MANAGER", "ADMIN")) {
-            Inbox inbox = new Inbox();
-            connect(TestTokens.tokenFor(role).bearer()).session().subscribe("/topic/alerts/driver-records", inbox);
-            awaitSubscribed(inbox);
-            records.add(inbox);
+            records.add(subscribedInbox(role, "/topic/alerts/driver-records"));
         }
         UUID document = UUID.randomUUID();
         jdbc.update(
