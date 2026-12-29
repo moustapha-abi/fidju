@@ -70,6 +70,19 @@ class AccountDeletionServiceTests {
         verifyNoInteractions(deletions);
     }
 
+    /** La réponse du 201 est lue dans la transaction d'enregistrement, avant la désactivation dans Keycloak. */
+    @Test
+    void anEmailRequestReturnsItAsRegistered() {
+        UUID passenger = account(Role.PASSENGER);
+        UUID requestId = UUID.randomUUID();
+        when(deletions.insert(any())).thenReturn(requestId);
+        when(deletions.find(requestId)).thenReturn(Optional.of(tracked("RECEIVED", null)));
+
+        var registered = service(unset()).requestByEmail(passenger, "REF-1", NOW, UUID.randomUUID(), Role.SUPPORT);
+
+        assertThat(registered.status()).isEqualTo("RECEIVED");
+    }
+
     @Test
     void theTrackingComputesTheDueDatesAndNeverShowsTheFullNumber() {
         var tracking = new AccountDeletionTracking(
@@ -135,6 +148,7 @@ class AccountDeletionServiceTests {
                 new StaticListableBeanFactory(Map.<String, Object>of()).getBeanProvider(PassengerDeletionGuard.class),
                 properties,
                 mock(ApplicationEventPublisher.class),
+                new AccountDeletionTracking(deletions, properties, Clock.fixed(NOW, ZoneOffset.UTC)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 }

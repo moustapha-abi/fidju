@@ -40,6 +40,7 @@ class AccountDeletionService implements DeletionReplayAccess {
     private final ObjectProvider<PassengerDeletionGuard> guards;
     private final AccountDeletionProperties properties;
     private final ApplicationEventPublisher events;
+    private final AccountDeletionTracking tracking;
     private final Clock clock;
 
     AccountDeletionService(
@@ -48,12 +49,14 @@ class AccountDeletionService implements DeletionReplayAccess {
             ObjectProvider<PassengerDeletionGuard> guards,
             AccountDeletionProperties properties,
             ApplicationEventPublisher events,
+            AccountDeletionTracking tracking,
             Clock clock) {
         this.users = users;
         this.deletions = deletions;
         this.guards = guards;
         this.properties = properties;
         this.events = events;
+        this.tracking = tracking;
         this.clock = clock;
     }
 
@@ -130,18 +133,18 @@ class AccountDeletionService implements DeletionReplayAccess {
      * {@code createAccountDeletionRequest} : demande reçue par courriel, lancée par le support ou l'administrateur, avec
      * les effets et les refus d'une demande faite depuis l'app.
      *
-     * @return identifiant de la demande enregistrée
+     * @return la demande telle qu'enregistrée, lue dans sa transaction : la désactivation dans Keycloak, qui suit la
+     *     validation, ne peut pas encore en avoir changé le statut ({@code RECEIVED}), avec ou sans clé d'idempotence
      * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} (compte inconnu ou qui n'est pas un compte passager),
      *     ou les {@code 409} de {@link #request}
      */
     @Transactional(noRollbackFor = AccountException.class)
-    public UUID requestByEmail(
+    public AccountDeletionViews.Request requestByEmail(
             UUID passengerId, String requestReference, Instant receivedAt, UUID authorId, Role authorRole) {
         StoredUser user = lockPassenger(passengerId).orElseThrow(AccountException::notFound);
-        return register(
-                        user.id(),
-                        new Origin("EMAIL", authorId, authorRole, null, requestReference, receivedAt))
-                .requestId();
+        Registered registered = register(
+                user.id(), new Origin("EMAIL", authorId, authorRole, null, requestReference, receivedAt));
+        return tracking.get(registered.requestId());
     }
 
     /** Canal, auteur et traces propres au canal. */
