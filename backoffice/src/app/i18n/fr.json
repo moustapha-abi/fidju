@@ -2579,7 +2579,39 @@
       "f": {
         "sousTitre": "{{nom}} · matricule {{matricule}}",
         "fermer": "Revenir au dossier",
-        "actualiser": "Actualiser le dossier"
+        "actualiser": "Actualiser le dossier",
+        "titreAjout": "Ajouter une pièce",
+        "type": "Type de pièce",
+        "fichier": "Fichier",
+        "formats": "JPEG, PNG ou PDF",
+        "choisir": "Choisir un fichier",
+        "changer": "Changer de fichier",
+        "aucunFichier": "Aucun fichier choisi",
+        "numero": "Numéro de la pièce",
+        "delivrance": "Date de délivrance",
+        "expiration": "Date d’expiration",
+        "obligatoire": "(obligatoire)",
+        "formatDate": "JJ/MM/AAAA",
+        "remplace": "Cette pièce remplacera celle du {{date}}, qui sera gardée dans les pièces remplacées.",
+        "dejaExpire": "Cette date est passée\u00a0: le permis sera enregistré comme expiré.",
+        "envoyer": "Envoyer la pièce",
+        "horsReseau": "L’envoi n’est pas possible. Votre saisie est gardée tant que ce volet reste ouvert.",
+        "horsReseauRenvoi": "Le renvoi n’est pas possible. La demande est gardée tant que ce volet reste ouvert.",
+        "errFichier": "Choisissez un fichier.",
+        "errFormat": "Format non accepté. Choisissez un fichier JPEG, PNG ou PDF.",
+        "errServeurFichier": "Fichier refusé\u00a0: illisible, trop volumineux ou d’un format non accepté. Aucune pièce n’est enregistrée. Choisissez un autre fichier.",
+        "errExpiration": "La date d’expiration est obligatoire pour le permis.",
+        "errDate": "Écrivez la date au format JJ/MM/AAAA.",
+        "envoiEnCours": "Envoi en cours…",
+        "envoiNote": "La pièce n’est enregistrée qu’une fois l’envoi terminé. Ne fermez pas cette page.",
+        "nonConfirmeTitre": "Envoi non confirmé",
+        "nonConfirmeTexte": "La réponse du serveur n’est pas arrivée\u00a0: la pièce est peut-être enregistrée. Un envoi interrompu n’enregistre jamais de pièce partielle. Réessayez\u00a0: la même demande n’enregistre jamais deux fois la pièce.",
+        "serveurTitre": "Erreur du serveur",
+        "serveurTexte": "L’enregistrement n’est pas confirmé. Réessayez dans un instant\u00a0: la même demande n’enregistre jamais deux fois la pièce.",
+        "occupeTitre": "Image pas encore traitée",
+        "occupeTexte": "Une autre image est en cours de traitement. Rien n’est enregistré.",
+        "attendre": "Vous pourrez réessayer dans {{n}}\u00a0s.",
+        "reessayerEnvoi": "Réessayer l’envoi"
       },
       "s": {
         "dejaTitre": "Pièce introuvable",
@@ -2610,6 +2642,23 @@
         "telecharge": "Fichier téléchargé.",
         "copie": "La copie enregistrée sur cet ordinateur n’est plus protégée par FIDJU.",
         "apercuAlt": "Aperçu du fichier\u00a0: {{piece}}"
+      },
+      "ajouter": "Ajouter une pièce",
+      "ajouterType": "Ajouter",
+      "videTexte": "Ajoutez la pièce d’identité, le permis de conduire avec sa date d’expiration et une photo.",
+      "expireTexte": "Pour un permis renouvelé, ajoutez la nouvelle pièce.",
+      "horsReseauAffiche": "Le dossier affiché peut ne plus être à jour. Aucun envoi ni modification n’est possible.",
+      "ajouteeOk": "Pièce enregistrée.",
+      "ajoutTexte": {
+        "ID_CARD": "La pièce d’identité est ajoutée au dossier.",
+        "DRIVING_LICENSE": "Permis de conduire en vigueur jusqu’au {{date}}.",
+        "PHOTO": "La photo du chauffeur est ajoutée au dossier."
+      },
+      "ajoutExpireTexte": "Permis de conduire enregistré comme expiré, date d’expiration\u00a0: {{date}}.",
+      "gardeTexte": {
+        "ID_CARD": "L’ancienne pièce d’identité est gardée dans les pièces remplacées.",
+        "DRIVING_LICENSE": "L’ancien permis est gardé dans les pièces remplacées.",
+        "PHOTO": "L’ancienne photo est gardée dans les pièces remplacées."
       }
     }
   }

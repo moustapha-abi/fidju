@@ -13,6 +13,24 @@
   }
 </header>
 
+@if (notice(); as done) {
+  <div
+    class="alert alert-success"
+    tabindex="-1"
+    role="group"
+    aria-labelledby="file-notice-text"
+    data-testid="file-notice"
+  >
+    <p class="alert-text" id="file-notice-text">
+      <strong>{{ done.title | translate }}</strong>
+      {{ done.text | translate: { date: done.date } }}
+      @if (done.kept) {
+        {{ done.kept | translate }}
+      }
+    </p>
+  </div>
+}
+
 @if (state(); as current) {
   @if (current.kind === 'error') {
     <section class="block">
@@ -40,6 +58,15 @@
       {{ 'bo.dc.journal' | translate }}
     </p>
 
+    @if (!online() && current.kind === 'loaded') {
+      <div class="alert alert-info offline-banner" role="status" data-testid="file-offline">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.horsReseauAffiche' | translate }}
+        </p>
+      </div>
+    }
+
     @if (license(); as expired) {
       <div class="alert expired-banner" data-testid="license-expired">
         <p class="alert-text">
@@ -50,6 +77,7 @@
             'bo.dc.expireTitre' | translate: { date: (expired.document?.expiresOn | fjDay) }
           }}</strong>
         </p>
+        <p class="alert-text">{{ 'bo.dc.expireTexte' | translate }}</p>
       </div>
     }
 
@@ -58,6 +86,17 @@
         <h2 id="documents-title" class="block-title" tabindex="-1">
           {{ 'bo.dc.pieces' | translate }}
         </h2>
+        @if (current.kind === 'loaded' && current.items.length > 0) {
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="add-document"
+            [disabled]="!online()"
+            (click)="add('DRIVING_LICENSE')"
+          >
+            {{ 'bo.dc.ajouter' | translate }}
+          </button>
+        }
       </div>
 
       @if (current.kind === 'loading') {
@@ -70,6 +109,16 @@
           <p>
             <strong>{{ 'bo.dc.videTitre' | translate }}</strong>
           </p>
+          <p>{{ 'bo.dc.videTexte' | translate }}</p>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="add-document"
+            [disabled]="!online()"
+            (click)="add('ID_CARD')"
+          >
+            {{ 'bo.dc.ajouter' | translate }}
+          </button>
         </div>
       } @else {
         <div
@@ -174,34 +223,56 @@
           }
         </td>
         <td>
-          @if (line.document; as piece) {
-            <button
-              type="button"
-              class="btn btn-link"
-              [attr.aria-label]="
-                (replaced ? 'bo.dc.consulterRemplaceeAria' : 'bo.dc.actionAria')
-                  | translate
-                    : {
-                        action: ('bo.dc.consulter' | translate),
-                        piece: ('bo.dc.type.' + line.type | translate),
-                        date: line.addedOn,
-                      }
-              "
-              (click)="open(piece)"
-            >
-              {{ 'bo.dc.consulter' | translate }}
-            </button>
-          }
+          <span class="row-actions">
+            @if (line.document; as piece) {
+              <button
+                type="button"
+                class="btn btn-link"
+                [attr.aria-label]="
+                  (replaced ? 'bo.dc.consulterRemplaceeAria' : 'bo.dc.actionAria')
+                    | translate
+                      : {
+                          action: ('bo.dc.consulter' | translate),
+                          piece: ('bo.dc.type.' + line.type | translate),
+                          date: line.addedOn,
+                        }
+                "
+                (click)="open(piece)"
+              >
+                {{ 'bo.dc.consulter' | translate }}
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="btn btn-link"
+                [disabled]="!online()"
+                [attr.aria-label]="
+                  'bo.dc.actionAria'
+                    | translate
+                      : {
+                          action: ('bo.dc.ajouterType' | translate),
+                          piece: ('bo.dc.type.' + line.type | translate),
+                        }
+                "
+                (click)="add(line.type)"
+              >
+                {{ 'bo.dc.ajouterType' | translate }}
+              </button>
+            }
+          </span>
         </td>
       </tr>
     }
   </tbody>
 </ng-template>
 
-@if (opened(); as piece) {
+@if (panel(); as view) {
   @let who = driver();
   <fj-drawer
-    [title]="'bo.dc.type.' + piece.type | translate"
+    [title]="
+      (view.kind === 'upload' ? 'bo.dc.f.titreAjout' : 'bo.dc.type.' + view.document.type)
+        | translate
+    "
     [subtitle]="
       who
         ? ('bo.dc.f.sousTitre'
@@ -209,16 +280,36 @@
         : ''
     "
     closeLabelKey="bo.dc.f.fermer"
+    savingKey="bo.dc.f.envoiEnCours"
+    [busy]="panelBusy()"
     [wide]="fileShown()"
     (closed)="closeView()"
   >
-    <fj-document-view
-      [driverId]="driverId()"
-      [documentId]="piece.id"
-      (showingFile)="fileShown.set($event)"
-      (gone)="viewGone()"
-      (refresh)="refreshFile()"
-      (denied)="viewDenied($event)"
-    />
+    @switch (view.kind) {
+      @case ('upload') {
+        <fj-document-upload
+          [driverId]="driverId()"
+          [initialType]="view.type"
+          [currents]="currents()"
+          [online]="online()"
+          (busy)="panelBusy.set($event)"
+          (saved)="added($event)"
+          (cancelled)="closeView()"
+          (stale)="viewGone()"
+          (refresh)="refreshFile()"
+          (denied)="viewDenied($event)"
+        />
+      }
+      @case ('view') {
+        <fj-document-view
+          [driverId]="driverId()"
+          [documentId]="view.document.id"
+          (showingFile)="fileShown.set($event)"
+          (gone)="viewGone()"
+          (refresh)="refreshFile()"
+          (denied)="viewDenied($event)"
+        />
+      }
+    }
   </fj-drawer>
 }

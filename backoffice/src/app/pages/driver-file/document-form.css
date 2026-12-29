@@ -1,0 +1,93 @@
+/* Contenus du volet du dossier chauffeur : ajout d'une pièce. */
+
+:host {
+  display: block;
+}
+
+.alert {
+  margin: 0;
+}
+
+/* Titre du message sur sa propre ligne. */
+.alert-text strong {
+  display: block;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.types {
+  gap: 6px;
+}
+
+.types .field-check {
+  padding: 0 14px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px var(--fj-border-strong);
+}
+
+.types .field-check:has(input:checked) {
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 2.5px var(--fj-black);
+}
+
+.file-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--fj-border-strong);
+  border-radius: 14px;
+}
+
+.file-box.invalid {
+  border: 1.5px solid var(--fj-red);
+}
+
+.file-box > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-box strong,
+.file-box span {
+  display: block;
+}
+
+.file-box .btn {
+  flex: none;
+}
+
+.sending {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+
+.recap {
+  margin: 0;
+}
+
+.recap > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--fj-border);
+}
+
+.recap dt {
+  color: var(--fj-text-secondary);
+}
+
+.recap dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
