@@ -55,7 +55,8 @@ class PriceApi {
       if (e.status == 403 && e.code == 'ACCOUNT_DISABLED' && authenticated) {
         throw const PriceFailure(PriceFailureKind.accountDisabled);
       }
-      if (e.status == 422) {
+      // Sans code envoyé, un refus de code n'a pas de sens : échec général.
+      if (e.status == 422 && request.promoCode != null) {
         final PriceFailureKind? refusal = switch (e.code) {
           'PROMO_CODE_INVALID' => PriceFailureKind.promoInvalid,
           'PROMO_CODE_EXHAUSTED' => PriceFailureKind.promoExhausted,

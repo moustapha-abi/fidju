@@ -24,9 +24,14 @@ class PromoSection extends ConsumerStatefulWidget {
 }
 
 class _PromoSectionState extends ConsumerState<PromoSection> {
-  late final TextEditingController _input = TextEditingController(
-    text: ref.read(promoProvider).input,
-  );
+  late final TextEditingController _input;
+
+  @override
+  void initState() {
+    super.initState();
+    // Créé ici et non à la première lecture : `ref` n'est plus lisible à la fermeture.
+    _input = TextEditingController(text: ref.read(promoProvider).input);
+  }
 
   @override
   void dispose() {
