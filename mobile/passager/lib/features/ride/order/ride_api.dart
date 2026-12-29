@@ -127,6 +127,39 @@ class RideApi {
     }
   }
 
+  /// Appel `listRides` filtré sur `status=TERMINEE` : la course terminée et pas encore
+  /// payée, qui bloque une nouvelle commande (ADR 0071, décision 1), ou `null`. Une
+  /// course plus récente (annulée, payée) ne la cache pas. La plus récente suffit.
+  ///
+  /// Ne lève que des [OrderFailure].
+  Future<PlacedRide?> findUnpaidRide() async {
+    try {
+      Future<ApiResponse> send() => _client.get(
+        ApiOperation.listRides.path,
+        query: <String, String>{'status': 'TERMINEE', 'limit': '1'},
+      );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = runner != null ? await runner.run(send) : await send();
+      final Object? json = response.json;
+      final Object? items = json is Map<String, Object?> ? json['items'] : null;
+      if (items is! List<Object?>) throw const FormatException('page de courses invalide');
+      for (final Object? item in items) {
+        if (item is Map<String, Object?> && item['status'] == 'TERMINEE') {
+          return PlacedRide.fromJson(item);
+        }
+      }
+      return null;
+    } on NetworkUnavailable catch (e) {
+      throw OrderFailure(
+        e.reason == NetworkFailure.unreachable ? OrderFailureKind.offline : OrderFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      throw OrderFailure(_classify(e));
+    } on FormatException {
+      throw const OrderFailure(OrderFailureKind.failed);
+    }
+  }
+
   /// Appel `getRide` : relit la course du passager pour le suivi. Une course
   /// anonymisée est rendue sans erreur (départ absent, arrivée `null`). Aucune
   /// donnée de la course n'est écrite dans une exception.

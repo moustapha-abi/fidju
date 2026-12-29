@@ -1072,6 +1072,18 @@
   "@trackingNotFoundText": {
     "description": "Texte de la course introuvable."
   },
+  "unpaidRideTitle": "Une course reste à payer",
+  "@unpaidRideTitle": {
+    "description": "Accueil : titre quand la course précédente est terminée et pas encore payée (ADR 0071, décision 1)."
+  },
+  "unpaidRideText": "Vous pourrez commander à nouveau après le paiement.",
+  "@unpaidRideText": {
+    "description": "Accueil : texte sous « Une course reste à payer »."
+  },
+  "unpaidRidePay": "Payer cette course",
+  "@unpaidRidePay": {
+    "description": "Accueil : bouton qui rouvre l'écran de paiement de la course impayée."
+  },
   "trackingBackHome": "Retour à l'accueil",
   "@trackingBackHome": {
     "description": "Lien vers l'accueil depuis le suivi."
