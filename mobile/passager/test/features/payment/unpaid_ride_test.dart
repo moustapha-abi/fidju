@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import 'package:passager/features/payment/unpaid_ride_controller.dart';
 import 'package:passager/features/payment/wave_payment_controller.dart';
 import 'package:passager/features/payment/wave_payment_gateway.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
+import 'package:passager/features/ride/order/order_models.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
@@ -192,6 +195,112 @@ void main() {
     await tapButton(tester, 'wave-back-home');
 
     expectCard();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('changement de compte : la réponse tardive du premier compte est ignorée', (
+    WidgetTester tester,
+  ) async {
+    final Completer<ApiResponse> lateForA = Completer<ApiResponse>();
+    final Completer<ApiResponse> pendingForB = Completer<ApiResponse>();
+    backend.unpaidScript.addAll(<Object>[unpaidPage(), lateForA, pendingForB]);
+    final ProviderContainer container = await launch(
+      tester,
+      backend: backend,
+      network: network,
+    );
+    final FakeSession session =
+        container.read(sessionControllerProvider.notifier) as FakeSession;
+    expectCard();
+
+    // Relecture du compte A, retenue.
+    await elapse(tester, safetyInterval);
+    expect(backend.unpaidCalls, hasLength(2));
+
+    session.epoch++;
+    session.openSession(userId: 'u-2');
+    await pumpFrames(tester);
+
+    // Vidé par le changement lui-même : la lecture de B n'a pas encore répondu.
+    expect(backend.unpaidCalls, hasLength(3));
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expect(container.read(unpaidRideProvider).offline, isFalse);
+    expectNormalHome();
+
+    lateForA.complete(unpaidPage());
+    await pumpFrames(tester);
+
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expectNormalHome();
+
+    pendingForB.complete(emptyPage());
+    await pumpFrames(tester);
+
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expectNormalHome();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('déconnexion volontaire : état vidé, réponse tardive ignorée', (
+    WidgetTester tester,
+  ) async {
+    final Completer<ApiResponse> lateReply = Completer<ApiResponse>();
+    backend.unpaidScript.addAll(<Object>[unpaidPage(), lateReply]);
+    final ProviderContainer container = await launch(
+      tester,
+      backend: backend,
+      network: network,
+    );
+    final FakeSession session =
+        container.read(sessionControllerProvider.notifier) as FakeSession;
+    expectCard();
+
+    await elapse(tester, safetyInterval);
+    expect(backend.unpaidCalls, hasLength(2));
+
+    session.epoch++;
+    session.closeSession();
+    await pumpFrames(tester);
+
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expect(container.read(unpaidRideProvider).offline, isFalse);
+    expectNormalHome();
+
+    lateReply.complete(unpaidPage());
+    await pumpFrames(tester);
+
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expectNormalHome();
+
+    // Sans session, plus aucune lecture : ni au rythme de sécurité, ni au retour
+    // du réseau.
+    await elapse(tester, safetyInterval);
+    network.changes.add(true);
+    await pumpFrames(tester);
+
+    expect(backend.unpaidCalls, hasLength(2));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('course terminée en Orange Money : aucune carte, pas de plantage', (
+    WidgetTester tester,
+  ) async {
+    final Map<String, Object?> ride = listedRide(status: 'TERMINEE', method: 'ORANGE_MONEY');
+    expect(() => PlacedRide.fromJson(ride), throwsFormatException);
+    backend.unpaidScript.add(ridePage(<Map<String, Object?>>[ride]));
+
+    final ProviderContainer container = await launch(
+      tester,
+      backend: backend,
+      network: network,
+    );
+
+    expect(backend.unpaidCalls, isNotEmpty);
+    expect(container.read(unpaidRideProvider).ride, isNull);
+    expectNormalHome();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

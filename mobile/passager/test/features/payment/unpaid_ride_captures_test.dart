@@ -89,6 +89,7 @@ void main() {
       ..add(const NetworkUnavailable(NetworkFailure.unreachable));
     await tester.pump(const Duration(seconds: 60));
     await pumpFrames(tester);
+    expect(find.byType(OfflineBanner), findsOneWidget);
     await _shoot(tester, '02-accueil-course-a-payer-sans-reseau');
   });
 

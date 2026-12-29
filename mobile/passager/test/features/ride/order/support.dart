@@ -80,10 +80,11 @@ bool isUnpaidLookup(GotCall call) =>
     call.path == ApiOperation.listRides.path && call.query?['status'] == 'TERMINEE';
 
 /// Réponse suivante d'un script de recherche de course impayée ; vide : page sans
-/// course.
-ApiResponse answerUnpaidLookup(List<Object> script) {
+/// course. Un `Completer` retient la réponse.
+FutureOr<ApiResponse> answerUnpaidLookup(List<Object> script) {
   if (script.isEmpty) return ridePage(<Map<String, Object?>>[]);
   final Object next = script.length > 1 ? script.removeAt(0) : script.first;
+  if (next is Completer<ApiResponse>) return next.future;
   if (next is ApiResponse) return next;
   throw next;
 }
