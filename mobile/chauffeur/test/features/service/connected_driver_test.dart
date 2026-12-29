@@ -52,7 +52,7 @@ Future<ProviderContainer> _start(
     driverTrace: trace,
     network: network,
   );
-  container.listen(connectedDriverProvider, (String? _, String? _) {});
+  container.listen<String?>(connectedDriverProvider, (_, _) {});
   await pumpEventQueue();
   return container;
 }
