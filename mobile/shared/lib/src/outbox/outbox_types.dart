@@ -97,6 +97,7 @@ class OutboxConfig {
     required this.cycleInterval,
     this.independentOperations = const <ApiOperation>[],
     this.countExpiredHeldActions = false,
+    this.finalOnRateLimit = const <ApiOperation>[],
   });
 
   /// Âge maximal d'une action : au-delà, purgée sans renvoi (ADR 0014, arbitrage 1).
@@ -126,6 +127,12 @@ class OutboxConfig {
   /// téléphone du tricycle signale au cœur (`reportHeldDriverActions`, ADR 0092). Faux par
   /// défaut : rien n'est compté.
   final bool countExpiredHeldActions;
+
+  /// Opérations dont un `429` est un refus définitif : l'action est supprimée et [Rejected] est
+  /// publié, sans renvoi. Pour une limite que le renvoi ne lève pas (envoi du reçu par SMS).
+  /// Même méthode et même chemin ; un paramètre du chemin (`{rideId}`) vaut pour toute valeur.
+  /// Vide par défaut : un `429` est renvoyé après attente, avec la même clé.
+  final List<ApiOperation> finalOnRateLimit;
 }
 
 /// Tentative d'enregistrer une route qui ne doit jamais être mise en file

@@ -9,13 +9,16 @@ import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_queue.dart';
 import 'package:passager/features/alert/alert_state.dart';
 import 'package:passager/features/auth/login_screen.dart';
+import 'package:passager/features/ride/order/order_controller.dart' show rideApiProvider;
+import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/home/home_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../support/capture_fonts.dart';
 import '../rating/rate_fakes.dart' show FakeRateGateway, pumpRate;
 import '../ride/destination/support.dart' show captureFrameKey;
-import '../ride/order/support.dart' show FakeSession, pumpFrames, signedInSession;
+import '../ride/order/support.dart'
+    show FakeSession, OrderBackend, pumpFrames, signedInSession;
 import 'alert_fakes.dart';
 
 /// Captures de l'alerte gardée sans réseau (L1-SAF-01, partie passager 2), golden tests au
@@ -196,6 +199,7 @@ void main() {
           overrides: <Override>[
             sessionControllerProvider.overrideWith(() => FakeSession(signedInSession())),
             alertQueueProvider.overrideWithValue(queue),
+            rideApiProvider.overrideWithValue(RideApi(OrderBackend().client)),
             networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
           ],
           child: MaterialApp(

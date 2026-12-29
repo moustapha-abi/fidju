@@ -39,6 +39,12 @@ export const ALERTS_TOPIC = '/topic/alerts';
 export const DRIVER_ACTIVITY_TOPIC = '/topic/alerts/driver-activity';
 
 /**
+ * Alertes du dossier chauffeur, permis bientôt expiré (`docs/api/websocket.md`, section 3.7) :
+ * gestionnaire de flotte et administrateur.
+ */
+export const DRIVER_RECORDS_TOPIC = '/topic/alerts/driver-records';
+
+/**
  * Rôles admis à s'abonner, par destination (`docs/api/websocket.md`, section 4) : ceux que le cœur
  * accepte (`StompAccessInterceptor`, PR #241). `ADMIN` n'est pas admis sur `/topic/fleet/rides` :
  * le cœur le refuse (`FORBIDDEN`, puis fermeture), comme il refuse `listRides` et `getRide` à ce
@@ -51,6 +57,7 @@ export const REALTIME_DESTINATION_ROLES: Readonly<Record<string, readonly Backof
   [FLEET_POSITIONS_TOPIC]: BACKOFFICE_ROLES,
   [ALERTS_TOPIC]: BACKOFFICE_ROLES,
   [DRIVER_ACTIVITY_TOPIC]: ['FLEET_MANAGER'],
+  [DRIVER_RECORDS_TOPIC]: ['FLEET_MANAGER', 'ADMIN'],
 };
 
 /**

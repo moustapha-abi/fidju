@@ -203,6 +203,11 @@ class PaymentPendingWaveRidesTests {
         }
 
         @Override
+        public Optional<PhoneNumber> findReceiptRecipient(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId) {
             throw new UnsupportedOperationException();
         }

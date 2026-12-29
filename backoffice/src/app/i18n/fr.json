@@ -990,6 +990,60 @@
       }
     }
   },
+  "driverAlerts": {
+    "notYetCreated": "Les alertes chauffeurs ne sont pas encore créées\u00a0: une liste vide ne veut pas dire que tout est en règle. Vérifiez les permis dans le dossier de chaque chauffeur.",
+    "title": "Alertes chauffeurs",
+    "introLicense": "Permis de conduire expiré ou proche de son expiration.",
+    "introOffSchedule": "Prise de service sans créneau planifié correspondant\u00a0: le service s'ouvre quand même.",
+    "timezone": "Les heures sont celles de Dakar.",
+    "mode": {
+      "live": "La liste se met à jour en direct, et «\u00a0Actualiser\u00a0» la relit à tout moment.",
+      "fallback": "La liste est lue à l'ouverture de la page et à la demande avec «\u00a0Actualiser\u00a0»."
+    },
+    "loading": "Chargement des alertes chauffeurs…",
+    "loadFailed": "Les alertes chauffeurs n'ont pas pu être lues.",
+    "empty": "Aucune alerte chauffeur pour l'instant.",
+    "readAt": "Liste lue le {{at}}",
+    "readAtLive": "Liste à jour en direct · relue le {{at}}",
+    "refresh": "Actualiser",
+    "refreshLabel": "Actualiser la liste des alertes chauffeurs",
+    "reading": "Lecture…",
+    "listLabel": "Alertes chauffeurs, de la plus récente à la plus ancienne",
+    "unknownDriver": "Chauffeur inconnu",
+    "type": {
+      "DRIVER_LICENSE_EXPIRING": "Permis à renouveler",
+      "OFF_SCHEDULE_SHIFT": "Prise de service hors planning"
+    },
+    "expiry": "Permis\u00a0: expiration le {{date}}",
+    "expiryUnknown": "Date d'expiration du permis non indiquée",
+    "vehicle": "Tricycle {{plate}}",
+    "vehicleFleet": "Tricycle {{plate}} · n°\u00a0{{fleet}}",
+    "vehicleUnknown": "Tricycle non indiqué",
+    "since": "Alerte depuis le {{at}}",
+    "openFile": "Voir le dossier",
+    "openFileLabel": "Voir le dossier de {{name}}",
+    "acknowledge": "Prendre en charge",
+    "acknowledgeLabel": {
+      "DRIVER_LICENSE_EXPIRING": "Prendre en charge l'alerte de permis de {{name}}",
+      "OFF_SCHEDULE_SHIFT": "Prendre en charge la prise de service hors planning de {{name}}"
+    },
+    "acknowledgeSubtitle": "{{name}} · {{type}} · alerte depuis le {{at}}",
+    "ackAtBy": "Prise en charge le {{at}} · {{role}}",
+    "ackAt": "Prise en charge le {{at}}",
+    "ackBy": "Prise en charge · {{role}}",
+    "ackNoTime": "Prise en charge, heure non indiquée",
+    "ackComment": "Commentaire de la prise en charge",
+    "status": {
+      "OPEN": "À traiter",
+      "ACKNOWLEDGED": "Prise en charge"
+    },
+    "announce": {
+      "none": "Aucune alerte chauffeur.",
+      "one": "1 alerte chauffeur.",
+      "many": "{{count}} alertes chauffeurs.",
+      "acknowledged": "Alerte chauffeur prise en charge."
+    }
+  },
   "shifts": {
     "intro": "Le planning des services prévus, puis les services ouverts par les chauffeurs et fermés par eux ou par un gestionnaire de flotte. Les heures sont celles de Dakar.",
     "servicesIntro": "Services ouverts par les chauffeurs, fermés par eux ou par un gestionnaire de flotte, du plus récent au plus ancien.",
@@ -2351,6 +2405,8 @@
     "intro": {
       "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+      "DRIVER_LICENSE_EXPIRING": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement d'un permis dont l'expiration sort du préavis.",
+      "OFF_SCHEDULE_SHIFT": "La prise en charge est enregistrée avec votre compte et l'heure. Elle retire cette alerte de la liste. Le service reste ouvert.",
       "OUT_OF_ZONE": "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie de zone.",
       "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
       "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",

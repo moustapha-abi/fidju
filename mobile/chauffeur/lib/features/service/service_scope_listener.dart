@@ -18,6 +18,8 @@ import '../report/report_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'day_counters.dart';
+import 'identity/connected_driver_controller.dart';
+import 'identity/connected_driver_store.dart';
 import 'planning/planning_controller.dart';
 import 'service_controller.dart';
 import 'service_to_settle_store.dart';
@@ -48,8 +50,11 @@ class ServiceScopeListener implements UserScopeListener {
   @override
   Future<void> onUserChanged() async {
     final Future<void> cleared = _ref.read(serviceToSettleStoreProvider).clear();
+    // Nom du chauffeur d'avant : effacé du téléphone (issue #837).
+    final Future<void> forgotten = _ref.read(connectedDriverStoreProvider).clear();
     _reset();
     await cleared;
+    await forgotten;
   }
 
   @override
@@ -59,6 +64,8 @@ class ServiceScopeListener implements UserScopeListener {
     // peut venir de la construction du contrôleur de session (jetons illisibles au démarrage), et une relecture
     // de la trace déjà en file attend la fin de cette construction : l'attendre ici bloquerait les deux.
     unawaited(_ref.read(serviceToSettleStoreProvider).clear());
+    // Nom du chauffeur : effacé à toute fin de session, sans lecture de la session.
+    unawaited(_ref.read(connectedDriverStoreProvider).clear());
     _reset();
   }
 
@@ -97,6 +104,8 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(queueControllerProvider)
       // Planning gardé en mémoire (dernière version reçue) : le chauffeur suivant ne le voit pas.
       ..invalidate(planningControllerProvider)
+      // Nom du chauffeur connecté, en mémoire : jamais montré au suivant.
+      ..invalidate(connectedDriverProvider)
       // Rappel d'un encaissement en file : course et montant du compte d'avant, en mémoire.
       ..invalidate(queuedCashReminderProvider);
     // `invalidate` ne reconstruit le contrôleur qu'à la lecture suivante : une réponse
@@ -113,5 +122,6 @@ class ServiceScopeListener implements UserScopeListener {
     if (_ref.exists(reportControllerProvider)) _ref.read(reportControllerProvider);
     if (_ref.exists(queueControllerProvider)) _ref.read(queueControllerProvider);
     if (_ref.exists(planningControllerProvider)) _ref.read(planningControllerProvider);
+    if (_ref.exists(connectedDriverProvider)) _ref.read(connectedDriverProvider);
   }
 }

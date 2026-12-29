@@ -39,11 +39,21 @@ class ArrivalHeader extends StatelessWidget {
 
 /// Encart « Montant dû ». [compact] : centré, sans la mention du prix fixé (écrans Wave).
 class AmountDueCard extends StatelessWidget {
-  const AmountDueCard({super.key, required this.ride, required this.text, this.compact = false});
+  const AmountDueCard({
+    super.key,
+    required this.ride,
+    required this.text,
+    this.compact = false,
+    this.showDestination = false,
+  });
 
   final TrackedRide ride;
   final TextTheme text;
   final bool compact;
+
+  /// Accueil « Une course reste à payer » : le nom de l'arrivée, s'il est connu,
+  /// remplace la mention du prix fixé.
+  final bool showDestination;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +79,10 @@ class AmountDueCard extends StatelessWidget {
                 alignment: compact ? Alignment.center : AlignmentDirectional.centerStart,
                 child: Text(amount, style: text.displayLarge, maxLines: 1, softWrap: false),
               ),
-              if (!compact) Text(l10n.priceOfferFixed, style: text.bodyMedium),
+              if (showDestination && ride.destinationName != null)
+                Text(ride.destinationName!, style: text.bodyMedium),
+              if (!compact && !showDestination)
+                Text(l10n.priceOfferFixed, style: text.bodyMedium),
             ],
           ),
         ),

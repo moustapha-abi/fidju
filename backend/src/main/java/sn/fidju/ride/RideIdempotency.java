@@ -142,6 +142,9 @@ class RideIdempotency {
             try {
                 body = mapper.valueToTree(action.get());
                 responseStatus = call.successStatus();
+            } catch (RideRateLimitedException e) {
+                // 429 : jamais mémorisé ; la transaction est annulée et le même renvoi sera traité de nouveau.
+                throw e;
             } catch (RideException e) {
                 body = mapper.valueToTree(RideProblems.body(e, call.instance()));
                 responseStatus = e.code().httpStatus();

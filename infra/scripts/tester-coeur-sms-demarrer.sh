@@ -137,7 +137,7 @@ if command -v jq >/dev/null && docker compose version >/dev/null 2>&1; then
     verifie "les quatre fichiers viennent du dossier des secrets du serveur" "4" \
       "$(jq -r '[.secrets | to_entries[] | select(.key | startswith("fidju_sms_")) | select(.value.file | startswith("'"$tmp"'/fidju_sms_"))] | length' "$config")"
     verifie "aucune variable du fournisseur de SMS dans l'environnement du cœur (choisi par demarrer.sh, pas par .env)" "0" \
-      "$(jq -r '[.services.coeur.environment | keys[] | select(test("SMS"))] | length' "$config")"
+      "$(jq -r '[.services.coeur.environment | keys[] | select(test("SMS") and (test("^FIDJU_(PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE|NOTIFICATION_SMS_RECEIPT_TEXT_(WAVE|CASH))$") | not))] | length' "$config")"
     verifie "aucun identifiant, mot de passe ni liste dans l'environnement du cœur" "0" \
       "$(jq -r '[.services.coeur.environment | keys[] | select(test("PASSWORD|ACCOUNT_ID|ALLOWED|DAILY_CAP"))] | length' "$config")"
   else

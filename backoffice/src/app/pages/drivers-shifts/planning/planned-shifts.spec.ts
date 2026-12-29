@@ -858,6 +858,10 @@ describe('Planning des services : rôles', () => {
       expect(text(planning?.querySelector('h2'))).toBe('Planning des services');
       const titles = Array.from(root.querySelectorAll('h2')).map((title) => text(title));
       expect(titles.indexOf('Planning des services')).toBeLessThan(titles.indexOf('Services'));
+      // Alertes chauffeurs en tête de page (L1-DRV-03, L1-DRV-04), couvertes par leur spec.
+      http
+        .match((r) => r.url === '/api/v1/alerts')
+        .forEach((r) => r.flush({ items: [], nextCursor: null }));
       http.expectOne((r) => r.url === '/api/v1/vehicles').flush({ items: [], nextCursor: null });
       http.expectOne((r) => r.url === '/api/v1/shifts').flush({ items: [], nextCursor: null });
       // Chauffeurs du formulaire du planning et noms des services (100 par page chacun), puis

@@ -275,8 +275,18 @@ class RideStepSmsIntegrationTests {
         }
 
         @Override
+        public void sendReceipt(PhoneNumber recipient, String text) {
+            // Pas de SMS de reçu dans ces tests.
+        }
+
+        @Override
         public void sendSafetyEscalation(PhoneNumber recipient, String text) {
             // Pas de SMS d'escalade dans ces tests.
+        }
+
+        @Override
+        public void sendRideShareLink(PhoneNumber recipient, String text) {
+            // Pas de SMS de partage dans ces tests.
         }
 
         List<Sent> sent() {

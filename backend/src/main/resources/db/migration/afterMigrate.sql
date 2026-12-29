@@ -445,6 +445,16 @@ BEGIN
 END
 $$;
 
+-- Demandes d'envoi du reçu par SMS (L1-PAY-04, V71) : en ajout seul, le compte des demandes d'une course porte la limite
+-- des envois. La suppression d'une course les supprime par la clé étrangère ON DELETE CASCADE.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_receipt_sms_dispatches') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_receipt_sms_dispatches FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Journal du dossier chauffeur (L1-DRV-03, V62) : en ajout seul. Aucune purge n'existe (durée de conservation non
 -- fixée) ; une purge future rendra DELETE à fidju_app dans la même pull request.
 --
@@ -481,6 +491,18 @@ BEGIN
     END IF;
     IF to_regclass('"${flyway:defaultSchema}".driver_settings') IS NOT NULL THEN
         REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".driver_settings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Liens de partage du trajet (L1-RID-04, V72). Un lien est écrit une fois : son échéance, sa course et le condensat de
+-- son jeton ne se réécrivent pas. fidju_app garde SELECT, INSERT et DELETE (effacement à venir), perd UPDATE et TRUNCATE.
+-- Une migration qui supprimerait ou renommerait ride_share_links adapte ces lignes dans la même pull request.
+-- Retrait conditionnel, pour une base migrée en deçà de V72.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ride_share_links') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_share_links FROM fidju_app;
     END IF;
 END
 $$;

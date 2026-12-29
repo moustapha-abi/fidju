@@ -10,13 +10,14 @@ import { fermerLeService } from '../outils/caisse';
  * Critère de sortie G2 n° 2, scénario G2-2.7, partie « délai écoulé puis espèces » (catalogue `tests/e2e/README.md`,
  * section 4 ; L1-PAY-01, L1-PAY-02, ADR 0009, ADR 0061 décision 6 ; `websocket.md` 3.2 et 3.4).
  *
- * Aucun paiement Wave n'est initié : le cœur ne le fait pas encore (#268). La course est commandée avec le mode `WAVE`,
- * terminée, et le délai d'attente court sans tentative de paiement. « Wave refusé ou abandonné » reste DÉPEND (#268),
- * comme les écrans de l'app et du back-office.
+ * Ce scénario n'initie aucun paiement Wave (la session en attente est jouée par G2-7.4). La course est commandée avec le
+ * mode `WAVE`, terminée, et le délai d'attente court sans tentative de paiement. « Wave refusé ou abandonné » n'est pas
+ * joué (notification signée de Wave), ni les écrans de l'app et du back-office.
  *
  * **Délai d'essai, sans règle métier** : le titulaire saisit la valeur réelle (L1-PAY-02, question ouverte). Le délai
  * d'avant est remis en fin d'essai ; s'il n'avait jamais été saisi, la valeur d'essai reste en base de développement (un
- * délai ne s'efface pas). Elle ne touche que les courses en paiement mobile, qu'aucun autre scénario ne termine.
+ * délai ne s'efface pas). Elle ne touche que les courses en paiement mobile : hors ce scénario, seul G2-7.4 en termine
+ * une, avec son propre délai d'essai.
  *
  * Preuves : JRN-API (passager, opérateur, chauffeur, gestionnaire, administrateur), TRAMES (`/topic/fleet/rides`,
  * `/topic/rides/{rideId}/status`).

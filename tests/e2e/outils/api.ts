@@ -362,6 +362,11 @@ export class ClientApi {
     );
   }
 
+  /** `initiateMobileMoneyPayment` (passager de la course) : session Wave, faux fournisseur sur la pile de développement. */
+  initierPaiementWave(rideId: string, cle?: string): Promise<ReponseApi<Paiement>> {
+    return this.post<Paiement>('/api/v1/payments/mobile-money', { rideId, provider: 'WAVE' }, cle);
+  }
+
   /** `createHailedRide` (chauffeur) : course hélée créée `EN_COURSE` sur le service ouvert. */
   creerCourseHelee(pickup: Point, dropoff?: Lieu, cle?: string): Promise<ReponseApi<Course>> {
     return this.post<Course>('/api/v1/driver/hailed-rides', { pickup, ...(dropoff ? { dropoff } : {}) }, cle);
@@ -705,6 +710,10 @@ export interface Paiement {
   amountDueXof?: number | null;
   /** Absent pour le passager, l'opérateur, le support et un autre chauffeur (question 40, contrat 3.5.0). */
   discrepancyReason?: string | null;
+  /** Paiement en ligne : canal, session du fournisseur et lien de paiement (jamais dans les messages). */
+  channel?: string | null;
+  expiresAt?: string | null;
+  checkoutUrl?: string | null;
 }
 
 /** Extrait du schéma `ShiftSummary` (réponse de `closeShift` et de `getShiftSummary`). */

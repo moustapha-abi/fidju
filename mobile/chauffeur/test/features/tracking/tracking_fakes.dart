@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/tracking/location_updates.dart';
 import 'package:chauffeur/features/tracking/position_store.dart';
 import 'package:chauffeur/features/tracking/position_tracker.dart';
 import 'package:chauffeur/features/tracking/tracking_gateway.dart';
@@ -87,7 +88,7 @@ class FakeTrackingGateway implements TrackingGateway {
 }
 
 /// Faux lecteur de position : une position différente à chaque lecture.
-class FakeLocationReader implements LocationReader {
+class FakeLocationReader implements LocationReader, LocationUpdates {
   FakeLocationReader({
     this.access = LocationAccess.granted,
     this.afterRequest = LocationAccess.granted,
@@ -104,6 +105,15 @@ class FakeLocationReader implements LocationReader {
 
   /// Si posé, [read] attend sa résolution (GPS lent) avant de répondre.
   Completer<void>? readGate;
+
+  /// Vrai tant que le suivi continu est demandé (GPS gardé actif).
+  bool updating = false;
+
+  @override
+  void startUpdates() => updating = true;
+
+  @override
+  void stopUpdates() => updating = false;
 
   @override
   Future<LocationAccess> checkAccess() async => access;

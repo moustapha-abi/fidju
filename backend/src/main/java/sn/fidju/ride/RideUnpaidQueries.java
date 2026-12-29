@@ -12,7 +12,9 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.DirectoryUser;
 import sn.fidju.account.Role;
+import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
@@ -33,7 +35,11 @@ class RideUnpaidQueries implements RideQueries {
     private final ObjectMapper mapper;
     private final RideDrivers drivers;
 
-    RideUnpaidQueries(RideRepository rides, FleetService fleet, ObjectMapper mapper, RideDrivers drivers) {
+    private final UserDirectory users;
+
+    RideUnpaidQueries(
+            RideRepository rides, FleetService fleet, ObjectMapper mapper, RideDrivers drivers, UserDirectory users) {
+        this.users = users;
         this.rides = rides;
         this.fleet = fleet;
         this.mapper = mapper;
@@ -131,6 +137,20 @@ class RideUnpaidQueries implements RideQueries {
                 .filter(ride -> ride.origin() == RideOrigin.OPERATEUR)
                 .map(StoredRide::customer)
                 .map(Customer::phone);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PhoneNumber> findReceiptRecipient(UUID rideId) {
+        Objects.requireNonNull(rideId, "rideId");
+        return rides.findById(rideId).flatMap(ride -> switch (ride.origin()) {
+            case OPERATEUR -> Optional.ofNullable(ride.customer()).map(Customer::phone);
+            case APP -> Optional.ofNullable(ride.passengerId())
+                    .flatMap(users::findById)
+                    .filter(DirectoryUser::enabled)
+                    .map(DirectoryUser::phoneNumber);
+            case HELEE -> Optional.empty();
+        });
     }
 
     @Override

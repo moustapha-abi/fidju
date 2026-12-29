@@ -34,6 +34,10 @@ enum PaymentErrorCode {
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : montant encaissé différent du montant dû, sans motif. */
     CASH_DISCREPANCY_REASON_REQUIRED(422, "Motif d'écart obligatoire"),
+    /** 422 : course sans numéro de téléphone pour l'envoi du reçu ({@code sendRideReceiptSms}). */
+    RECEIPT_RECIPIENT_UNKNOWN(422, "Destinataire du reçu inconnu"),
+    /** 429 : envoi du reçu non ouvert ou limite atteinte ; jamais mémorisé avec une clé d'idempotence. */
+    RATE_LIMITED(429, "Trop de requêtes"),
     /** 502 : le fournisseur de paiement a refusé ou n'a pas répondu. */
     PAYMENT_PROVIDER_ERROR(502, "Erreur du fournisseur de paiement");
 
