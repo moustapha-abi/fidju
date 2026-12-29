@@ -63,19 +63,21 @@ Troisième écran du parcours, à l'adresse `/suivi` (`lib/features/ride/trackin
 
 Captures des golden tests : `docs/design/captures/2026-12-06-mobile-suivi-course/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/ride/tracking/ride_tracking_captures_test.dart`).
 
-## Partage du trajet par SMS (L1-RID-04, issue #822, partie passager 1)
+## Partage du trajet par lien (L1-RID-04, issue #822)
 
-`lib/features/share/`, maquette : proposition 75 de `docs/design/README.md`. « Partager mon trajet » est à côté d'« Alerte » de `ACCEPTEE` à `EN_COURSE` et ouvre `/suivi/partage` : ce que verra le proche, puis le numéro du proche.
+`lib/features/share/`, maquette : proposition 75 de `docs/design/README.md`. « Partager mon trajet » est à côté d'« Alerte » de `ACCEPTEE` à `EN_COURSE` et ouvre `/suivi/partage` : ce que verra le proche, puis « Envoyer par SMS » (numéro du proche) ou « Partager avec une application » (feuille de partage du téléphone, paquet `share_plus`).
 
 | Sujet | Ce qui est fait |
 | --- | --- |
 | Appel | `createRideShareLink` (`POST /api/v1/rides/{rideId}/share-links`) avec `recipientPhone` et `Idempotency-Key`. Appel direct, jamais en file locale. Les tests utilisent un bouchon (`test/features/share/share_fakes.dart`) ; l'appel n'a pas été essayé contre le cœur. |
+| Partage avec une application | Le lien n'est créé qu'au toucher : requête sans corps, clé d'idempotence propre. Texte confié au système : « Suivez mon trajet FIDJU : (lien) ». L'app ne sait pas si le message est parti et ne l'affirme pas ; elle reste sur le choix. Réponse perdue ou panne : « Le lien n’a pas pu être créé », même clé au réessai tant que l'écran reste ouvert. `429` : les deux boutons du choix sont inactifs jusqu'à la réouverture du partage (proposition 75). Feuille impossible à ouvrir : rien n'est affiché (cas non décrit). |
+| SMS non parti (`smsSent` faux) | « Partager avec une application » partage le lien déjà créé, sans nouvelle demande. |
 | Sans réseau | Rien ne part, rien n'est gardé sur l'appareil ni renvoyé. |
 | Réponse perdue | Ni « envoyé » ni « non parti » : numéro verrouillé, réessai avec la même clé, jusqu'à un `201`, aussi après un retour au suivi (en mémoire seulement). Sont traités ainsi : coupure, délai, redirection, `408`, `502`, `504`, `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`, succès illisible. |
 | Trop de demandes (`429`) | « Réessayer » reste actif (aucun délai n'est fixé) : même numéro et même clé, le cœur réapplique sa limite (un `429` n'est jamais mémorisé). Diffère de la proposition 75, qui grise le bouton avec un délai à fixer. |
 | Mention sous le champ | « Ce numéro n’est pas gardé après l’envoi : seul le journal des SMS en garde une forme masquée. » (choix PT3 A du titulaire, 29 décembre 2026). |
-| Numéro du proche et clé | En mémoire seulement, oubliés à la sortie de l'écran (sauf doute), à la déconnexion et au changement de compte. Course hors de `ACCEPTEE` à `EN_COURSE` (ou `409 RIDE_NOT_ACTIVE`) : oubliés, doute compris, tout de suite si l'écran de partage est fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil ». Jamais journalisé. |
-| Non fait ici | « Partager avec une application » (feuille de partage du téléphone), bouton « Appeler ». |
+| Numéro du proche et clé | En mémoire seulement, oubliés à la sortie de l'écran (sauf doute) ; le lien et sa clé ne sont jamais gardés après la sortie, à la déconnexion et au changement de compte. Course hors de `ACCEPTEE` à `EN_COURSE` (ou `409 RIDE_NOT_ACTIVE`) : oubliés, doute compris, tout de suite si l'écran de partage est fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil ». Jamais journalisé. |
+| Non fait ici | Bouton « Appeler ». |
 
 Captures des golden tests : `docs/design/captures/2026-12-29-passager-partage-trajet-app/`.
 

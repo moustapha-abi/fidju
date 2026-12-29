@@ -2,7 +2,7 @@ import '../auth/phone_number.dart';
 
 /// Écran du parcours de partage.
 enum ShareStep {
-  /// Ce que verra le proche, avant tout envoi.
+  /// Ce que verra le proche, avant tout envoi ; aussi le partage avec une application.
   choice,
 
   /// Numéro du proche, envoi et ses échecs.
@@ -18,7 +18,7 @@ enum ShareStep {
   inactive,
 }
 
-/// Échec du dernier envoi.
+/// Échec de la dernière demande (SMS à l'écran du numéro, lien à l'écran du choix).
 enum ShareFailure { error, rateLimited, invalidPhone }
 
 /// État du parcours de partage. Le numéro du proche reste en mémoire : aucun `toString` ne le
@@ -29,6 +29,7 @@ class ShareState {
     this.step = ShareStep.choice,
     this.phone = '',
     this.sending = false,
+    this.preparing = false,
     this.doubt = false,
     this.failure,
     this.offline = false,
@@ -43,6 +44,9 @@ class ShareState {
   final String phone;
 
   final bool sending;
+
+  /// « Préparation du lien… » : le lien à partager avec une application est demandé au cœur.
+  final bool preparing;
 
   /// Une demande est partie sans réponse : le SMS a pu partir. Seul un `201` le lève.
   final bool doubt;
@@ -63,14 +67,26 @@ class ShareState {
       rideId != null &&
       step == ShareStep.number &&
       !sending &&
+      !preparing &&
       !offline &&
       failure != ShareFailure.invalidPhone &&
       (doubt || normalizedPhone != null);
+
+  /// « Partager avec une application » : à l'écran du choix (sauf après un `429`, maquette) et
+  /// sur « Le SMS n'est pas parti ».
+  bool get canShareWithApp =>
+      rideId != null &&
+      !sending &&
+      !preparing &&
+      !offline &&
+      (step == ShareStep.notSent ||
+          (step == ShareStep.choice && failure != ShareFailure.rateLimited));
 
   ShareState copyWith({
     ShareStep? step,
     String? phone,
     bool? sending,
+    bool? preparing,
     bool? doubt,
     ShareFailure? failure,
     bool clearFailure = false,
@@ -80,11 +96,12 @@ class ShareState {
     step: step ?? this.step,
     phone: phone ?? this.phone,
     sending: sending ?? this.sending,
+    preparing: preparing ?? this.preparing,
     doubt: doubt ?? this.doubt,
     failure: clearFailure ? null : failure ?? this.failure,
     offline: offline ?? this.offline,
   );
 
   @override
-  String toString() => 'ShareState(step: ${step.name}, sending: $sending, doubt: $doubt)';
+  String toString() => 'ShareState(step: ${step.name}, sending: $sending, preparing: $preparing, doubt: $doubt)';
 }

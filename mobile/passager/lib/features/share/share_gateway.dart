@@ -8,11 +8,14 @@ sealed class ShareResult {
   const ShareResult();
 }
 
-/// Le cœur a répondu `201` : le lien existe ; [smsSent] dit si le SMS est parti.
+/// Le cœur a répondu `201` : le lien existe ; [smsSent] dit si le SMS est parti, [url] est
+/// l'adresse à partager. L'adresse porte le jeton : ni journalisée ni écrite sur l'appareil.
 final class ShareCreated extends ShareResult {
-  const ShareCreated({required this.smsSent});
+  const ShareCreated({required this.smsSent, required this.url});
 
   final bool smsSent;
+
+  final String url;
 }
 
 /// `409 RIDE_NOT_ACTIVE` : course terminée, payée ou annulée, aucun lien créé.
@@ -58,10 +61,15 @@ abstract interface class ShareGateway {
     required String recipientPhone,
     required String idempotencyKey,
   });
+
+  /// Crée un lien pour la course [rideId] sans SMS (requête sans corps) : l'app le partage
+  /// elle-même. [idempotencyKey] est propre à cette demande, jamais celle d'un SMS (le corps
+  /// diffère).
+  Future<ShareResult> createLink(String rideId, {required String idempotencyKey});
 }
 
 /// Partage d'après le contrat : `createRideShareLink` (`docs/api/openapi.yaml`). Ni le jeton,
-/// ni l'adresse du lien, ni le numéro ne sont gardés ni journalisés.
+/// ni l'adresse du lien, ni le numéro ne sont journalisés ni écrits sur l'appareil.
 class ApiShareGateway implements ShareGateway {
   const ApiShareGateway(this.client, {this.runner});
 
@@ -75,23 +83,28 @@ class ApiShareGateway implements ShareGateway {
     String rideId, {
     required String recipientPhone,
     required String idempotencyKey,
-  }) async {
+  }) => _create(rideId, <String, Object>{'recipientPhone': recipientPhone}, idempotencyKey);
+
+  @override
+  Future<ShareResult> createLink(String rideId, {required String idempotencyKey}) =>
+      _create(rideId, null, idempotencyKey);
+
+  Future<ShareResult> _create(String rideId, Object? body, String idempotencyKey) async {
     final String path = ApiOperation.createRideShareLink.path.replaceFirst(
       '{rideId}',
       Uri.encodeComponent(rideId),
     );
     try {
-      Future<ApiResponse> send() => client.post(
-        path,
-        body: <String, Object>{'recipientPhone': recipientPhone},
-        idempotencyKey: idempotencyKey,
-      );
+      Future<ApiResponse> send() => client.post(path, body: body, idempotencyKey: idempotencyKey);
       final SessionRequestRunner? runner = this.runner;
       final ApiResponse response = runner != null ? await runner.run(send) : await send();
       final Object? json = response.json;
       final Object? smsSent = json is Map<String, Object?> ? json['smsSent'] : null;
-      if (response.status != 201 || smsSent is! bool) return const ShareUnconfirmed();
-      return ShareCreated(smsSent: smsSent);
+      final Object? url = json is Map<String, Object?> ? json['url'] : null;
+      if (response.status != 201 || smsSent is! bool || url is! String || url.isEmpty) {
+        return const ShareUnconfirmed();
+      }
+      return ShareCreated(smsSent: smsSent, url: url);
     } on NetworkUnavailable {
       return const ShareUnconfirmed();
     } on ApiProblem catch (problem) {

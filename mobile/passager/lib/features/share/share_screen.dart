@@ -21,8 +21,8 @@ const double _footerMaxShare = 0.6;
 bool _isLargeText(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(10) / 10 > _largeTextScale;
 
-/// « Partager mon trajet » (maquettes `pt_choix`, `pt_numero`, `pt_envoye`, `pt_sans_sms` et
-/// `pt_inactive`, proposition 75). Ne fait aucun appel réseau : tout passe par
+/// « Partager mon trajet » (maquettes `pt_choix`, `pt_prepare`, `pt_numero`, `pt_envoye`,
+/// `pt_sans_sms` et `pt_inactive`, proposition 75). Ne fait aucun appel réseau : tout passe par
 /// [ShareController].
 class ShareScreen extends ConsumerStatefulWidget {
   const ShareScreen({super.key});
@@ -84,7 +84,7 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
     return PopScope(
       // Pendant l'envoi, le passager ne quitte pas sans savoir ; depuis le numéro, « retour »
       // revient au choix.
-      canPop: !state.sending && state.step != ShareStep.number,
+      canPop: !state.sending && !state.preparing && state.step != ShareStep.number,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) _controller.showChoice();
       },
@@ -119,7 +119,18 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
                     foreground: FidjuColors.red,
                     title: l10n.shareNotSentTitle,
                     paragraphs: <String>[l10n.shareNotSentText],
-                    action: _backToTracking(l10n, primary: true),
+                    action: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        if (state.offline) ...<Widget>[
+                          _StatusLine(icon: Icons.wifi_off_outlined, message: l10n.shareOffline),
+                          const SizedBox(height: FidjuSpacing.smPlus),
+                        ],
+                        _withApp(l10n, state, primary: true),
+                        const SizedBox(height: FidjuSpacing.smPlus),
+                        _backToTracking(l10n, primary: false),
+                      ],
+                    ),
                   ),
                   ShareStep.inactive => _Result(
                     key: const ValueKey<String>('share-inactive'),
@@ -154,6 +165,51 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
         onPressed: enabled ? _close : null,
       );
 
+  /// « Partager avec une application ». Le [Builder] donne la place du bouton, où la feuille de
+  /// partage s'ancre sur tablette iOS.
+  Widget _withApp(AppLocalizations l10n, ShareState state, {required bool primary}) => Builder(
+    builder: (BuildContext context) => _Button(
+      key: const ValueKey<String>('share-with-app'),
+      label: l10n.shareWithApp,
+      icon: Icons.share_outlined,
+      primary: primary,
+      onPressed: state.canShareWithApp
+          ? () {
+              final RenderObject? box = context.findRenderObject();
+              unawaited(
+                _controller.shareWithApp(
+                  message: l10n.shareMessage,
+                  origin: box is RenderBox ? box.localToGlobal(Offset.zero) & box.size : null,
+                ),
+              );
+            }
+          : null,
+    ),
+  );
+
+  /// Ligne d'état de l'écran du choix, au-dessus des deux boutons.
+  Widget? _choiceReason(AppLocalizations l10n, ShareState state) {
+    if (state.preparing) return _StatusLine(busy: true, message: l10n.shareLinkPreparing);
+    if (state.offline) {
+      return _StatusLine(
+        icon: Icons.wifi_off_outlined,
+        message: state.doubt ? l10n.shareDoubtOffline : l10n.shareOffline,
+      );
+    }
+    return switch (state.failure) {
+      ShareFailure.rateLimited => _StatusLine(
+        icon: Icons.hourglass_empty,
+        message: l10n.shareRateLimited,
+      ),
+      ShareFailure.error => _StatusLine(
+        icon: Icons.error_outline,
+        error: true,
+        message: l10n.shareLinkFailed,
+      ),
+      _ => null,
+    };
+  }
+
   Widget _choice(BuildContext context, AppLocalizations l10n, ShareState state) {
     final TextTheme text = FidjuTypography.of(context);
     Widget line(IconData icon, String label, {bool bold = false}) => Padding(
@@ -171,25 +227,24 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
         ],
       ),
     );
+    final Widget? reason = _choiceReason(l10n, state);
+    final bool blocked =
+        state.offline || state.preparing || state.failure == ShareFailure.rateLimited;
     return _Page(
       key: const ValueKey<String>('share-page-choice'),
-      back: _BackPill(onPressed: _close),
+      back: _BackPill(onPressed: state.preparing ? null : _close),
       title: l10n.shareTitle,
       footer: <Widget>[
-        if (state.offline) ...<Widget>[
-          _StatusLine(
-            icon: Icons.wifi_off_outlined,
-            message: state.doubt ? l10n.shareDoubtOffline : l10n.shareOffline,
-          ),
-          const SizedBox(height: FidjuSpacing.smPlus),
-        ],
+        if (reason != null) ...<Widget>[reason, const SizedBox(height: FidjuSpacing.smPlus)],
         _Button(
           key: const ValueKey<String>('share-by-sms'),
           label: l10n.shareBySms,
           icon: Icons.sms_outlined,
           primary: true,
-          onPressed: state.offline ? null : _controller.showNumber,
+          onPressed: blocked ? null : _controller.showNumber,
         ),
+        const SizedBox(height: FidjuSpacing.smPlus),
+        _withApp(l10n, state, primary: false),
       ],
       children: <Widget>[
         DecoratedBox(

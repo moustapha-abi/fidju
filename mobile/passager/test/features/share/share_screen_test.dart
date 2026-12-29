@@ -136,7 +136,7 @@ void main() {
   testWidgets('SMS non parti : texte propre à l\'écran et retour au suivi', (
     WidgetTester tester,
   ) async {
-    gateway.answer = () => const ShareCreated(smsSent: false);
+    gateway.answer = () => const ShareCreated(smsSent: false, url: linkUrl);
     await pumpShareTracking(tester, gateway: gateway);
     await openNumber(tester);
     await tapKey(tester, sendKey);
@@ -226,7 +226,7 @@ void main() {
         expect(statusText(tester), lost ? fr.shareDoubtRateLimited : fr.shareRateLimited);
         expect(find.text(fr.shareRetry), findsOneWidget);
         expect(isActive(tester, sendKey), isTrue);
-        gateway.answer = () => const ShareCreated(smsSent: true);
+        gateway.answer = () => const ShareCreated(smsSent: true, url: linkUrl);
         await tapKey(tester, sendKey);
         expect(find.text(fr.shareSentTitle), findsOneWidget);
         expect(gateway.sent, hasLength(lost ? 3 : 2));
@@ -246,7 +246,7 @@ void main() {
   });
 
   testWidgets('smsSent faux : « Le SMS n\'est pas parti »', (WidgetTester tester) async {
-    gateway.answer = () => const ShareCreated(smsSent: false);
+    gateway.answer = () => const ShareCreated(smsSent: false, url: linkUrl);
     await pumpShareTracking(tester, gateway: gateway);
     await openNumber(tester);
     await tapKey(tester, sendKey);

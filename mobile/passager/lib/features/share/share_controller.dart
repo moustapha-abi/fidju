@@ -1,15 +1,17 @@
 import 'dart:async';
+import 'dart:ui' show Rect;
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'share_gateway.dart';
+import 'share_sheet.dart';
 import 'share_state.dart';
 
 part 'share_controller.g.dart';
 
-/// Partage du trajet par lien SMS (L1-RID-04, issue #822, partie passager 1 ; maquette :
-/// proposition 75 du design ; contrat : `createRideShareLink`).
+/// Partage du trajet par lien, par SMS ou avec une application (L1-RID-04, issue #822 ;
+/// maquette : proposition 75 du design ; contrat : `createRideShareLink`).
 ///
 /// Règles :
 /// - la demande part en appel direct, jamais en file locale : sans réseau, « Envoyer » est
@@ -23,12 +25,25 @@ part 'share_controller.g.dart';
 ///   doute), à la déconnexion et au changement de compte ;
 /// - **course finie pour le partage** (hors de `ACCEPTEE` à `EN_COURSE`, ou
 ///   `409 RIDE_NOT_ACTIVE`) : tout est oublié, doute compris. Tout de suite si l'écran est
-///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]).
+///   fermé, sinon à sa fermeture, et au plus tard à « Retour à l'accueil » ([clear]) ;
+/// - **partage avec une application** ([shareWithApp]) : le lien n'est créé qu'au toucher, sans
+///   numéro, avec sa propre clé, gardée tant que la feuille de partage ne s'est pas ouverte.
+///   L'app ne sait pas si le message est parti et ne l'affirme pas ; un doute sur un SMS reste.
 @Riverpod(keepAlive: true)
 class ShareController extends _$ShareController {
   /// Clé de l'essai sans réponse définitive, et numéro avec lequel elle est partie.
   String? _key;
   String? _keyPhone;
+
+  /// Clé de la demande de lien à partager avec une application, gardée jusqu'à l'ouverture de
+  /// la feuille de partage.
+  String? _linkKey;
+
+  /// Lien créé dont le SMS n'est pas parti (écran « Le SMS n'est pas parti »), en mémoire.
+  String? _unsentUrl;
+
+  /// Avance à chaque ouverture, fermeture et purge : un lien arrivé après n'est pas partagé.
+  int _visit = 0;
 
   /// Compte connecté connu : un autre compte vide tout.
   String? _userId;
@@ -48,6 +63,7 @@ class ShareController extends _$ShareController {
   ShareState build() {
     ref.onDispose(() => unawaited(_network?.cancel()));
     _generation++;
+    _forgetLink();
     _key = null;
     _keyPhone = null;
     _active = false;
@@ -86,8 +102,15 @@ class ShareController extends _$ShareController {
     if (session != null) _onSession(session);
   }
 
+  void _forgetLink() {
+    _visit++;
+    _linkKey = null;
+    _unsentUrl = null;
+  }
+
   void _purge() {
     _generation++;
+    _forgetLink();
     _key = null;
     _keyPhone = null;
     _active = false;
@@ -117,6 +140,7 @@ class ShareController extends _$ShareController {
   /// Ouvre le partage de la course [rideId]. Un doute gardé pour la MÊME course est repris.
   void open(String rideId) {
     _syncAccount();
+    _forgetLink();
     _active = true;
     _rideOver = false;
     if (state.rideId == rideId && state.sending) {
@@ -146,6 +170,7 @@ class ShareController extends _$ShareController {
   /// Appelé par le `dispose` de l'écran : l'état change après l'image en cours.
   void leave() {
     _active = false;
+    _forgetLink();
     unawaited(_network?.cancel());
     _network = null;
     scheduleMicrotask(() {
@@ -157,7 +182,7 @@ class ShareController extends _$ShareController {
 
   /// « Envoyer par SMS ».
   void showNumber() {
-    if (state.rideId == null) return;
+    if (state.rideId == null || state.preparing) return;
     state = state.copyWith(step: ShareStep.number, clearFailure: true);
   }
 
@@ -224,8 +249,9 @@ class ShareController extends _$ShareController {
     if (!ref.mounted || generation != _generation || state.rideId != rideId) return;
     final bool doubt = state.doubt;
     switch (result) {
-      case ShareCreated(:final bool smsSent):
+      case ShareCreated(:final bool smsSent, :final String url):
         _key = null;
+        _unsentUrl = smsSent ? null : url;
         state = state.copyWith(
           step: smsSent ? ShareStep.sent : ShareStep.notSent,
           sending: false,
@@ -252,6 +278,67 @@ class ShareController extends _$ShareController {
       case ShareRefused():
         if (!doubt) _key = null;
         state = state.copyWith(sending: false, failure: ShareFailure.error);
+    }
+  }
+
+  /// « Partager avec une application » : depuis le choix, demande un lien au cœur puis ouvre la
+  /// feuille de partage ; depuis « Le SMS n'est pas parti », partage le lien déjà créé. Le texte
+  /// partagé vient de [message] (traductions) ; [origin] ancre la feuille sur tablette iOS.
+  /// Sans effet quand [ShareState.canShareWithApp] est faux.
+  Future<void> shareWithApp({required String Function(String url) message, Rect? origin}) async {
+    _syncAccount();
+    if (!state.canShareWithApp) return;
+    if (state.step == ShareStep.notSent) {
+      final String? url = _unsentUrl;
+      if (url != null) await _openSheet(message(url), origin);
+      return;
+    }
+    final String rideId = state.rideId!;
+    final String key = _linkKey ?? IdempotencyKey.generate();
+    _linkKey = key;
+    final int visit = _visit;
+    // Posé avant tout `await` : un second toucher pendant la demande est ignoré.
+    state = state.copyWith(preparing: true, clearFailure: true);
+    ShareResult result;
+    try {
+      result = await ref.read(shareGatewayProvider).createLink(rideId, idempotencyKey: key);
+    } on SessionChanged {
+      result = const ShareRefused();
+    } on Object {
+      result = const ShareUnconfirmed();
+    }
+    if (!ref.mounted) return;
+    _syncAccount();
+    if (visit != _visit || state.rideId != rideId) return;
+    switch (result) {
+      case ShareCreated(:final String url):
+        _linkKey = null;
+        state = state.copyWith(preparing: false);
+        // Feuille non ouverte : la même clé rendra le même lien au prochain toucher.
+        if (!await _openSheet(message(url), origin) && visit == _visit) _linkKey = key;
+      case ShareRideNotActive():
+        _rideOver = true;
+        _linkKey = null;
+        state = state.copyWith(step: ShareStep.inactive, preparing: false);
+      case ShareRateLimited():
+        state = state.copyWith(preparing: false, failure: ShareFailure.rateLimited);
+      // Réponse perdue ou panne : rien n'est parti vers le proche ; même clé au réessai.
+      case ShareUnconfirmed() || ShareServerError():
+        state = state.copyWith(preparing: false, failure: ShareFailure.error);
+      case ShareInvalidPhone() || ShareRefused():
+        _linkKey = null;
+        state = state.copyWith(preparing: false, failure: ShareFailure.error);
+    }
+  }
+
+  /// Faux si la feuille de partage n'a pas pu s'ouvrir. La maquette ne décrit pas ce cas :
+  /// rien n'est affiché, rien n'est journalisé (l'erreur pourrait citer le lien).
+  Future<bool> _openSheet(String text, Rect? origin) async {
+    try {
+      await ref.read(shareSheetProvider).shareText(text, origin: origin);
+      return true;
+    } on Object {
+      return false;
     }
   }
 }

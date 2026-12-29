@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/share/share_gateway.dart';
+import 'package:passager/features/share/share_sheet.dart';
 
 import '../alert/alert_fakes.dart' show FakeNetworkStatus;
 import '../ride/order/support.dart' show pumpFrames;
@@ -17,6 +18,22 @@ export '../ride/order/support.dart' show FakeSession, pumpFrames, rideId, signed
 /// Numéro fictif de la maquette, et sa forme au contrat.
 const String typedPhone = '77 000 00 21';
 const String sentPhone = '+221770000021';
+
+/// Adresse de lien fictive.
+const String linkUrl = 'https://exemple.invalid/s/jeton-fictif';
+
+/// Fausse feuille de partage : retient les textes confiés au système.
+class FakeShareSheet implements ShareSheet {
+  Object? error;
+
+  final List<String> texts = <String>[];
+
+  @override
+  Future<void> shareText(String text, {Rect? origin}) async {
+    texts.add(text);
+    if (error != null) throw error!;
+  }
+}
 
 /// Faux accès au cœur (bouchon) : le test décide de chaque réponse et on retient ce qui est parti.
 class FakeShareGateway implements ShareGateway {
@@ -31,6 +48,21 @@ class FakeShareGateway implements ShareGateway {
   /// Demandes parties : course, numéro et clé d'idempotence.
   final List<(String rideId, String phone, String key)> sent = <(String, String, String)>[];
 
+  /// Réponse de [createLink] ; par défaut, le lien est créé.
+  ShareResult Function()? linkAnswer;
+
+  /// Demandes de lien sans SMS : course et clé d'idempotence.
+  final List<(String rideId, String key)> links = <(String, String)>[];
+
+  @override
+  Future<ShareResult> createLink(String rideId, {required String idempotencyKey}) async {
+    links.add((rideId, idempotencyKey));
+    final Completer<void>? held = gate;
+    if (held != null) await held.future;
+    if (error != null) throw error!;
+    return linkAnswer?.call() ?? const ShareCreated(smsSent: false, url: linkUrl);
+  }
+
   @override
   Future<ShareResult> sendBySms(
     String rideId, {
@@ -41,12 +73,13 @@ class FakeShareGateway implements ShareGateway {
     final Completer<void>? held = gate;
     if (held != null) await held.future;
     if (error != null) throw error!;
-    return answer?.call() ?? const ShareCreated(smsSent: true);
+    return answer?.call() ?? const ShareCreated(smsSent: true, url: linkUrl);
   }
 }
 
 const ValueKey<String> shareDoorKey = ValueKey<String>('tracking-share');
 const ValueKey<String> bySmsKey = ValueKey<String>('share-by-sms');
+const ValueKey<String> withAppKey = ValueKey<String>('share-with-app');
 const ValueKey<String> phoneKey = ValueKey<String>('share-phone');
 const ValueKey<String> sendKey = ValueKey<String>('share-send');
 const ValueKey<String> backKey = ValueKey<String>('share-back');
@@ -58,6 +91,7 @@ Future<ProviderContainer> pumpShareTracking(
   WidgetTester tester, {
   required FakeShareGateway gateway,
   FakeNetworkStatus? network,
+  FakeShareSheet? sheet,
   TrackingBackend? backend,
   String status = 'ACCEPTEE',
   double textScale = 1,
@@ -79,6 +113,7 @@ Future<ProviderContainer> pumpShareTracking(
     textScale: textScale,
     overrides: <Override>[
       shareGatewayProvider.overrideWithValue(gateway),
+      shareSheetProvider.overrideWithValue(sheet ?? FakeShareSheet()),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
     ],
   );

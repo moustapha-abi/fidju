@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/share/share_gateway.dart';
 
 import '../ride/price/support.dart';
-import 'share_fakes.dart' show rideId, sentPhone;
+import 'share_fakes.dart' show linkUrl, rideId, sentPhone;
 
 void main() {
   const String key = '0192b5a0-aaaa-4000-8000-000000000001';
@@ -20,7 +20,7 @@ void main() {
       FakePriceClient((PostedCall call) async => throw error);
 
   test('createRideShareLink : chemin, numéro dans le corps, clé, jeton joint', () async {
-    final FakePriceClient client = answering(201, <String, Object?>{'smsSent': true});
+    final FakePriceClient client = answering(201, <String, Object?>{'smsSent': true, 'url': linkUrl});
     final ShareResult result = await send(client);
     expect(result, isA<ShareCreated>().having((ShareCreated r) => r.smsSent, 'smsSent', isTrue));
     final PostedCall call = client.calls.single;
@@ -31,13 +31,33 @@ void main() {
   });
 
   test('201 sans SMS', () async {
-    final ShareResult result = await send(answering(201, <String, Object?>{'smsSent': false}));
+    final ShareResult result = await send(
+      answering(201, <String, Object?>{'smsSent': false, 'url': linkUrl}),
+    );
     expect(result, isA<ShareCreated>().having((ShareCreated r) => r.smsSent, 'smsSent', isFalse));
   });
 
   test('succès illisible ou autre que 201 : rien n\'est affirmé', () async {
     expect(await send(answering(201, null)), isA<ShareUnconfirmed>());
-    expect(await send(answering(200, <String, Object?>{'smsSent': true})), isA<ShareUnconfirmed>());
+    expect(
+      await send(answering(200, <String, Object?>{'smsSent': true, 'url': linkUrl})),
+      isA<ShareUnconfirmed>(),
+    );
+    expect(await send(answering(201, <String, Object?>{'smsSent': false})), isA<ShareUnconfirmed>());
+  });
+
+  test('lien sans SMS : requête sans corps, clé, jeton joint, adresse rendue', () async {
+    final FakePriceClient client = answering(201, <String, Object?>{
+      'smsSent': false,
+      'url': linkUrl,
+    });
+    final ShareResult result = await ApiShareGateway(client).createLink(rideId, idempotencyKey: key);
+    expect(result, isA<ShareCreated>().having((ShareCreated r) => r.url, 'url', linkUrl));
+    final PostedCall call = client.calls.single;
+    expect(call.path, '/api/v1/rides/$rideId/share-links');
+    expect(call.body, isNull);
+    expect(call.idempotencyKey, key);
+    expect(call.authenticated, isTrue);
   });
 
   test('coupure et délai : rien n\'est affirmé', () async {

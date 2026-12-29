@@ -8,7 +8,7 @@ import '../../support/capture_fonts.dart';
 import '../ride/destination/support.dart' show captureFrameKey;
 import 'share_fakes.dart';
 
-/// Captures du partage du trajet (L1-RID-04, partie passager 1), 360 × 800 dp, aux numéros de
+/// Captures du partage du trajet (L1-RID-04), 360 × 800 dp, aux numéros de
 /// la maquette (`docs/design/captures/2026-12-28-partage-trajet/app/`).
 ///
 ///     flutter test --dart-define=FIDJU_CAPTURE=true --update-goldens \
@@ -58,6 +58,38 @@ void main() {
         await _shoot(tester, '04-choix-$suffix');
       });
 
+      testWidgets('choix, bas de l\'écran', (WidgetTester tester) async {
+        if (scale == 1) return;
+        await pump(tester);
+        await tapKey(tester, shareDoorKey);
+        await tester.ensureVisible(find.byKey(withAppKey));
+        await tester.pump();
+        await _shoot(tester, '04-choix-$suffix-bas');
+      });
+
+      for (final (ShareResult answer, String file) in <(ShareResult, String)>[
+        (const ShareServerError(), '06-choix-erreur'),
+        (const ShareRateLimited(), '07-choix-trop-de-demandes'),
+      ]) {
+        testWidgets(file, (WidgetTester tester) async {
+          gateway.linkAnswer = () => answer;
+          await pump(tester);
+          await tapKey(tester, shareDoorKey);
+          await tapKey(tester, withAppKey);
+          await _shoot(tester, '$file-$suffix');
+        });
+      }
+
+      testWidgets('préparation du lien', (WidgetTester tester) async {
+        gateway.gate = Completer<void>();
+        await pump(tester);
+        await tapKey(tester, shareDoorKey);
+        await tapKey(tester, withAppKey);
+        await _shoot(tester, '08-preparation-du-lien-$suffix');
+        gateway.gate!.complete();
+        await pumpFrames(tester);
+      });
+
       testWidgets('choix sans réseau', (WidgetTester tester) async {
         await pump(tester, network: FakeNetworkStatus()..online = false);
         await tapKey(tester, shareDoorKey);
@@ -91,8 +123,8 @@ void main() {
         (const ShareServerError(), '15-erreur-serveur'),
         (const ShareUnconfirmed(), '16-reponse-non-recue'),
         (const ShareRateLimited(), '17-trop-de-demandes'),
-        (const ShareCreated(smsSent: true), '18-sms-envoye'),
-        (const ShareCreated(smsSent: false), '19-sms-non-parti'),
+        (const ShareCreated(smsSent: true, url: linkUrl), '18-sms-envoye'),
+        (const ShareCreated(smsSent: false, url: linkUrl), '19-sms-non-parti'),
         (const ShareRideNotActive(), '20-course-plus-en-cours'),
       ]) {
         testWidgets(file, (WidgetTester tester) async {

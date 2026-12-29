@@ -51,7 +51,7 @@ void main() {
   });
 
   test('smsSent faux : « Le SMS n\'est pas parti »', () async {
-    gateway.answer = () => const ShareCreated(smsSent: false);
+    gateway.answer = () => const ShareCreated(smsSent: false, url: linkUrl);
     final (ProviderContainer c, ShareController controller) = await start();
     await controller.send();
     expect(read(c).step, ShareStep.notSent);
@@ -75,7 +75,7 @@ void main() {
     expect(read(c).doubt, isTrue);
     controller.setPhone('77 999 99 99');
     expect(read(c).phone, typedPhone);
-    gateway.answer = () => const ShareCreated(smsSent: true);
+    gateway.answer = () => const ShareCreated(smsSent: true, url: linkUrl);
     await controller.send();
     expect(keys().toSet(), hasLength(1));
     expect(gateway.sent.last.$2, sentPhone);
@@ -108,7 +108,7 @@ void main() {
     expect(read(c).canSend, isTrue);
     // Le cœur réapplique sa limite : toujours la même clé.
     await controller.send();
-    gateway.answer = () => const ShareCreated(smsSent: true);
+    gateway.answer = () => const ShareCreated(smsSent: true, url: linkUrl);
     await controller.send();
     expect(gateway.sent, hasLength(3));
     expect(keys().toSet(), hasLength(1));
@@ -124,7 +124,7 @@ void main() {
     await controller.send();
     expect(read(c).doubt, isTrue);
     expect(read(c).canSend, isTrue);
-    gateway.answer = () => const ShareCreated(smsSent: true);
+    gateway.answer = () => const ShareCreated(smsSent: true, url: linkUrl);
     await controller.send();
     expect(gateway.sent, hasLength(3));
     expect(gateway.sent.map(((String, String, String) s) => s.$2).toSet(), <String>{sentPhone});

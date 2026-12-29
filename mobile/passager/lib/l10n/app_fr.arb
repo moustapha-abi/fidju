@@ -1876,6 +1876,23 @@
   "@shareDuration": {
     "description": "Durées fixées le 28 décembre 2026."
   },
+  "shareWithApp": "Partager avec une application",
+  "@shareWithApp": {
+    "description": "Ouvre la feuille de partage du téléphone."
+  },
+  "shareLinkPreparing": "Préparation du lien…",
+  "@shareLinkPreparing": {
+    "description": "Le lien est demandé au cœur avant l’ouverture de la feuille de partage."
+  },
+  "shareLinkFailed": "Le lien n’a pas pu être créé. Réessayez dans un moment.",
+  "@shareLinkFailed": {
+    "description": "Échec de la création du lien à partager avec une application."
+  },
+  "shareMessage": "Suivez mon trajet FIDJU : {url}",
+  "@shareMessage": {
+    "description": "Message confié à l’application choisie par le passager.",
+    "placeholders": { "url": { "type": "String" } }
+  },
   "shareBySms": "Envoyer par SMS",
   "@shareBySms": {
     "description": "Ouvre la saisie du numéro."
@@ -1981,7 +1998,7 @@
   "@shareNotSentTitle": {
     "description": "201 sans smsSent."
   },
-  "shareNotSentText": "L’envoi du SMS a échoué. Pour réessayer, revenez au suivi, puis touchez «\u00a0Partager mon trajet\u00a0».",
+  "shareNotSentText": "Le lien est prêt. Vous pouvez l’envoyer avec une autre application.",
   "@shareNotSentText": {
     "description": "Texte de l'écran « Le SMS n’est pas parti »."
   },
