@@ -288,6 +288,34 @@ class ShiftWavePaymentPendingApiIntegrationTests {
         close(UUID.randomUUID()).andExpect(status().isOk());
     }
 
+    /**
+     * Contrat 3.34.0, question 124 : sans fournisseur Wave configuré (état par défaut), le paiement en ligne est refusé,
+     * rien n'est écrit et la fermeture reste permise.
+     */
+    @Test
+    void anUnconfiguredWaveProviderRefusesTheOnlinePaymentAndWritesNothing() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertWaveRide(null);
+        jdbc.update(
+                "UPDATE fidju.rides SET origin = 'APP', passenger_id = ?, price_estimate_id = ?,"
+                        + " payment_method = 'CASH' WHERE id = ?",
+                passenger,
+                UUID.randomUUID(),
+                ride);
+
+        mvc.perform(post("/api/v1/payments/mobile-money")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tokenFor("PASSENGER").subject(passenger.toString()).bearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rideId\":\"" + ride + "\",\"provider\":\"WAVE\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PAYMENT_PROVIDER_NOT_AVAILABLE"));
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.payments", Integer.class)).isZero();
+        close(UUID.randomUUID()).andExpect(status().isOk());
+    }
+
     // ---------------------------------------------------------------- rejeu idempotent
 
     /**

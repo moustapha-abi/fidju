@@ -170,6 +170,24 @@ fidju:
   payment:
     wave-qr:
       enabled: ${FIDJU_PAYMENT_WAVE_QR_ENABLED:false}
+    # Paiement Wave en ligne (initiateMobileMoneyPayment, L1-PAY-02). provider : vide (fermé, 422
+    # PAYMENT_PROVIDER_NOT_AVAILABLE), « fake » (faux fournisseur, profil dev) ou « wave » (API de Wave, environnement de
+    # test seulement). Avec « wave », base-url, api-key, success-url et error-url sont obligatoires (https ; http admis
+    # pour base-url dans le seul profil dev). La clé ne vient que de l'environnement. connect-timeout et read-timeout :
+    # réglages techniques, read-timeout bornant tout l'échange (course verrouillée pendant l'appel). Ne pas ouvrir hors
+    # développement tant que la notification serveur de Wave n'est pas reçue par le cœur. default-session-ttl : durée
+    # d'une session dont Wave ne donne pas l'expiration, faux fournisseur compris (30 minutes, durée par défaut documentée
+    # par Wave ; une autre valeur demande une décision du product owner titulaire, ADR 0096).
+    wave:
+      checkout:
+        provider: ${FIDJU_PAYMENT_WAVE_CHECKOUT_PROVIDER:}
+        base-url: ${FIDJU_PAYMENT_WAVE_API_BASE_URL:}
+        api-key: ${FIDJU_PAYMENT_WAVE_API_KEY:}
+        success-url: ${FIDJU_PAYMENT_WAVE_SUCCESS_URL:}
+        error-url: ${FIDJU_PAYMENT_WAVE_ERROR_URL:}
+        connect-timeout: ${FIDJU_PAYMENT_WAVE_CONNECT_TIMEOUT:3s}
+        read-timeout: ${FIDJU_PAYMENT_WAVE_READ_TIMEOUT:8s}
+        default-session-ttl: PT30M
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:

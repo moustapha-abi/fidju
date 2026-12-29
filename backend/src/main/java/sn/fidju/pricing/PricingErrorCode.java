@@ -6,6 +6,12 @@ enum PricingErrorCode {
     VALIDATION_ERROR(400, "Requête invalide"),
     /** 400 : en-tête {@code Idempotency-Key} absent alors qu'il est obligatoire. */
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
+    /** 404 : ressource inconnue. */
+    RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 409 : code promotionnel déjà existant. */
+    PROMO_CODE_ALREADY_EXISTS(409, "Code promotionnel déjà existant"),
+    /** 409 : réduction d'un code déjà utilisé. */
+    PROMO_CODE_NOT_EDITABLE(409, "Réduction non modifiable"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 422 : même clé d'idempotence, requête différente. */
