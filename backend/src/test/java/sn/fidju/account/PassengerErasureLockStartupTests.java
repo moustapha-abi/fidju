@@ -29,7 +29,6 @@ class PassengerErasureLockStartupTests {
                         // Ne doit pas démarrer.
                     }
                 })
-                .rootCause()
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification.");
         assertThat(output.getAll()).contains("Démarrage refusé : fidju.account.deletion.erasure-enabled=true");
