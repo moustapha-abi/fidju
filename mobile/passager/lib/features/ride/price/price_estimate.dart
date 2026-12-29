@@ -20,14 +20,11 @@ class PriceRequest {
 
   /// Corps de `createPriceEstimate` : `pickup`, `dropoff` et, pour un passager
   /// connecté seulement, `promoCode`.
-  Map<String, Object?> toJson() {
-    final String? code = promoCode;
-    return <String, Object?>{
-      'pickup': pickup.toJson(),
-      'dropoff': dropoff.toJson(),
-      if (code != null) 'promoCode': code,
-    };
-  }
+  Map<String, Object?> toJson() => <String, Object?>{
+    'pickup': pickup.toJson(),
+    'dropoff': dropoff.toJson(),
+    'promoCode': ?promoCode,
+  };
 
   @override
   bool operator ==(Object other) =>
