@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
 import { DriverDocument } from '../../api/driver-document.models';
 import { BackofficeRole } from '../../auth/roles';
-import { dakarDay } from '../../shared/dakar-time';
+import { dakarDay, dakarDayStartUtc } from '../../shared/dakar-time';
 
 /** Rôles du contrat (`x-roles`) des pièces du dossier chauffeur. */
 export const DRIVER_DOCUMENT_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
@@ -34,3 +36,25 @@ export const FILE_FORMATS: Record<string, { label: string; extension: string }> 
   'image/png': { label: 'PNG', extension: 'png' },
   'application/pdf': { label: 'PDF', extension: 'pdf' },
 };
+
+/** Formats acceptés par le contrat (`uploadDriverDocument`), pour le sélecteur et son contrôle. */
+export const ACCEPTED_TYPES = Object.keys(FILE_FORMATS);
+
+const TYPED_DAY = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+
+/** Jour saisi `JJ/MM/AAAA` au format du contrat `AAAA-MM-JJ` ; `null` s'il n'existe pas. */
+export function isoDay(typed: string): string | null {
+  const match = TYPED_DAY.exec(typed.trim());
+  if (!match) {
+    return null;
+  }
+  const day = `${match[3]}-${match[2]}-${match[1]}`;
+  return dakarDayStartUtc(day) === null ? null : day;
+}
+
+/** Délai de l'en-tête `Retry-After`, en secondes entières ; 1 (minimum du contrat) s'il manque. */
+export function retryAfterSeconds(failure: unknown): number {
+  const header = failure instanceof HttpErrorResponse ? failure.headers.get('Retry-After') : null;
+  const seconds = Number(header);
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : 1;
+}
