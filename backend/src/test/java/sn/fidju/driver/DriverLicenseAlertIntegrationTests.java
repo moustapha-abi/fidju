@@ -18,9 +18,14 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -46,7 +51,16 @@ import sn.fidju.account.security.TestTokens;
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class DriverLicenseAlertIntegrationTests {
+
+    /** Nom et numéro fictifs, distinctifs, cherchés dans les journaux. */
+    private static final String FIRST_NAME = "Prénomfictif";
+
+    private static final String LAST_NAME = "Nomfictif";
+    private static final String LICENSE_NUMBER = "PERMIS-TEMOIN-90817";
+    private static final List<String> DEBUG_LOGGERS =
+            List.of("sn.fidju", "org.springframework.web", "org.springframework.jdbc", "org.springframework.modulith");
 
     private static final byte[] PDF = "%PDF-1.7\nfictif".getBytes(StandardCharsets.US_ASCII);
 
@@ -62,6 +76,9 @@ class DriverLicenseAlertIntegrationTests {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private LoggingSystem loggingSystem;
+
     private final LocalDate today = LocalDate.now(ZoneId.of("Africa/Dakar"));
     private UUID driver;
 
@@ -73,6 +90,7 @@ class DriverLicenseAlertIntegrationTests {
 
     @AfterEach
     void clean() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
         emptyTables();
         jdbc.update("DELETE FROM fidju.user_driver_profiles WHERE user_id = ?", driver);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", driver);
@@ -161,6 +179,30 @@ class DriverLicenseAlertIntegrationTests {
         assertThat(alerts()).containsExactly("RESOLVED " + document + " " + today.minusDays(1));
     }
 
+    /**
+     * Journaux en {@code DEBUG} à l'ouverture, au remplacement puis à la fermeture de l'alerte : ni date d'expiration,
+     * ni nom du chauffeur, ni numéro de permis. Dates fixes, pour ne pas les confondre avec les horodatages.
+     */
+    @Test
+    void noExpiryDateNameNorLicenseNumberIsLogged(CapturedOutput output) throws Exception {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, LogLevel.DEBUG));
+        LocalDate expired = LocalDate.parse("2020-03-17");
+        LocalDate replacement = LocalDate.parse("2020-04-23");
+        LocalDate renewed = LocalDate.parse("2098-06-15");
+
+        UUID first = upload(expired);
+        UUID second = upload(replacement);
+        upload(renewed);
+
+        // Les trois transitions ont bien eu lieu et sont journalisées : la recherche ne porte pas sur un journal vide.
+        assertThat(alerts())
+                .containsExactly("RESOLVED " + first + " " + expired, "RESOLVED " + second + " " + replacement);
+        assertThat(output.getAll())
+                .contains("« permis » ouverte", "« permis » close")
+                .doesNotContain(FIRST_NAME, LAST_NAME, LICENSE_NUMBER, "PERMIS-FICTIF-")
+                .doesNotContain("2020-03-17", "17/03/2020", "2020-04-23", "23/04/2020", "2098-06-15", "15/06/2098");
+    }
+
     private List<String> alerts() {
         return jdbc.queryForList(
                 "SELECT status || ' ' || driver_document_id || ' ' || due_date FROM fidju.alerts"
@@ -187,6 +229,7 @@ class DriverLicenseAlertIntegrationTests {
                         .file(new MockMultipartFile("file", "piece", "application/octet-stream", PDF))
                         .param("type", "DRIVING_LICENSE")
                         .param("expiresOn", expiresOn.toString())
+                        .param("documentNumber", LICENSE_NUMBER)
                         .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
                 .andExpect(status().isCreated())
                 .andReturn()
@@ -216,8 +259,8 @@ class DriverLicenseAlertIntegrationTests {
         jdbc.update(
                 "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
                         + " created_by_id, updated_at, updated_by_id)"
-                        + " VALUES (?, ?, 'Prénomfictif', 'Nomfictif', ARRAY['DRIVER']::varchar(20)[], true, ?, ?, ?, ?)",
-                id, phone, at, id, at, id);
+                        + " VALUES (?, ?, ?, ?, ARRAY['DRIVER']::varchar(20)[], true, ?, ?, ?, ?)",
+                id, phone, FIRST_NAME, LAST_NAME, at, id, at, id);
         jdbc.update(
                 "INSERT INTO fidju.user_driver_profiles (user_id, employee_number, license_number) VALUES (?, ?, ?)",
                 id, "MAT-L" + id.toString().substring(0, 8), "PERMIS-FICTIF-" + id.toString().substring(0, 8));
