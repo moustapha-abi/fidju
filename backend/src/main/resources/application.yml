@@ -170,6 +170,10 @@ fidju:
   payment:
     wave-qr:
       enabled: ${FIDJU_PAYMENT_WAVE_QR_ENABLED:false}
+    # Envoi du reçu par SMS (sendRideReceiptSms, L1-PAY-04) : demandes acceptées par course, au moins 1. AUCUNE VALEUR
+    # DÉCIDÉE : vide, la route répond 429 RATE_LIMITED. Le texte du SMS est fidju.notification.sms.receipt.*.
+    receipt-sms:
+      max-requests-per-ride: ${FIDJU_PAYMENT_RECEIPT_SMS_MAX_REQUESTS_PER_RIDE:}
     # Paiement Wave en ligne (initiateMobileMoneyPayment, L1-PAY-02). provider : vide (fermé, 422
     # PAYMENT_PROVIDER_NOT_AVAILABLE), « fake » (faux fournisseur, profil dev) ou « wave » (API de Wave, environnement de
     # test seulement). Avec « wave », base-url, api-key, success-url et error-url sont obligatoires (https ; http admis
@@ -436,6 +440,11 @@ fidju:
       # Toute autre valeur empêche le démarrage. Avec
       # « lafricamobile », la liste fermée et le plafond ci-dessous s'appliquent.
       provider: ${FIDJU_NOTIFICATION_SMS_PROVIDER:fake}
+      # Texte du SMS de reçu (L1-PAY-04), un par mode de paiement, sans accent, 160 caractères au plus ; emplacements
+      # {receiptNumber}, {date}, {time}, {amountXof}. AUCUN TEXTE DÉCIDÉ (issue #31) : vide, aucun envoi pour ce mode.
+      receipt:
+        text-cash: ${FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_CASH:}
+        text-wave: ${FIDJU_NOTIFICATION_SMS_RECEIPT_TEXT_WAVE:}
       # Adaptateur LAfricaMobile. Les variables sont reliées une à une : le lien souple de Spring Boot lirait
       # ..._API_URL comme api.url (pas api-url). Vide ou absent : refusé au démarrage avec « lafricamobile » (adresse,
       # compte, mot de passe, expéditeur : pas de valeur par défaut), sans effet avec « fake ».
