@@ -1745,7 +1745,7 @@
   "@shareOfflineBanner": {
     "description": "Bandeau hors réseau du partage."
   },
-  "shareSeenTitle": "La personne qui ouvre le lien verra :",
+  "shareSeenTitle": "La personne qui ouvre le lien verra :",
   "@shareSeenTitle": {
     "description": "Avant tout envoi."
   },
@@ -1761,7 +1761,7 @@
   "@shareSeenVehicle": {
     "description": "Ce que voit le proche."
   },
-  "shareSeenPosition": "la position du tricycle sur une carte ; pendant la course, c’est la vôtre",
+  "shareSeenPosition": "la position du tricycle sur une carte ; pendant la course, c’est la vôtre",
   "@shareSeenPosition": {
     "description": "Ce que voit le proche."
   },
@@ -1801,11 +1801,11 @@
   "@shareNumberInvalid": {
     "description": "Sous le champ."
   },
-  "shareSmsPreviewTitle": "FIDJU enverra ce SMS :",
+  "shareSmsPreviewTitle": "FIDJU enverra ce SMS :",
   "@shareSmsPreviewTitle": {
     "description": "Avant l’aperçu."
   },
-  "shareSmsPreview": "Un proche partage son trajet FIDJU avec vous. Suivez-le ici : (lien)",
+  "shareSmsPreview": "Un proche partage son trajet FIDJU avec vous. Suivez-le ici : (lien)",
   "@shareSmsPreview": {
     "description": "Aperçu du SMS envoyé par le cœur."
   },
@@ -1833,15 +1833,15 @@
   "@shareBackToTracking": {
     "description": "Ferme le partage."
   },
-  "shareOffline": "Pas de réseau : rien n’est envoyé. Réessayez quand le réseau revient.",
+  "shareOffline": "Pas de réseau : rien n’est envoyé. Réessayez quand le réseau revient.",
   "@shareOffline": {
     "description": "Sans réseau."
   },
-  "shareDoubtOffline": "Pas de réseau : nous ne savons pas si le SMS est parti.",
+  "shareDoubtOffline": "Pas de réseau : nous ne savons pas si le SMS est parti.",
   "@shareDoubtOffline": {
     "description": "Réponse perdue, sans réseau."
   },
-  "shareDoubt": "La réponse n’est pas arrivée : nous ne savons pas si le SMS est parti.",
+  "shareDoubt": "La réponse n’est pas arrivée : nous ne savons pas si le SMS est parti.",
   "@shareDoubt": {
     "description": "Réponse perdue."
   },
@@ -1849,7 +1849,7 @@
   "@shareDoubtRetryFailed": {
     "description": "Réessai en échec."
   },
-  "shareDoubtRateLimited": "Nous ne savons pas si le SMS est parti. Trop de demandes : réessayez plus tard.",
+  "shareDoubtRateLimited": "Nous ne savons pas si le SMS est parti. Trop de demandes : réessayez plus tard.",
   "@shareDoubtRateLimited": {
     "description": "429 après une réponse perdue."
   },
