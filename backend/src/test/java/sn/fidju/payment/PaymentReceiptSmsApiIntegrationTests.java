@@ -137,16 +137,36 @@ class PaymentReceiptSmsApiIntegrationTests {
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
+    /** Le périmètre passe avant tout statut : un autre passager ne distingue ni course non payée ni numéro inconnu. */
     @Test
     void anotherPassengerAndAnUnknownRideGetNotFound() throws Exception {
-        UUID ride = paidAppRide();
         String other = TestTokens.tokenFor("PASSENGER").subject(UUID.randomUUID().toString()).bearer();
+        UUID paid = paidAppRide();
+        assertNotFoundAndNothingRecorded(paid, other);
+        assertNotFoundAndNothingRecorded(UUID.randomUUID(), other);
 
-        for (UUID target : new UUID[] {ride, UUID.randomUUID()}) {
-            send(target, other, UUID.randomUUID())
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-        }
+        // Course de l'app non payée : 404, pas 409.
+        assertNotFoundAndNothingRecorded(appRide(), other);
+
+        // Course payée dont le compte est désactivé : 404, pas 422.
+        jdbc.update("UPDATE fidju.users SET enabled = false WHERE id = ?", passenger);
+        assertNotFoundAndNothingRecorded(paid, other);
+
+        // Course payée saisie par l'opérateur : 404 pour tout jeton PASSENGER.
+        UUID operator = operatorRide(CUSTOMER_PHONE);
+        jdbc.update(
+                "UPDATE fidju.rides SET status = 'PAYEE', final_price_xof = amount_due_xof, paid_at = now()"
+                        + " WHERE id = ?",
+                operator);
+        assertNotFoundAndNothingRecorded(operator, other);
+        assertNotFoundAndNothingRecorded(operator, bearer("PASSENGER"));
+    }
+
+    private void assertNotFoundAndNothingRecorded(UUID ride, String authorization) throws Exception {
+        send(ride, authorization, UUID.randomUUID())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        assertThat(dispatches(ride)).isZero();
     }
 
     @Test
