@@ -51,8 +51,8 @@ import sn.fidju.shared.IdGenerator;
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
  * contient le départ et l'arrivée de la course, et pour une course saisie par l'opérateur le numéro et le nom du
  * client, et pour une annulation le motif. Pour {@code createRideShareLink}, c'est l'objet {@code RideShareLink}, dont le
- * jeton et l'{@code url} sont retirés après l'échéance du lien ({@link RideShareLinkResponseErasure}). Conservation : 30 jours après la création, puis suppression (ADR 0047,
- * point 6), par {@link RideIdempotentResponsePurge}.
+ * jeton et l'{@code url} sont retirés après l'échéance du lien ({@link RideShareLinkResponseErasure}).
+ * Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par {@link RideIdempotentResponsePurge}.
  */
 @Component
 class RideIdempotency {
