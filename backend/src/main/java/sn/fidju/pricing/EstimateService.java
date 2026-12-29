@@ -20,8 +20,9 @@ import sn.fidju.tracking.ServiceZones;
  *
  * <p>Dans l'ordre : durée de validité configurée (sinon erreur serveur, rien d'écrit) ; départ et arrivée dans la zone
  * de service ({@code 422 OUTSIDE_SERVICE_AREA}, y compris sans aucune zone de service enregistrée) ; code promotionnel
- * ({@code 422 PROMO_CODE_INVALID} : aucun code n'existe tant que L1-PRC-02 n'est pas réalisé) ; puis l'estimation est
- * écrite avec le tarif unique en vigueur, sans réduction ({@code discountXof} = 0, {@code amountDueXof} = prix).
+ * vérifié par {@link PromoCodeVerification} ({@code 422 PROMO_CODE_INVALID}, {@code PROMO_CODE_EXHAUSTED} ou
+ * {@code PROMO_CODE_PASSENGER_LIMIT_REACHED}) ; puis l'estimation est écrite avec le tarif unique en vigueur et la
+ * réduction du code ({@code amountDueXof} = prix - {@code discountXof}). Une estimation ne consomme aucun usage.
  *
  * <p>Ni point, ni numéro, ni code promotionnel n'est journalisé.
  */
@@ -34,6 +35,7 @@ class EstimateService {
     private final FareRepository fares;
     private final ServiceZones serviceZones;
     private final PricingProperties properties;
+    private final PromoCodeVerification promoCodes;
     private final IdGenerator ids;
     private final Clock clock;
 
@@ -42,12 +44,14 @@ class EstimateService {
             FareRepository fares,
             ServiceZones serviceZones,
             PricingProperties properties,
+            PromoCodeVerification promoCodes,
             IdGenerator ids,
             Clock clock) {
         this.estimates = estimates;
         this.fares = fares;
         this.serviceZones = serviceZones;
         this.properties = properties;
+        this.promoCodes = promoCodes;
         this.ids = ids;
         this.clock = clock;
         if (!properties.hasEstimateValidity()) {
@@ -73,25 +77,32 @@ class EstimateService {
             String promoCode) {
         var validity = properties.requiredEstimateValidity();
         checkServiceArea(pickup, dropoff);
-        if (promoCode != null) {
-            throw PricingException.rejected(
-                    PricingErrorCode.PROMO_CODE_INVALID, "Code promotionnel inconnu, inactif ou hors de sa période.");
-        }
         CurrentFare fare = fares.findCurrent().orElseThrow(FareService::noCurrentFare).toCurrentFare();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        // Passager du code : le compte du passager appelant, ou le numéro du client saisi par l'opérateur.
+        PromoCodeVerification.Applied applied = promoCode == null
+                ? null
+                : promoCodes.verify(
+                        promoCode,
+                        role == EstimateRequesterRole.PASSENGER ? authorId : null,
+                        role == EstimateRequesterRole.OPERATOR ? customerPhone : null,
+                        fare.priceXof(),
+                        now);
+        long discountXof = applied == null ? 0L : applied.discountXof();
         StoredEstimate estimate = new StoredEstimate(
                 ids.newId(),
                 fare.id(),
                 fare.priceXof(),
-                0L,
-                fare.priceXof(),
+                discountXof,
+                fare.priceXof() - discountXof,
                 pickup,
                 dropoff,
                 authorId,
                 role,
                 customerPhone,
                 now,
-                EstimateRules.expiresAt(now, validity));
+                EstimateRules.expiresAt(now, validity),
+                applied == null ? null : applied.promo());
         estimates.insert(estimate);
         log.info("Estimation {} créée par le compte {} ({}) : {} XOF, tarif {}.",
                 estimate.id(), authorId, role, fare.priceXof(), fare.id());
@@ -124,7 +135,8 @@ class EstimateService {
                 null,
                 null,
                 now,
-                EstimateRules.expiresAt(now, validity));
+                EstimateRules.expiresAt(now, validity),
+                null);
         return PriceEstimateView.of(unsaved);
     }
 

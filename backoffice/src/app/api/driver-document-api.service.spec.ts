@@ -49,4 +49,20 @@ describe('DriverDocumentApi', () => {
     expect(request.request.responseType).toBe('blob');
     request.flush(new Blob(['x']));
   });
+
+  it('envoie l’ajout en multipart avec sa clé d’idempotence', () => {
+    const file = new File(['x'], 'permis.jpg', { type: 'image/jpeg' });
+    api
+      .upload('d-1', { type: 'DRIVING_LICENSE', expiresOn: '2032-01-08', file }, 'cle-1')
+      .subscribe();
+    const request = http.expectOne(URL);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+    // Le navigateur pose lui-même le type `multipart/form-data` et sa frontière.
+    expect(request.request.headers.has('Content-Type')).toBe(false);
+    const form = request.request.body as FormData;
+    expect([...form.keys()]).toEqual(['type', 'expiresOn', 'file']);
+    expect((form.get('file') as File).name).toBe('permis.jpg');
+    request.flush(driverDocument());
+  });
 });

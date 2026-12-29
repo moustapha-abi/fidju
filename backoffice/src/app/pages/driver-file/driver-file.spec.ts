@@ -95,7 +95,9 @@ describe('Dossier du chauffeur', () => {
       'PHOTO',
     ]);
     expect(text('tr[data-type="ID_CARD"]')).toContain('Aucune pièce');
-    expect(all('tr[data-type="ID_CARD"] button')).toHaveLength(0);
+    expect(all('tr[data-type="ID_CARD"] button').map((b) => b.textContent?.trim())).toEqual([
+      'Ajouter',
+    ]);
     expect(text('tr[data-type="DRIVING_LICENSE"]')).toContain('En vigueur');
     expect(text('tr[data-type="DRIVING_LICENSE"]')).toContain('09/01/2032');
     expect(text('tr[data-type="DRIVING_LICENSE"]')).toMatch(/01\/12\/2026 ?par Gestionnaire démo/);
@@ -115,7 +117,7 @@ describe('Dossier du chauffeur', () => {
     expect(text('tr[data-type="DRIVING_LICENSE"]')).toContain('Expiré');
     expect(text('tr[data-type="DRIVING_LICENSE"]')).toMatch(/depuis 10.jours/);
     expect(text('[data-testid="license-expired"]')).toBe(
-      'Le permis de conduire a expiré le 18/12/2026',
+      'Le permis de conduire a expiré le 18/12/2026Pour un permis renouvelé, ajoutez la nouvelle pièce.',
     );
     const icon = all('[data-testid="license-expired"] svg')[0];
     expect(icon.getAttribute('aria-hidden')).toBe('true');
@@ -137,7 +139,7 @@ describe('Dossier du chauffeur', () => {
   it('montre un dossier vide', async () => {
     await render();
     await answer([]);
-    expect(text('[data-testid="file-empty"]')).toBe('Aucune pièce dans ce dossier');
+    expect(text('[data-testid="file-empty"]')).toContain('Aucune pièce dans ce dossier');
     expect(all('table')).toHaveLength(0);
   });
 
@@ -209,6 +211,101 @@ describe('Dossier du chauffeur', () => {
     await fixture.whenStable();
 
     expect(all('fj-drawer')).toHaveLength(0);
-    expect(text('[data-testid="file-empty"]')).toBe('Aucune pièce dans ce dossier');
+    expect(text('[data-testid="file-empty"]')).toContain('Aucune pièce dans ce dossier');
+  });
+
+  function click(selector: string): void {
+    all<HTMLButtonElement>(selector)[0].click();
+  }
+
+  function rowButton(type: string, label: string): HTMLButtonElement {
+    return all<HTMLButtonElement>(`tr[data-type="${type}"] button`).find(
+      (item) => item.textContent?.trim() === label,
+    )!;
+  }
+
+  it('guide dans un dossier vide, et la confirmation d’un ajout suit la relecture', async () => {
+    await render();
+    await answer([]);
+    expect(text('[data-testid="file-empty"]')).toContain(
+      'Ajoutez la pièce d’identité, le permis de conduire avec sa date d’expiration et une photo.',
+    );
+
+    click('[data-testid="add-document"]');
+    await fixture.whenStable();
+    const input = all<HTMLInputElement>('[data-testid="file-input"]')[0];
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [new File(['x'], 'identite.jpg', { type: 'image/jpeg' })],
+    });
+    input.dispatchEvent(new Event('change'));
+    click('fj-document-upload button[type="submit"]');
+    http
+      .expectOne('/api/v1/drivers/d-1/documents')
+      .flush(driverDocument({ id: 'new', type: 'ID_CARD' }), { status: 201, statusText: 'créée' });
+    http.expectOne(DOCUMENTS).flush({
+      items: [driverDocument({ id: 'new', type: 'ID_CARD' })],
+      nextCursor: null,
+    });
+    await fixture.whenStable();
+
+    expect(all('fj-drawer')).toHaveLength(0);
+    expect(text('[data-testid="file-notice"]')).toBe(
+      'Pièce enregistrée. La pièce d’identité est ajoutée au dossier.',
+    );
+    const notice = all('[data-testid="file-notice"]')[0];
+    expect(text(`#${notice.getAttribute('aria-labelledby')}`)).toContain('Pièce enregistrée.');
+  });
+
+  it.each([
+    [403, 'FORBIDDEN'],
+    [401, 'UNAUTHENTICATED'],
+  ])(
+    'un %i pendant l’ajout ferme le volet, efface pièces et nom, sans nouvelle requête',
+    async (status, code) => {
+      await render();
+      await answer([driverDocument()]);
+      click('[data-testid="add-document"]');
+      await fixture.whenStable();
+      const input = all<HTMLInputElement>('[data-testid="file-input"]')[0];
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File(['x'], 'permis.jpg', { type: 'image/jpeg' })],
+      });
+      input.dispatchEvent(new Event('change'));
+      const expiry = all<HTMLInputElement>('#upload-expires')[0];
+      expiry.value = '08/01/2032';
+      expiry.dispatchEvent(new Event('input'));
+      click('fj-document-upload button[type="submit"]');
+      http
+        .expectOne('/api/v1/drivers/d-1/documents')
+        .flush(problem(status, code), { status, statusText: code });
+      await fixture.whenStable();
+
+      expect(all('fj-drawer')).toHaveLength(0);
+      expect(all('table')).toHaveLength(0);
+      expect(all('[data-testid="file-error-state"]')).toHaveLength(1);
+      expect(text()).not.toContain('Awa');
+      expect(text()).not.toContain('DEMO-CH-01');
+      expect(text()).not.toContain('Permis de conduire');
+      http.expectNone(() => true);
+    },
+  );
+
+  it('sans réseau, garde le dossier avec un avertissement et désactive les envois', async () => {
+    await render();
+    await answer([driverDocument()]);
+    window.dispatchEvent(new Event('offline'));
+    await fixture.whenStable();
+
+    expect(text('[data-testid="file-offline"]')).toContain(
+      'Le dossier affiché peut ne plus être à jour.',
+    );
+    expect(all<HTMLButtonElement>('[data-testid="add-document"]')[0].disabled).toBe(true);
+    expect(rowButton('ID_CARD', 'Ajouter').disabled).toBe(true);
+
+    window.dispatchEvent(new Event('online'));
+    await fixture.whenStable();
+    expect(all('[data-testid="file-offline"]')).toHaveLength(0);
   });
 });

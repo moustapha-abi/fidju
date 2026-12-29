@@ -1,0 +1,268 @@
+@if (pending(); as current) {
+  <div class="stack">
+    <div
+      class="alert"
+      [class.alert-info]="current.kind !== 'server'"
+      [class.alert-error]="current.kind === 'server'"
+      role="group"
+      tabindex="-1"
+      data-fj-error-alert="focus"
+      [attr.data-testid]="'upload-' + current.kind"
+      aria-labelledby="upload-failure"
+    >
+      <p class="alert-text" id="upload-failure">
+        @switch (current.kind) {
+          @case ('busy') {
+            <strong>{{ 'bo.dc.f.occupeTitre' | translate }}</strong>
+            {{ 'bo.dc.f.occupeTexte' | translate }}
+          }
+          @case ('unconfirmed') {
+            <strong>{{ 'bo.dc.f.nonConfirmeTitre' | translate }}</strong>
+            {{ 'bo.dc.f.nonConfirmeTexte' | translate }}
+          }
+          @case ('server') {
+            <strong>{{ 'bo.dc.f.serveurTitre' | translate }}</strong>
+            {{ 'bo.dc.f.serveurTexte' | translate }}
+          }
+        }
+      </p>
+    </div>
+
+    @if (!online()) {
+      <div class="alert alert-info" role="status" data-testid="resend-offline">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.f.horsReseauRenvoi' | translate }}
+        </p>
+      </div>
+    }
+
+    <dl class="recap">
+      <div>
+        <dt>{{ 'bo.dc.colPiece' | translate }}</dt>
+        <dd>{{ 'bo.dc.type.' + current.body.type | translate }}</dd>
+      </div>
+      <div>
+        <dt>{{ 'bo.dc.f.fichier' | translate }}</dt>
+        <dd>{{ current.body.file.name }}</dd>
+      </div>
+    </dl>
+
+    @if (wait() > 0) {
+      <p class="field-help" data-testid="upload-wait">
+        {{ 'bo.dc.f.attendre' | translate: { n: wait() } }}
+      </p>
+    }
+    @if (saving()) {
+      <p class="sending" role="status">
+        <span class="spinner" aria-hidden="true"></span>{{ 'bo.dc.f.envoiEnCours' | translate }}
+      </p>
+    }
+
+    <div class="form-actions">
+      @if (current.kind === 'busy') {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="saving()"
+          (click)="cancelled.emit()"
+        >
+          {{ 'common.cancel' | translate }}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="upload-refresh"
+          [disabled]="saving() || !online()"
+          (click)="refresh.emit()"
+        >
+          {{ 'bo.dc.f.actualiser' | translate }}
+        </button>
+      }
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="upload-resend"
+        [disabled]="!online() || wait() > 0"
+        [fjBusy]="saving()"
+        (click)="resend()"
+      >
+        {{ 'bo.dc.f.reessayerEnvoi' | translate }}
+      </button>
+    </div>
+  </div>
+} @else {
+  <form class="form" novalidate (submit)="submit($event)">
+    @if (!online()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">
+          <strong>{{ 'bo.dc.horsReseauTitre' | translate }}</strong>
+          {{ 'bo.dc.f.horsReseau' | translate }}
+        </p>
+      </div>
+    }
+
+    <fieldset class="form-fieldset types" [disabled]="saving()">
+      <legend class="form-legend">{{ 'bo.dc.f.type' | translate }}</legend>
+      @for (option of types; track option) {
+        <label class="field-check">
+          <input
+            type="radio"
+            name="document-type"
+            [value]="option"
+            [checked]="type() === option"
+            (change)="chooseType(option)"
+          />
+          {{ 'bo.dc.type.' + option | translate }}
+        </label>
+      }
+    </fieldset>
+
+    <div class="field">
+      <span class="field-label" id="upload-file-label">{{ 'bo.dc.f.fichier' | translate }}</span>
+      <div
+        class="file-box"
+        [class.invalid]="errors().file"
+        role="group"
+        aria-labelledby="upload-file-label"
+      >
+        <div>
+          <strong data-testid="file-name">{{
+            file()?.name ?? ('bo.dc.f.aucunFichier' | translate)
+          }}</strong>
+          <span class="field-help" id="upload-file-help">{{ 'bo.dc.f.formats' | translate }}</span>
+        </div>
+        <input
+          #picker
+          type="file"
+          hidden
+          data-testid="file-input"
+          [accept]="accept"
+          (change)="chooseFile(picker)"
+        />
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="saving()"
+          [attr.aria-invalid]="errors().file ? true : null"
+          aria-describedby="upload-file-help upload-file-error"
+          (click)="picker.click()"
+        >
+          {{ (file() ? 'bo.dc.f.changer' : 'bo.dc.f.choisir') | translate }}
+        </button>
+      </div>
+      @if (errors().file; as key) {
+        <p class="field-error" id="upload-file-error">{{ key | translate }}</p>
+      }
+    </div>
+
+    @if (type() !== 'PHOTO') {
+      <div class="field">
+        <label class="field-label" for="upload-number">
+          {{ 'bo.dc.f.numero' | translate }}
+          <span class="field-optional">{{ 'form.optional' | translate }}</span>
+        </label>
+        <input
+          #number
+          id="upload-number"
+          class="field-input"
+          type="text"
+          autocomplete="off"
+          maxlength="50"
+          [value]="documentNumber()"
+          [disabled]="saving()"
+          (input)="documentNumber.set(number.value)"
+        />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="upload-issued">
+            {{ 'bo.dc.f.delivrance' | translate }}
+            <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+          </label>
+          <input
+            #issued
+            id="upload-issued"
+            class="field-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            [placeholder]="'bo.dc.f.formatDate' | translate"
+            [value]="issuedOn()"
+            [disabled]="saving()"
+            [attr.aria-invalid]="errors().issuedOn ? true : null"
+            aria-describedby="upload-issued-error"
+            (input)="typed('issuedOn', issued.value)"
+          />
+          @if (errors().issuedOn; as key) {
+            <p class="field-error" id="upload-issued-error">{{ key | translate }}</p>
+          }
+        </div>
+        <div class="field">
+          <label class="field-label" for="upload-expires">
+            {{ 'bo.dc.f.expiration' | translate }}
+            <span class="field-optional">{{
+              (type() === 'DRIVING_LICENSE' ? 'bo.dc.f.obligatoire' : 'form.optionalFeminine')
+                | translate
+            }}</span>
+          </label>
+          <input
+            #expires
+            id="upload-expires"
+            class="field-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            [placeholder]="'bo.dc.f.formatDate' | translate"
+            [value]="expiresOn()"
+            [disabled]="saving()"
+            [attr.aria-required]="type() === 'DRIVING_LICENSE'"
+            [attr.aria-invalid]="errors().expiresOn ? true : null"
+            aria-describedby="upload-expires-error"
+            (input)="typed('expiresOn', expires.value)"
+          />
+          @if (errors().expiresOn; as key) {
+            <p class="field-error" id="upload-expires-error">{{ key | translate }}</p>
+          }
+        </div>
+      </div>
+    }
+
+    @if (alreadyExpired()) {
+      <div class="alert alert-info" role="status">
+        <p class="alert-text">{{ 'bo.dc.f.dejaExpire' | translate }}</p>
+      </div>
+    }
+    @if (replacedOn(); as date) {
+      <p class="form-text" data-testid="will-replace">
+        {{ 'bo.dc.f.remplace' | translate: { date } }}
+      </p>
+    }
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+
+    @if (saving()) {
+      <p class="sending" role="status">
+        <span class="spinner" aria-hidden="true"></span>{{ 'bo.dc.f.envoiEnCours' | translate }}
+      </p>
+      <p class="field-help">{{ 'bo.dc.f.envoiNote' | translate }}</p>
+    }
+
+    <div class="form-actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="cancelled.emit()"
+      >
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="submit" class="btn btn-primary" [disabled]="!online()" [fjBusy]="saving()">
+        {{ (saving() ? 'bo.dc.f.envoiEnCours' : 'bo.dc.f.envoyer') | translate }}
+      </button>
+    </div>
+  </form>
+}

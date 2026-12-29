@@ -38,3 +38,22 @@
 .toggle {
   margin: 8px 0 0 -8px;
 }
+
+.alert {
+  margin-bottom: 16px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
+}
+
+.empty .btn {
+  margin-top: 8px;
+}
+
+/* Sans réseau : titre sur sa propre ligne (la confirmation d'ajout garde le sien en ligne). */
+.offline-banner strong {
+  display: block;
+}

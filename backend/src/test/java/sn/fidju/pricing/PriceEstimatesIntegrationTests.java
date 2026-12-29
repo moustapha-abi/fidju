@@ -201,7 +201,8 @@ class PriceEstimatesIntegrationTests {
                         "fare_id:uuid",
                         "id:uuid",
                         "pickup:geography",
-                        "price_xof:int8");
+                        "price_xof:int8",
+                        "promo_code_id:uuid");
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'fidju'"
                                 + " AND table_name IN ('price_estimates', 'pricing_idempotent_requests')"

@@ -36,7 +36,7 @@ class ApiRoutesDeclareRolesTests {
      * Routes publiques du contrat ({@code x-roles: []}), dispensées de {@code @PreAuthorize} : {@code requestOtp}
      * (ouverte sans jeton, sous la limite par adresse de {@code OtpRequestAccessFilter}) et {@code verifyOtp} (ouverte
      * sans jeton, sous sa propre limite par adresse, {@code PassengerLoginAccessFilter} ; fermée sans clé de signature du
-     * ticket ou sans cette limite).
+     * ticket ou sans cette limite) ; {@code receiveWaveWebhook} (sans jeton, signature du corps vérifiée).
      *
      * <p>Une entrée est un motif de chemin tel que Spring MVC l'enregistre (par exemple {@code /api/v1/tarifs}). En
      * ajouter une suppose : l'opération correspondante porte {@code x-roles: []} dans le contrat, la route est ouverte
@@ -44,7 +44,8 @@ class ApiRoutesDeclareRolesTests {
      * pull request porte le label {@code validation-humaine}.
      */
     static final Set<String> PUBLIC_API_ROUTES =
-            Set.of("/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications");
+            Set.of(
+                    "/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications", "/api/v1/payments/webhooks/wave");
 
     private static final String API_PREFIX = "/api/";
 
@@ -70,9 +71,12 @@ class ApiRoutesDeclareRolesTests {
     }
 
     @Test
-    void publicRoutesListIsTheTwoOtpRoutesOnly() {
+    void publicRoutesListIsTheOtpRoutesAndTheWaveWebhookOnly() {
         assertThat(PUBLIC_API_ROUTES)
-                .containsExactlyInAnyOrder("/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications");
+                .containsExactlyInAnyOrder(
+                        "/api/v1/auth/otp/requests",
+                        "/api/v1/auth/otp/verifications",
+                        "/api/v1/payments/webhooks/wave");
     }
 
     // ---------------------------------------------------------------- la règle elle-même, sans contexte Spring
