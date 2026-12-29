@@ -245,6 +245,11 @@ void main() {
         expect(rig.wiped, <String>[testUserId]);
         expect(rig.store.tokens, isNull);
         expect(openPath(rig), '/connexion');
+        // Seul un compte désactivé est expliqué, malgré l'effacement qui ferme la session.
+        expect(
+          byName('login-account-disabled'),
+          reason == SessionEndReason.accountDisabled ? findsOneWidget : findsNothing,
+        );
       });
     }
 
@@ -273,6 +278,11 @@ void main() {
 
       expect(find.text(fr.accountDeletedTitle), findsOneWidget);
       expect(rig.wiped, <String>[testUserId]);
+
+      await tapName(tester, 'account-deletion-login');
+
+      expect(find.text(fr.loginPhoneTitle), findsOneWidget);
+      expect(byName('login-account-disabled'), findsNothing);
     });
 
     testWidgets('suppression déjà demandée : connexion, sans « Compte supprimé »', (
@@ -286,6 +296,8 @@ void main() {
       expect(find.text(fr.loginPhoneTitle), findsOneWidget);
       expect(find.text(fr.accountDeletedTitle), findsNothing);
       expect(rig.wiped, <String>[testUserId]);
+      // La session n'a pas pris fin sur un refus du compte : pas de bandeau.
+      expect(byName('login-account-disabled'), findsNothing);
     });
   });
 
@@ -306,7 +318,8 @@ void main() {
           );
         };
 
-    testWidgets('au premier envoi : effacement complet, connexion, sans « Compte supprimé »', (
+    testWidgets('au premier envoi : effacement complet, écran du numéro avec le bandeau, sans '
+        '« Compte supprimé »', (
       WidgetTester tester,
     ) async {
       final AccountRig core = AccountRig(
@@ -320,7 +333,10 @@ void main() {
       expect(find.text(fr.accountDeletedTitle), findsNothing);
       expect(core.wiped, <String>[testUserId]);
       expect(core.store.tokens, isNull);
+      expect(core.store.lastUser, isNull);
       expect(openPath(core), '/connexion');
+      expect(byName('login-account-disabled'), findsOneWidget);
+      expect(find.text(fr.loginErrorAccountDisabled), findsOneWidget);
     });
 
     testWidgets('autre installation : l\'appel est refusé, l\'app revient à l\'écran du numéro', (
