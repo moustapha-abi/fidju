@@ -338,9 +338,12 @@ fidju:
       retention: 24h
     promo-codes:
       # Saisie des codes promotionnels à l'estimation (L1-PRC-02). Fermée, tout code est refusé (422 PROMO_CODE_INVALID).
-      # NE PAS OUVRIR avant qu'une limite de tentatives par compte existe sur createPriceEstimate.promoCode (sinon les
-      # codes peuvent être devinés par essais répétés).
       enabled: ${FIDJU_PRICING_PROMO_CODES_ENABLED:false}
+      # Limite des essais de code par compte sur createPriceEstimate (décision du product owner titulaire du 29 décembre
+      # 2026, issue #818) : 3 essais, acceptés ou refusés, par période glissante de 15 minutes, puis 429 RATE_LIMITED
+      # avec Retry-After. Une valeur nulle ou négative empêche le cœur de démarrer.
+      max-attempts: ${FIDJU_PRICING_PROMO_CODES_MAX_ATTEMPTS:3}
+      attempt-window: ${FIDJU_PRICING_PROMO_CODES_ATTEMPT_WINDOW:15m}
       # Effacement du numéro du client dans le journal des usages (code saisi par l'opérateur) : 12 mois, la durée
       # d'anonymisation des courses (ADR 0063).
       redemption-phone-retention: P12M

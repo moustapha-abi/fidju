@@ -484,3 +484,14 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Essais de code promotionnel (V75, limite par compte sur createPriceEstimate.promoCode). Un essai est écrit une fois et
+-- jamais modifié : fidju_app garde SELECT, INSERT et DELETE (effacement des essais sortis de la période), perd UPDATE et
+-- TRUNCATE. Retrait conditionnel, pour une base migrée en deçà de V75.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".promo_code_attempts') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".promo_code_attempts FROM fidju_app;
+    END IF;
+END
+$$;

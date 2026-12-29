@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.util.Optional;
@@ -111,7 +112,7 @@ class PromoCodeUsageRulesTests {
     }
 
     private PromoCodeVerification verification(boolean enabled) {
-        return new PromoCodeVerification(codes, redemptions, new PromoCodeProperties(enabled, Period.ofMonths(12)));
+        return new PromoCodeVerification(codes, redemptions, new PromoCodeProperties(enabled, Period.ofMonths(12), 3, Duration.ofMinutes(15)));
     }
 
     private void found(PromoCode code) {

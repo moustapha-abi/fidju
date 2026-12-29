@@ -21,7 +21,8 @@ import sn.fidju.tracking.ServiceZones;
  * <p>Dans l'ordre : durée de validité configurée (sinon erreur serveur, rien d'écrit) ; départ et arrivée dans la zone
  * de service ({@code 422 OUTSIDE_SERVICE_AREA}, y compris sans aucune zone de service enregistrée) ; code promotionnel
  * vérifié par {@link PromoCodeVerification} ({@code 422 PROMO_CODE_INVALID}, {@code PROMO_CODE_EXHAUSTED} ou
- * {@code PROMO_CODE_PASSENGER_LIMIT_REACHED}) ; puis l'estimation est écrite avec le tarif unique en vigueur et la
+ * {@code PROMO_CODE_PASSENGER_LIMIT_REACHED}), après le décompte de l'essai par {@link PromoCodeAttempts}
+ * ({@code 429 RATE_LIMITED} au-delà de la limite du compte) ; puis l'estimation est écrite avec le tarif unique en vigueur et la
  * réduction du code ({@code amountDueXof} = prix - {@code discountXof}). Une estimation ne consomme aucun usage.
  *
  * <p>Ni point, ni numéro, ni code promotionnel n'est journalisé.
@@ -36,6 +37,7 @@ class EstimateService {
     private final ServiceZones serviceZones;
     private final PricingProperties properties;
     private final PromoCodeVerification promoCodes;
+    private final PromoCodeAttempts promoCodeAttempts;
     private final IdGenerator ids;
     private final Clock clock;
 
@@ -45,6 +47,7 @@ class EstimateService {
             ServiceZones serviceZones,
             PricingProperties properties,
             PromoCodeVerification promoCodes,
+            PromoCodeAttempts promoCodeAttempts,
             IdGenerator ids,
             Clock clock) {
         this.estimates = estimates;
@@ -52,6 +55,7 @@ class EstimateService {
         this.serviceZones = serviceZones;
         this.properties = properties;
         this.promoCodes = promoCodes;
+        this.promoCodeAttempts = promoCodeAttempts;
         this.ids = ids;
         this.clock = clock;
         if (!properties.hasEstimateValidity()) {
@@ -79,6 +83,11 @@ class EstimateService {
         checkServiceArea(pickup, dropoff);
         CurrentFare fare = fares.findCurrent().orElseThrow(FareService::noCurrentFare).toCurrentFare();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        // Tout essai de code compte, accepté ou refusé, avant que le code soit lu : au-delà de la limite, rien n'est
+        // vérifié. Un rejeu idempotent n'arrive pas ici.
+        if (promoCode != null) {
+            promoCodeAttempts.register(authorId);
+        }
         // Passager du code : le compte du passager appelant, ou le numéro du client saisi par l'opérateur.
         PromoCodeVerification.Applied applied = promoCode == null
                 ? null
