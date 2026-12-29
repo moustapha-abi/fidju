@@ -230,6 +230,9 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - `OUT_OF_ZONE` : en plus, premier point hors zone (position et son heure) ; ni chauffeur, ni
  *   course, ni service : la ligne se lit par immatriculation ;
  * - `MAINTENANCE_DUE` : en plus, plan, nature de l'entretien et échéance ;
+ * - `DRIVER_LICENSE_EXPIRING` : en plus, chauffeur (prénom et nom) et date d'expiration du permis ;
+ *   ni l'identifiant de la pièce ;
+ * - `OFF_SCHEDULE_SHIFT` : en plus, chauffeur (prénom et nom) ; ni service ;
  * - `SAFETY` : en plus, chauffeur (prénom et nom), course, position avec son heure, auteur du
  *   déclenchement (rôle et nom d'affichage), passager (identifiant et nom d'affichage) et heure du
  *   SMS d'escalade ;
@@ -309,6 +312,16 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       heldExpiresAt: optionalDate(value['heldExpiresAt']),
       heldSafetyOutcome: heldOutcomeOf(value['heldSafetyOutcome']),
     };
+  }
+  if (type === 'DRIVER_LICENSE_EXPIRING') {
+    return {
+      ...base,
+      driver: driverOf(value['driver']),
+      dueDate: optionalString(value['dueDate']),
+    };
+  }
+  if (type === 'OFF_SCHEDULE_SHIFT') {
+    return { ...base, driver: driverOf(value['driver']) };
   }
   if (type === 'MAINTENANCE_DUE') {
     return {
