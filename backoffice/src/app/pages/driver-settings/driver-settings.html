@@ -4,6 +4,12 @@
 </header>
 
 @if (canRead()) {
+  <div class="notice-zone">
+    <p class="alert alert-info" data-testid="not-yet-applied">
+      {{ 'driverSettings.notYetApplied' | translate }}
+    </p>
+  </div>
+
   <div class="notice-zone" role="status" aria-live="polite">
     @if (notice(); as current) {
       <div class="alert alert-success" data-testid="notice">

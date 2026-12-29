@@ -121,6 +121,16 @@ describe('Paramètres des chauffeurs', () => {
   afterEach(() => http.verify());
 
   describe('états', () => {
+    for (const role of ['ADMIN', 'FLEET_MANAGER'] as const) {
+      it(`dit au rôle ${role} que les paramètres ne sont pas encore appliqués`, async () => {
+        await loaded(role);
+
+        expect(text(root.querySelector('[data-testid="not-yet-applied"]'))).toContain(
+          'pas encore appliqués',
+        );
+      });
+    }
+
     it('affiche le chargement tant que la réponse n’est pas arrivée', async () => {
       await render(['ADMIN']);
 

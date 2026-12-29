@@ -782,6 +782,7 @@
     }
   },
   "driverSettings": {
+    "notYetApplied": "Ces paramètres ne sont pas encore appliqués\u00a0: aucune alerte d'expiration du permis n'est créée et les prises de service ne sont pas encore comparées au planning. Les valeurs saisies sont enregistrées.",
     "intro": "Le préavis d'expiration du permis des chauffeurs et la tolérance de prise de service par rapport au planning. Seul l'administrateur les saisit\u00a0; aucune valeur n'est fixée d'avance.",
     "loading": "Chargement des paramètres…",
     "current": {
@@ -800,14 +801,14 @@
     "form": {
       "titleFirst": "Saisir les paramètres",
       "title": "Modifier les paramètres",
-      "licenseNotice": "Préavis du permis, en jours",
+      "licenseNotice": "Préavis d'expiration du permis, en jours",
       "licenseNoticeHelp": "Nombre de jours avant l'expiration du permis à partir duquel une alerte est créée. 1\u00a0jour au moins.",
-      "shiftTolerance": "Tolérance, en minutes",
-      "shiftToleranceHelp": "Écart admis entre l'ouverture du service et le créneau du planning avant que la prise de service soit hors planning. 0\u00a0minute au moins.",
+      "shiftTolerance": "Tolérance de prise de service, en minutes",
+      "shiftToleranceHelp": "Écart admis entre l'ouverture du service et le créneau du planning. Au-delà, la prise de service est signalée hors planning. 0\u00a0minute au moins.",
       "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
       "effect": "La tolérance vaut pour les prises de service reçues après l'enregistrement\u00a0; un service déjà ouvert n'est pas réévalué.",
       "submit": "Enregistrer les paramètres",
-      "emptyHint": "Renseignez les deux valeurs pour pouvoir enregistrer.",
+      "emptyHint": "Saisissez deux valeurs valides pour pouvoir enregistrer.",
       "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
       "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
     },

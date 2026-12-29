@@ -14,6 +14,7 @@ Back-office Angular (build de production), 1280 px de large en densité 2, fenê
 
 ## Limites de ces captures
 
+- L'écran attend la route du cœur de la pull request #862 (`getDriverSettings`, `updateDriverSettings`), non fusionnée à la date des captures.
 - Valeurs d'exemple (111 jours, 222 minutes) et compte « DÉMO » : ni décidés ni recommandés.
 - Données et réponses simulées : aucun essai contre le cœur.
 - Contrastes non mesurés, zoom à 200 %, lecteur d'écran et ordre du focus au clavier non vérifiés.
