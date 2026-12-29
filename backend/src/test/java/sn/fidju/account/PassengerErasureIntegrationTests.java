@@ -38,6 +38,7 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Effacement à l'échéance d'un compte passager (L1-ACC-03), avec une vraie base PostgreSQL et un faux Keycloak.
@@ -63,6 +64,8 @@ class PassengerErasureIntegrationTests {
 
     private static final Instant START = Instant.parse("2026-12-28T10:15:00Z");
     private static final Instant DUE = START.plus(Duration.ofDays(10));
+    /** Numéro d'un autre préfixe que ceux des passagers du test. */
+    private static final String OTHER_PHONE = "+221700000001";
 
     /** Module tiers simulé : comptes effacés, et échec à la demande. */
     static final class RecordingEraser implements PassengerDataEraser {
@@ -189,6 +192,8 @@ class PassengerErasureIntegrationTests {
         assertThat(count("otp_requests", "phone_number", phone)).isZero();
         assertThat(count("otp_phone_states", "phone_number", phone)).isZero();
         assertThat(count("passenger_keycloak_usernames", "phone_number", phone)).isZero();
+        assertThat(rememberedOtpResponses(phone)).isZero();
+        assertThat(rememberedOtpResponses(OTHER_PHONE)).isEqualTo(1);
         assertThat(keycloak.findUserByUsername(username)).isEmpty();
         assertThat(eraser.erased).containsExactly(passenger);
         assertThat(events.received).singleElement().satisfies(event -> {
@@ -267,12 +272,34 @@ class PassengerErasureIntegrationTests {
 
         assertUntouched("FAILED");
         assertThat(count("otp_phone_states", "phone_number", phone)).isEqualTo(1);
+        assertThat(rememberedOtpResponses(phone)).isEqualTo(1);
 
         keycloak.failDeletion(false);
         clock.advance(Duration.ofHours(1));
         erasure.eraseDue();
         assertThat(state()).isEqualTo("DATA_ERASED");
         assertThat(keycloak.findUserByUsername(username)).isEmpty();
+    }
+
+    /** Défense : un compte qui n'est plus seulement passager n'est jamais effacé. */
+    @Test
+    void anAccountWithAnotherRoleIsNotErased() throws Exception {
+        requestDeletion();
+        jdbc.update("UPDATE fidju.users SET roles = CAST('{PASSENGER,SUPPORT}' AS varchar(20)[]), first_name = 'Awa',"
+                + " last_name = 'Démo' WHERE id = ?", passenger);
+        clock.set(DUE);
+
+        erasure.eraseDue();
+
+        assertUntouched("FAILED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT failure_step FROM fidju.account_deletion_requests", String.class))
+                .isEqualTo("ERASURE");
+        assertThat(eraser.erased).isEmpty();
+        assertThat(count("otp_requests", "phone_number", phone)).isEqualTo(1);
+        assertThat(count("otp_phone_states", "phone_number", phone)).isEqualTo(1);
+        assertThat(count("passenger_keycloak_usernames", "phone_number", phone)).isEqualTo(1);
+        assertThat(rememberedOtpResponses(phone)).isEqualTo(1);
     }
 
     private void requestDeletion() throws Exception {
@@ -290,6 +317,21 @@ class PassengerErasureIntegrationTests {
                 + " VALUES (?, ?, 0, ?)", UUID.randomUUID(), phone, at(START));
         jdbc.update("INSERT INTO fidju.passenger_keycloak_usernames (phone_number, username, reserved_at)"
                 + " VALUES (?, ?, ?)", phone, UUID.fromString(username), at(START));
+        rememberOtpResponse(phone);
+        rememberOtpResponse(OTHER_PHONE);
+    }
+
+    private void rememberOtpResponse(String number) {
+        jdbc.update("INSERT INTO fidju.account_idempotent_requests (id, caller_id, idempotency_key, operation,"
+                        + " request_hash, response_status, response_body, created_at)"
+                        + " VALUES (?, ?, ?, 'requestOtp', decode(repeat('00', 32), 'hex'), 202, '{}', ?)",
+                UUID.randomUUID(), OtpRequestController.callerOf(PhoneNumber.of(number)), UUID.randomUUID(),
+                at(START));
+    }
+
+    private int rememberedOtpResponses(String number) {
+        return count("account_idempotent_requests", "caller_id",
+                OtpRequestController.callerOf(PhoneNumber.of(number)));
     }
 
     /** Rien n'est effacé ni annoncé. */

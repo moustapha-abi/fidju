@@ -248,11 +248,19 @@ class AccountDeletionRepository {
                 .findFirst();
     }
 
-    /** Retire les demandes de code SMS et l'état des essais de ce numéro (tables V4). */
+    /**
+     * Retire les demandes de code SMS et l'état des essais de ce numéro (tables V4), et les réponses mémorisées de
+     * {@code requestOtp}, dont l'appelant est dérivé du numéro.
+     */
     void deleteLoginTraces(PhoneNumber phoneNumber) {
         MapSqlParameterSource parameters = new MapSqlParameterSource("phoneNumber", phoneNumber.value());
         jdbc.update("DELETE FROM fidju.otp_requests WHERE phone_number = :phoneNumber", parameters);
         jdbc.update("DELETE FROM fidju.otp_phone_states WHERE phone_number = :phoneNumber", parameters);
+        jdbc.update("DELETE FROM fidju.account_idempotent_requests WHERE caller_id = :callerId"
+                        + " AND operation = :operation",
+                new MapSqlParameterSource()
+                        .addValue("callerId", OtpRequestController.callerOf(phoneNumber))
+                        .addValue("operation", OtpRequestController.OPERATION));
     }
 
     /** Ligne du journal d'audit : identifiants, codes et référence de la demande seulement. */
