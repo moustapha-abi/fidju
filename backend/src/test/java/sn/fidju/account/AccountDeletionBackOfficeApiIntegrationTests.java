@@ -204,7 +204,8 @@ class AccountDeletionBackOfficeApiIntegrationTests {
     @Test
     void anUnknownOrStaffAccountIsNotFound() throws Exception {
         UUID driver = newPassenger();
-        jdbc.update("UPDATE fidju.users SET roles = CAST('{PASSENGER,DRIVER}' AS varchar(20)[]) WHERE id = ?", driver);
+        jdbc.update("UPDATE fidju.users SET roles = CAST('{PASSENGER,DRIVER}' AS varchar(20)[]), first_name = 'Awa',"
+                + " last_name = 'Démo' WHERE id = ?", driver);
 
         for (UUID target : List.of(UUID.randomUUID(), driver)) {
             as("SUPPORT", support, create(target, "REF-1", START))
