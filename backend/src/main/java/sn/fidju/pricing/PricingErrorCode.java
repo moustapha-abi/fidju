@@ -24,7 +24,7 @@ enum PricingErrorCode {
     PROMO_CODE_EXHAUSTED(422, "Code promotionnel épuisé"),
     /** 422 : nombre d'usages du code atteint pour ce passager. */
     PROMO_CODE_PASSENGER_LIMIT_REACHED(422, "Code promotionnel déjà utilisé"),
-    /** 429 : trop d'essais de code promotionnel par le même compte ({@code Retry-After}, jamais mémorisé). */
+    /** 429 : trop de codes promotionnels refusés au même compte ({@code Retry-After}, jamais mémorisé). */
     RATE_LIMITED(429, "Trop de requêtes");
 
     private final int httpStatus;

@@ -21,9 +21,9 @@ import sn.fidju.tracking.ServiceZones;
  * <p>Dans l'ordre : durée de validité configurée (sinon erreur serveur, rien d'écrit) ; départ et arrivée dans la zone
  * de service ({@code 422 OUTSIDE_SERVICE_AREA}, y compris sans aucune zone de service enregistrée) ; code promotionnel
  * vérifié par {@link PromoCodeVerification} ({@code 422 PROMO_CODE_INVALID}, {@code PROMO_CODE_EXHAUSTED} ou
- * {@code PROMO_CODE_PASSENGER_LIMIT_REACHED}), après le décompte de l'essai par {@link PromoCodeAttempts}
- * ({@code 429 RATE_LIMITED} au-delà de la limite du compte) ; puis l'estimation est écrite avec le tarif unique en vigueur et la
- * réduction du code ({@code amountDueXof} = prix - {@code discountXof}). Une estimation ne consomme aucun usage.
+ * {@code PROMO_CODE_PASSENGER_LIMIT_REACHED}), sous la limite des refus du compte tenue par {@link PromoCodeAttempts}
+ * ({@code 429 RATE_LIMITED} au-delà ; un code accepté ne compte pas) ; puis l'estimation est écrite avec le tarif unique
+ * en vigueur et la réduction du code ({@code amountDueXof} = prix - {@code discountXof}). Une estimation ne consomme aucun usage.
  *
  * <p>Ni point, ni numéro, ni code promotionnel n'est journalisé.
  */
@@ -83,20 +83,9 @@ class EstimateService {
         checkServiceArea(pickup, dropoff);
         CurrentFare fare = fares.findCurrent().orElseThrow(FareService::noCurrentFare).toCurrentFare();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        // Tout essai de code compte, accepté ou refusé, avant que le code soit lu : au-delà de la limite, rien n'est
-        // vérifié. Un rejeu idempotent n'arrive pas ici.
-        if (promoCode != null) {
-            promoCodeAttempts.register(authorId);
-        }
-        // Passager du code : le compte du passager appelant, ou le numéro du client saisi par l'opérateur.
         PromoCodeVerification.Applied applied = promoCode == null
                 ? null
-                : promoCodes.verify(
-                        promoCode,
-                        role == EstimateRequesterRole.PASSENGER ? authorId : null,
-                        role == EstimateRequesterRole.OPERATOR ? customerPhone : null,
-                        fare.priceXof(),
-                        now);
+                : verifyPromoCode(promoCode, authorId, role, customerPhone, fare.priceXof(), now);
         long discountXof = applied == null ? 0L : applied.discountXof();
         StoredEstimate estimate = new StoredEstimate(
                 ids.newId(),
@@ -147,6 +136,32 @@ class EstimateService {
                 EstimateRules.expiresAt(now, validity),
                 null);
         return PriceEstimateView.of(unsaved);
+    }
+
+    /**
+     * Vérifie le code sous la limite des refus du compte : seul un code refusé est compté. Un rejeu idempotent n'arrive
+     * pas ici.
+     */
+    private PromoCodeVerification.Applied verifyPromoCode(
+            String promoCode,
+            UUID authorId,
+            EstimateRequesterRole role,
+            PhoneNumber customerPhone,
+            long priceXof,
+            Instant now) {
+        promoCodeAttempts.requireWithinLimit(authorId);
+        try {
+            // Passager du code : le compte du passager appelant, ou le numéro du client saisi par l'opérateur.
+            return promoCodes.verify(
+                    promoCode,
+                    role == EstimateRequesterRole.PASSENGER ? authorId : null,
+                    role == EstimateRequesterRole.OPERATOR ? customerPhone : null,
+                    priceXof,
+                    now);
+        } catch (PricingException refusal) {
+            promoCodeAttempts.recordRefusal(authorId);
+            throw refusal;
+        }
     }
 
     private void checkServiceArea(GeoPoint pickup, GeoPoint dropoff) {

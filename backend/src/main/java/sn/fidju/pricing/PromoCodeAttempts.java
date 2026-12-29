@@ -22,14 +22,16 @@ import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Limite des essais de code promotionnel par compte ({@code createPriceEstimate.promoCode}), contre les codes devinés par
- * essais répétés : {@link PromoCodeProperties#maxAttempts} essais par période glissante de
- * {@link PromoCodeProperties#attemptWindow}. Interne au module.
+ * Limite des refus de code promotionnel par compte ({@code createPriceEstimate.promoCode}), contre les codes devinés par
+ * essais répétés : {@link PromoCodeProperties#maxAttempts} refus par période glissante de
+ * {@link PromoCodeProperties#attemptWindow}. Un code accepté ne compte pas (décision du product owner titulaire du
+ * 29 décembre 2026, issue #818). Interne au module.
  *
  * <p>Comme la limite de demandes de code SMS par numéro (module {@code account}) : essais en base
- * ({@code promo_code_attempts}, V75), donc communs à toutes les instances. Les essais d'un même compte passent l'un
- * après l'autre (verrou consultatif tenu jusqu'à la fin de la transaction). Un essai refusé par la limite n'est pas
- * écrit : il ne prolonge pas l'attente.
+ * ({@code promo_code_attempts}, V75, une ligne par refus), donc communs à toutes les instances. Les vérifications d'un
+ * même compte passent l'une après l'autre : {@link #requireWithinLimit} prend un verrou consultatif tenu jusqu'à la fin
+ * de la transaction, et le refus éventuel est écrit par {@link #recordRefusal} avant qu'il soit rendu. Un appel refusé
+ * par la limite n'est pas écrit : il ne prolonge pas l'attente.
  *
  * <p>Journaux : le compte seul, jamais le code saisi ni un numéro.
  */
@@ -61,12 +63,13 @@ class PromoCodeAttempts {
     }
 
     /**
-     * Compte un essai du compte, dans la transaction de l'estimation.
+     * Contrôle, avant de lire le code, que le compte n'a pas atteint la limite, et garde son verrou jusqu'à la fin de la
+     * transaction de l'estimation. N'écrit aucun refus.
      *
-     * @throws PromoCodeAttemptsExceededException limite atteinte sur la période ; rien n'est écrit
+     * @throws PromoCodeAttemptsExceededException limite atteinte sur la période : le code n'est pas vérifié
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void register(UUID userId) {
+    public void requireWithinLimit(UUID userId) {
         jdbc.query(LOCK, new MapSqlParameterSource("key", lockKey(userId)), (RowCallbackHandler) row -> {});
         // Heure relevée une fois le verrou acquis : l'attente d'un essai concurrent n'antidate rien.
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -79,11 +82,17 @@ class PromoCodeAttempts {
                 (row, number) -> row.getObject("attempted_at", OffsetDateTime.class).toInstant());
         int max = properties.maxAttempts();
         if (recent.size() >= max) {
-            // Un essai redevient possible quand assez d'essais sont sortis de la période.
+            // Un essai redevient possible quand assez de refus sont sortis de la période.
             Instant leavesWindow = recent.get(recent.size() - max).plus(properties.attemptWindow());
             log.warn("Limite d'essais de code promotionnel atteinte par le compte {}.", userId);
             throw new PromoCodeAttemptsExceededException(Duration.between(now, leavesWindow));
         }
+    }
+
+    /** Écrit un refus de code du compte, après {@link #requireWithinLimit} et dans la même transaction. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordRefusal(UUID userId) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         jdbc.update(INSERT, new MapSqlParameterSource("id", ids.newId())
                 .addValue("userId", userId)
                 .addValue("now", utc(now)));
@@ -94,7 +103,7 @@ class PromoCodeAttempts {
         purge();
     }
 
-    /** Efface les essais sortis de la période, tous comptes confondus : ils ne servent plus. */
+    /** Efface les refus sortis de la période, tous comptes confondus : ils ne servent plus. */
     int purge() {
         Instant cutoff = clock.instant().minus(properties.attemptWindow());
         return jdbc.update(PURGE, new MapSqlParameterSource("cutoff", utc(cutoff)));

@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     de configuration de chaque environnement
  * @param redemptionPhoneRetention durée au terme de laquelle le numéro du client est effacé du journal des usages
  *     ({@link PromoCodeRedemptionAnonymization}) ; 12 mois par défaut, comme les courses (ADR 0063)
- * @param maxAttempts essais de code permis à un compte par période ({@link PromoCodeAttempts}) ; 3 par défaut
+ * @param maxAttempts refus de code permis à un compte par période ({@link PromoCodeAttempts}) ; 3 par défaut
  *     (décision du product owner titulaire du 29 décembre 2026, issue #818)
  * @param attemptWindow période glissante de cette limite ; 15 minutes par défaut (même décision)
  */

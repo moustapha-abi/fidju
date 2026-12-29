@@ -43,7 +43,7 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
-/** Limite des essais de code promotionnel par compte à l'estimation (L1-PRC-02), sur la vraie base. */
+/** Limite des refus de code promotionnel par compte à l'estimation (L1-PRC-02), sur la vraie base. */
 @SpringBootTest(properties = {
     "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
     "fidju.pricing.estimate-validity=10m",
@@ -95,6 +95,7 @@ class PromoCodeAttemptLimitIntegrationTests {
     @AfterEach
     void deleteAll() {
         TestDatabase.owner().execute("DELETE FROM fidju.promo_code_attempts");
+        TestDatabase.owner().execute("DELETE FROM fidju.promo_code_redemptions");
         TestDatabase.owner().execute("DELETE FROM fidju.price_estimates");
         TestDatabase.owner().execute("DELETE FROM fidju.pricing_idempotent_requests");
         TestDatabase.owner().execute("DELETE FROM fidju.promo_codes");
@@ -107,11 +108,29 @@ class PromoCodeAttemptLimitIntegrationTests {
     }
 
     @Test
-    void threeAttemptsAreServedAndTheFourthIsRefusedWithoutBeingMemorized() throws Exception {
+    void anAcceptedCodeIsNeverCountedNorBlocked() throws Exception {
         UUID account = UUID.randomUUID();
-        estimate(account, "FAUX-CODE", UUID.randomUUID()).andExpect(status().isUnprocessableEntity());
-        estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isCreated());
-        estimate(account, "FAUX-CODE", UUID.randomUUID()).andExpect(status().isUnprocessableEntity());
+        for (int i = 0; i < 5; i++) {
+            estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isCreated());
+        }
+        assertThat(count("promo_code_attempts")).isZero();
+
+        // Les codes acceptés avant ou entre les refus ne les rapprochent pas de la limite.
+        attempt(account);
+        attempt(account);
+        for (int i = 0; i < 5; i++) {
+            estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isCreated());
+        }
+        attempt(account);
+        assertThat(count("promo_code_attempts")).isEqualTo(3);
+    }
+
+    @Test
+    void afterThreeRefusalsTheFourthCallIsBlockedWithoutBeingMemorized() throws Exception {
+        UUID account = UUID.randomUUID();
+        attempt(account);
+        attempt(account);
+        attempt(account);
         UUID fourth = UUID.randomUUID();
 
         // Même un code valide : il n'est plus vérifié.
@@ -120,7 +139,7 @@ class PromoCodeAttemptLimitIntegrationTests {
                 .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, "900"));
         assertThat(count("pricing_idempotent_requests")).isEqualTo(3);
-        assertThat(count("price_estimates")).isEqualTo(1);
+        assertThat(count("price_estimates")).isZero();
         assertThat(count("promo_code_attempts")).isEqualTo(3);
 
         // Sans code, l'estimation reste servie.
@@ -132,7 +151,28 @@ class PromoCodeAttemptLimitIntegrationTests {
     }
 
     @Test
-    void thePeriodSlidesAndRefusedCallsDoNotExtendIt() throws Exception {
+    void exhaustedAndPassengerLimitRefusalsAreCountedToo() throws Exception {
+        UUID account = UUID.randomUUID();
+        insertCode("EPUISE-1", 1, null, 1);
+        insertCode("DEJA-PRIS", null, 1, 0);
+        TestDatabase.owner().update(
+                "INSERT INTO fidju.promo_code_redemptions (id, promo_code_id, ride_id, passenger_user_id,"
+                        + " applied_by_user_id, applied_by_role, discount_xof, status, created_at)"
+                        + " SELECT ?, id, ?, ?, ?, 'PASSENGER', 100, 'APPLIED', now() FROM fidju.promo_codes"
+                        + " WHERE code = 'DEJA-PRIS'",
+                UUID.randomUUID(), UUID.randomUUID(), account, account);
+
+        estimate(account, "EPUISE-1", UUID.randomUUID())
+                .andExpect(jsonPath("$.code").value("PROMO_CODE_EXHAUSTED"));
+        estimate(account, "DEJA-PRIS", UUID.randomUUID())
+                .andExpect(jsonPath("$.code").value("PROMO_CODE_PASSENGER_LIMIT_REACHED"));
+        attempt(account);
+
+        estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void refusalsOlderThanThePeriodAreIgnoredAndBlockedCallsDoNotExtendIt() throws Exception {
         UUID account = UUID.randomUUID();
         attempt(account);
         clock.advance(Duration.ofMinutes(5));
@@ -144,47 +184,57 @@ class PromoCodeAttemptLimitIntegrationTests {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
 
-        // Seul le premier essai est sorti de la période : un essai, pas trois.
+        // Seul le premier refus est sorti de la période : un essai refusé de plus, pas trois.
         clock.advance(Duration.ofMillis(1));
         attempt(account);
         estimate(account, "SECRET-42", UUID.randomUUID())
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, "300"));
+
+        // Tous les refus ont plus de 15 minutes : de nouveau trois refus permis.
+        clock.advance(Duration.ofMinutes(15));
+        attempt(account);
+        attempt(account);
+        attempt(account);
+        estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isTooManyRequests());
     }
 
     @Test
-    void eachAccountHasItsOwnCountAndTheOperatorIsLimitedToo() throws Exception {
+    void eachAccountHasItsOwnCountAndTheOperatorIsLimitedLikeAPassenger() throws Exception {
         UUID first = UUID.randomUUID();
-        UUID operator = UUID.randomUUID();
         for (int i = 0; i < 3; i++) {
             attempt(first);
         }
         estimate(first, "SECRET-42", UUID.randomUUID()).andExpect(status().isTooManyRequests());
         estimate(UUID.randomUUID(), "SECRET-42", UUID.randomUUID()).andExpect(status().isCreated());
 
-        for (int i = 0; i < 3; i++) {
-            operatorEstimate(operator).andExpect(status().isCreated());
+        UUID operator = UUID.randomUUID();
+        for (int i = 0; i < 5; i++) {
+            operatorEstimate(operator, "SECRET-42").andExpect(status().isCreated());
         }
-        operatorEstimate(operator).andExpect(status().isTooManyRequests());
+        for (int i = 0; i < 3; i++) {
+            operatorEstimate(operator, "FAUX-CODE").andExpect(status().isUnprocessableEntity());
+        }
+        operatorEstimate(operator, "SECRET-42").andExpect(status().isTooManyRequests());
     }
 
     @Test
-    void aReplayIsNotCountedTwice() throws Exception {
+    void aReplayedRefusalIsNotCountedTwice() throws Exception {
         UUID account = UUID.randomUUID();
         UUID key = UUID.randomUUID();
         for (int i = 0; i < 5; i++) {
-            estimate(account, "SECRET-42", key).andExpect(status().isCreated());
+            estimate(account, "FAUX-CODE", key).andExpect(status().isUnprocessableEntity());
         }
         assertThat(count("promo_code_attempts")).isEqualTo(1);
         attempt(account);
         attempt(account);
         estimate(account, "SECRET-42", UUID.randomUUID()).andExpect(status().isTooManyRequests());
         // Au-delà de la limite, la réponse déjà mémorisée reste rendue.
-        estimate(account, "SECRET-42", key).andExpect(status().isCreated());
+        estimate(account, "FAUX-CODE", key).andExpect(status().isUnprocessableEntity());
     }
 
     @Test
-    void concurrentAttemptsOfOneAccountDoNotPassTheLimit() throws Exception {
+    void concurrentRefusalsOfOneAccountDoNotPassTheLimit() throws Exception {
         UUID account = UUID.randomUUID();
         ExecutorService executor = Executors.newFixedThreadPool(6);
         try {
@@ -209,9 +259,9 @@ class PromoCodeAttemptLimitIntegrationTests {
     void neitherTheCodeNorTheNumberIsLogged(CapturedOutput output) throws Exception {
         UUID operator = UUID.randomUUID();
         for (int i = 0; i < 3; i++) {
-            operatorEstimate(operator).andExpect(status().isCreated());
+            operatorEstimate(operator, "SECRET-42-X").andExpect(status().isUnprocessableEntity());
         }
-        operatorEstimate(operator).andExpect(status().isTooManyRequests());
+        operatorEstimate(operator, "SECRET-42").andExpect(status().isTooManyRequests());
 
         assertThat(output.getAll())
                 .contains("Limite d'essais de code promotionnel atteinte par le compte " + operator)
@@ -243,8 +293,8 @@ class PromoCodeAttemptLimitIntegrationTests {
         return call(account, "PASSENGER", code, null, key);
     }
 
-    private ResultActions operatorEstimate(UUID account) throws Exception {
-        return call(account, "OPERATOR", "SECRET-42", PHONE, UUID.randomUUID());
+    private ResultActions operatorEstimate(UUID account, String code) throws Exception {
+        return call(account, "OPERATOR", code, PHONE, UUID.randomUUID());
     }
 
     private ResultActions call(UUID account, String role, String code, String phone, UUID key) throws Exception {
@@ -256,6 +306,17 @@ class PromoCodeAttemptLimitIntegrationTests {
                         + (code == null ? "" : ",\"promoCode\":\"" + code + "\"")
                         + (phone == null ? "" : ",\"customerPhone\":\"" + phone + "\"")
                         + "}"));
+    }
+
+    private void insertCode(String code, Integer maxTotalUses, Integer maxUsesPerPassenger, int usageCount) {
+        TestDatabase.owner().update(
+                "INSERT INTO fidju.promo_codes (id, code, discount_type, discount_amount_xof, valid_from,"
+                        + " max_total_uses, max_uses_per_passenger, usage_count, first_used_at, active,"
+                        + " created_by_user_id, created_at)"
+                        + " VALUES (?, ?, 'FIXED_AMOUNT', 100, now() - interval '1 day', ?, ?, ?,"
+                        + " CASE WHEN ? > 0 THEN now() END, true, ?, now())",
+                UUID.randomUUID(), code, maxTotalUses, maxUsesPerPassenger, usageCount, usageCount,
+                UUID.randomUUID());
     }
 
     private int count(String table) {
