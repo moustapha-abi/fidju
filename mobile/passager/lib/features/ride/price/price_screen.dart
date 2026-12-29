@@ -358,10 +358,14 @@ class _OfferCard extends StatelessWidget {
               ),
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: Text(
-                key: const ValueKey<String>('price-amount'),
-                l10n.priceAmount(formatXofNumber(estimate.amountDueXof)),
-                style: text.displayLarge,
+              // Très grand texte : le montant rétrécit au lieu de se couper.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  key: const ValueKey<String>('price-amount'),
+                  l10n.priceAmount(formatXofNumber(estimate.amountDueXof)),
+                  style: text.displayLarge,
+                ),
               ),
             ),
             if (estimate.discountXof > 0)

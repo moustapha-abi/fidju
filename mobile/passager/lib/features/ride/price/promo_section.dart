@@ -111,7 +111,12 @@ class _PromoSectionState extends ConsumerState<PromoSection> {
       label: l10n.promoApply,
       variant: FidjuButtonVariant.dark,
       onPressed: busy ? null : _apply,
-      disabledReason: busy ? l10n.promoVerifying : null,
+      disabledReason: !busy
+          ? null
+          : promo.verifying
+          ? l10n.promoVerifying
+          : l10n.priceOrderSending,
+      busy: promo.verifying,
     );
     // Grand texte : le bouton passe sous le champ. Pendant la vérification aussi,
     // le bouton portant alors le message d'attente.
