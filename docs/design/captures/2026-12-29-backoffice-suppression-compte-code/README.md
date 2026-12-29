@@ -2,7 +2,7 @@
 
 Story L1-ACC-03, maquettes `captures/2026-12-28-backoffice-suppression-compte/` (proposition 78). Branche `lot1/backoffice-suppression-compte`.
 
-Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, fuseau `Africa/Dakar`, avec la politique de sécurité du contenu de la recette (`infra/recette/caddy/Caddyfile`). Keycloak et l'API sont simulés par le script de capture (Playwright), avec des données fictives. Horloge réglée au 23 octobre 2026, 10:24, comme les maquettes. Le cœur n'est pas sollicité. Le script de capture n'est pas versionné.
+Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium en français (`fr-FR`), fuseau `Africa/Dakar`, avec la politique de sécurité du contenu de la recette (`infra/recette/caddy/Caddyfile`). Keycloak et l'API sont simulés par le script de capture (Playwright), avec des données fictives. Horloge réglée au 23 octobre 2026, 10:24, comme les maquettes. Le cœur n'est pas sollicité. Le script de capture n'est pas versionné.
 
 | Fichier | État |
 | --- | --- |
@@ -31,4 +31,5 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 
 ## Limites de ces captures
 
+- Barre de défilement verticale masquée. Contrôle à part à 1265 px de large : aucune colonne rognée ; la page défile de 15 px (largeur minimale de 1280 px commune au back-office).
 - Lecteur d'écran et ordre du focus au clavier non vérifiés dans un vrai navigateur.
