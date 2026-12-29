@@ -6159,8 +6159,9 @@ paths:
         remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.36.0) passe `SUCCEEDED` et
         son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
         refusé passe `FAILED` et libère sa réservation (`pendingRefundAmountXof` diminue) ; dans
-        les deux cas la `revision` du paiement avance. C'est l'une des deux issues d'un
-        remboursement `UNCONFIRMED` (voir `createRefund`, « Demande restée sans réponse »).
+        les deux cas la `revision` du paiement avance. C'est l'une des deux voies de sortie d'un
+        remboursement `UNCONFIRMED`, l'autre étant le renvoi de la même demande par le cœur (voir
+        `createRefund`, « Demande restée sans réponse »).
       security:
         - waveSignature: []
       x-roles: []
@@ -6459,7 +6460,7 @@ paths:
         (par exemple après un redémarrage du cœur pendant l'appel) garde sa réservation. À la
         reprise, un remboursement `PENDING` dont l'appel au fournisseur n'a pas abouti passe
         `UNCONFIRMED`, par la règle « tout doute donne `UNCONFIRMED` » (ci-dessous) : il garde sa
-        réservation et relève ensuite de la « Demande restée sans réponse » (question 139). Un
+        réservation et relève ensuite de la « Demande restée sans réponse » (renvoi par le cœur). Un
         `PENDING` dont l'appel a abouti avec un résultat annoncé plus tard par notification reste
         `PENDING`. La réponse `201` rend le remboursement dans l'état connu à la fin de l'appel :
         - confirmation du fournisseur : `SUCCEEDED`, avec sa référence (`providerReference`) quand
@@ -6486,10 +6487,46 @@ paths:
         gardée. Tant qu'il l'est, toute nouvelle demande sur ce paiement, `PROVIDER` comme
         `MANUAL`, est refusée par `409 REFUND_PENDING` ; un remboursement en espèces ne peut donc
         pas s'ajouter à un remboursement Wave peut-être fait. Il n'en sort que par une réponse du
-        fournisseur : la notification de Wave (`receiveWaveWebhook`), qui le fait passer
-        `SUCCEEDED` ou `FAILED`. Aucun délai ne le fait passer `FAILED` de lui-même. La levée de
-        cet état sans réponse de Wave (vérification par le support, nouvel appel du cœur au
-        fournisseur) n'est pas encore décidée : question 139 de `docs/api/README.md`.
+        fournisseur, par l'une des deux voies suivantes (choix 139 B du product owner titulaire,
+        29 décembre 2026, PR #860 ; depuis 3.37.0). Aucun délai ne le fait passer `FAILED` de
+        lui-même, et aucun humain ne saisit son issue.
+        - **Notification de Wave** (`receiveWaveWebhook`), qui le fait passer `SUCCEEDED` ou
+          `FAILED`, si Wave en envoie une. Fait relevé le 29 décembre 2026 (PR #860, issue #12) :
+          la documentation de Wave ne décrit aucune notification pour le remboursement d'une
+          session Checkout ; cette voie est gardée pour le cas où l'essai en recette en montrerait
+          une.
+        - **Renvoi de la même demande par le cœur.** Tant que le remboursement est `UNCONFIRMED`,
+          le cœur renvoie de lui-même à Wave la même demande : un premier renvoi après le passage à
+          `UNCONFIRMED` (y compris celui d'un `PENDING` à la reprise), puis d'autres jusqu'à une
+          réponse qui établit le résultat. Délai avant le premier renvoi, intervalle et nombre
+          maximal de renvois : à fixer (question 144 de `docs/api/README.md`) ; aucune valeur
+          n'est posée par ce contrat. Le renvoi s'arrête dès que le remboursement sort de
+          `UNCONFIRMED`, quelle que soit la voie. Réponse du renvoi : confirmation de Wave
+          (`200`) : `SUCCEEDED`, avec sa référence quand Wave en donne une, et le montant passe de
+          `pendingRefundAmountXof` à `refundedAmountXof` ; refus explicite : `FAILED`, avec la
+          cause, réservation libérée ; toujours sans réponse qui établisse le résultat : reste
+          `UNCONFIRMED`, réservation gardée. Chaque renvoi et sa réponse entrent au journal
+          d'audit ; `Payment.revision` n'avance qu'au changement de statut.
+
+        **Un seul remboursement, même après des renvois.** Un renvoi n'est jamais une seconde
+        demande indépendante : il ne crée ni remboursement (`Refund`) ni réservation, garde le même
+        identifiant (`Refund.id`), vise la même session Checkout Wave que la demande d'origine (le
+        paiement entier de cette session) et porte la même clé d'idempotence envoyée à Wave,
+        dérivée de `Refund.id` et identique d'un renvoi à l'autre. Selon la documentation de Wave
+        (relevé du 28 décembre 2026, PR #817), un second appel de remboursement sur la même
+        session ne crée aucune transaction et rend `200`. Une réponse de Wave et une notification
+        concurrentes ne font passer le remboursement qu'une fois : la sortie de `UNCONFIRMED` se
+        fait sous le verrou du paiement, et la réponse arrivée la seconde est seulement
+        journalisée. `RefundSucceeded` n'est publié qu'une fois (voir « SMS au passager »).
+
+        **À confirmer par un essai en recette** (environnement de test Wave, L0-H3) avant
+        l'ouverture du mode `PROVIDER` : (1) un renvoi sur une session déjà remboursée rend `200`
+        sans nouvelle transaction ; (2) un renvoi après une première demande dont le résultat est
+        inconnu ne rembourse qu'une fois ; (3) Wave accepte la clé d'idempotence sur cet appel ;
+        (4) forme d'un refus explicite, distinct d'une erreur passagère ; (5) Wave envoie ou non
+        une notification de remboursement (question 26). Si l'essai contredit (1) ou (2), le
+        renvoi n'est pas ouvert et la question revient au titulaire (option C de la question 139,
+        levée par le support).
 
         **SMS au passager** (R3 B ; depuis 3.36.0). Quand un remboursement passe `SUCCEEDED`
         (confirmation ou notification du fournisseur, ou saisie `MANUAL`), le module `payment`
@@ -11469,9 +11506,12 @@ components:
         `UNCONFIRMED` (depuis 3.36.0) : demande partie chez le fournisseur sans réponse qui en
         établisse le résultat, « à vérifier » ; le fournisseur a pu rembourser, le montant reste
         réservé et toute nouvelle demande sur le paiement est refusée (`409 REFUND_PENDING`)
-        jusqu'à une réponse du fournisseur qui le fait passer `SUCCEEDED` ou `FAILED`
-        (`createRefund`, « Demande restée sans réponse » ; levée sans réponse : question 139 de
-        `docs/api/README.md`).
+        jusqu'à une réponse du fournisseur qui le fait passer `SUCCEEDED` ou `FAILED` :
+        notification de Wave, ou réponse au renvoi de la même demande par le cœur (même
+        `Refund.id`, même session Wave, même clé d'idempotence ; jamais une seconde demande
+        indépendante ; depuis 3.37.0, choix 139 B ; cadence et nombre de renvois à fixer,
+        question 144 de `docs/api/README.md` ; comportement de Wave à confirmer en recette).
+        Voir `createRefund`, « Demande restée sans réponse ».
       enum: [PENDING, SUCCEEDED, FAILED, UNCONFIRMED]
     Refund:
       type: object
