@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.35.0
+  version: 3.36.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -633,7 +633,8 @@ tags:
          `unpaidRideListingDays` jours après sa fin, valeur décidée 90 jours (ADR 0061, décision 9).
          Passé ce délai, elle sort de la liste mais reste dans l'historique des courses.
       6. **Après paiement** : reçu (`getRideReceipt`, `sendRideReceiptSms`, L1-PAY-04) et, si
-         besoin, remboursement par le support ou l'administrateur (`createRefund`, L1-PAY-03).
+         besoin, remboursement total par le support ou l'administrateur (`createRefund`,
+         L1-PAY-03), annoncé au passager par SMS quand il est effectué (depuis 3.36.0).
 
       Si le montant dû est nul, la course passe directement de `TERMINEE` à `PAYEE` à la fin de la
       course, sans paiement. Depuis 3.35.0, un code promotionnel ne rend jamais le montant dû nul
@@ -6155,9 +6156,11 @@ paths:
         fixe du marchand depuis 3.21.0, ADR 0082) ou expiré n'est jamais ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
         rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
         Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
-        remboursement réussi fait passer son montant de `pendingRefundAmountXof` à
-        `refundedAmountXof`, un remboursement refusé libère sa réservation
-        (`pendingRefundAmountXof` diminue) ; dans les deux cas la `revision` du paiement avance.
+        remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.36.0) passe `SUCCEEDED` et
+        son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
+        refusé passe `FAILED` et libère sa réservation (`pendingRefundAmountXof` diminue) ; dans
+        les deux cas la `revision` du paiement avance. C'est l'une des deux issues d'un
+        remboursement `UNCONFIRMED` (voir `createRefund`, « Demande restée sans réponse »).
       security:
         - waveSignature: []
       x-roles: []
@@ -6379,59 +6382,120 @@ paths:
       summary: Rembourser un paiement
       description: |
         Remboursement d'une course payée, ou d'un paiement mobile réussi après un passage en espèces
-        (L1-PAY-03). Le paiement doit être `SUCCEEDED` (`409 REFUND_NOT_ALLOWED`) ; le montant ne
-        dépasse jamais le montant encore remboursable. Motif obligatoire.
+        (L1-PAY-03). Le paiement doit être `SUCCEEDED` (`409 REFUND_NOT_ALLOWED`). Motif
+        obligatoire. Le contrat rembourse un paiement : une course qui a deux paiements réussis
+        (double paiement mis en rapprochement, ou paiement en deux parts de l'ADR 0081 quand il
+        sera ouvert, question 83 de `docs/api/README.md`) se rembourse paiement par paiement.
 
-        **Montant encore remboursable.** Un remboursement `PENDING` réserve son montant dès sa
-        création, avant le retour du fournisseur :
+        **Choix du product owner titulaire** (28 décembre 2026, PR #817, choix R1 à R6 ; depuis
+        3.36.0) :
+
+        - **R1 A, remboursement total seulement** (question 30 de `docs/api/README.md`,
+          tranchée) : `amountXof` reste obligatoire et doit être égal au montant payé
+          (`Payment.amountXof`), sinon `422 REFUND_PARTIAL_NOT_ALLOWED`. Le champ sert de
+          confirmation du montant affiché, en lecture seule, par l'écran de remboursement.
+        - **R2 A, aucun plafond ni double validation** : un seul appel suffit, quel que soit le
+          montant ; le journal d'audit en garde la trace.
+        - **R3 B, SMS au passager quand le remboursement est effectué** : voir « SMS au passager »
+          ci-dessous.
+        - **R4 A, espèces hors de la caisse du chauffeur** : un remboursement `MANUAL` en espèces
+          est remis au passager hors de la caisse du chauffeur ; il ne modifie pas la remise de
+          caisse du service (`CashHandover`, L1-DRV-02), validée ou non.
+        - **R5 A, aucun délai maximal après la course** : la demande est acceptée quel que soit
+          l'âge de la course, tant que le paiement existe (course supprimée à l'échéance légale,
+          ADR 0063, décision 17 : `404 RESOURCE_NOT_FOUND`).
+        - **R6 B, une ligne par part sur le reçu** : voir `getRideReceipt` et `Receipt`.
+
+        **Montant encore remboursable.** Un remboursement `PENDING` ou `UNCONFIRMED` réserve son
+        montant dès sa création, avant le retour du fournisseur :
 
         montant encore remboursable = `Payment.amountXof` − `Payment.refundedAmountXof`
-        (remboursements réussis) − `Payment.pendingRefundAmountXof` (remboursements en attente).
+        (remboursements réussis) − `Payment.pendingRefundAmountXof` (remboursements `PENDING` ou
+        `UNCONFIRMED`).
 
-        Toute nouvelle demande, `PROVIDER` ou `MANUAL`, quelle que soit sa clé d'idempotence, est
-        refusée si son montant dépasse ce reste :
-        - `422 REFUND_AMOUNT_EXCEEDED` si le montant dépasse ce qui reste après les seuls
-          remboursements réussis (paiement déjà remboursé) ;
-        - sinon `409 REFUND_PENDING` : c'est la réservation d'un remboursement en attente qui
-          rendrait la demande excédentaire. La demande pourra être refaite si ce remboursement
-          passe `FAILED`.
+        Avec le remboursement total seulement, ce reste vaut le montant payé ou zéro. Toute nouvelle
+        demande, `PROVIDER` ou `MANUAL`, quelle que soit sa clé d'idempotence, est refusée quand il
+        vaut zéro :
+        - `409 REFUND_ALREADY_REFUNDED` si le paiement est déjà remboursé (un remboursement
+          `SUCCEEDED`, `refundedAmountXof` supérieur à 0) ;
+        - sinon `409 REFUND_PENDING` : un remboursement `PENDING` ou `UNCONFIRMED` réserve le
+          montant. La demande ne pourra être refaite que si ce remboursement passe `FAILED`.
+
+        `422 REFUND_AMOUNT_EXCEEDED` n'est plus rendu par cette opération depuis 3.36.0 : un
+        montant différent du montant payé reçoit `422 REFUND_PARTIAL_NOT_ALLOWED`, un paiement déjà
+        remboursé `409 REFUND_ALREADY_REFUNDED`.
+
+        **Ordre des contrôles** : `409 REFUND_NOT_ALLOWED` (paiement pas `SUCCEEDED`), puis
+        `422 REFUND_PROVIDER_NOT_SUPPORTED` (voir `mode: PROVIDER`), puis
+        `422 REFUND_PARTIAL_NOT_ALLOWED`, puis `409 REFUND_ALREADY_REFUNDED`, puis
+        `409 REFUND_PENDING`. Aucun refus ne crée de réservation ni de remboursement.
 
         Le contrôle du reste et la création de la réservation forment une seule opération
         atomique sur le paiement : deux demandes simultanées ne peuvent pas réussir toutes les
-        deux au-delà du montant payé. La réservation dure jusqu'au passage du remboursement à
-        `SUCCEEDED` (son montant passe dans `refundedAmountXof`) ou à `FAILED`, y compris faute de
-        réponse du fournisseur (elle est alors libérée). Chaque création ou levée de réservation
-        fait avancer `Payment.revision`. Une requête rejouée avec la même clé d'idempotence
-        renvoie le remboursement déjà créé, sans nouvelle réservation.
+        deux. La réservation dure jusqu'au passage du remboursement à `SUCCEEDED` (son montant
+        passe dans `refundedAmountXof`) ou à `FAILED` (elle est alors libérée). Chaque création ou
+        levée de réservation fait avancer `Payment.revision`. Une requête rejouée avec la même clé
+        d'idempotence renvoie le remboursement déjà créé, dans son état du moment, sans nouvelle
+        réservation ni nouvel appel au fournisseur ; l'écran du back-office envoie toujours la clé.
 
-        **Remboursement total seulement, en attendant l'arbitrage.** Le remboursement partiel est
-        une question ouverte de L1-PAY-03, à trancher par le product owner. Le champ `amountXof`
-        reste prévu pour l'accueillir, mais tant que la question n'est pas tranchée seul le
-        remboursement total est accepté : `amountXof` doit être égal au montant payé
-        (`Payment.amountXof`). Tout autre montant est refusé (`422 REFUND_PARTIAL_NOT_ALLOWED`). Un
-        paiement déjà remboursé ne peut plus l'être (`422 REFUND_AMOUNT_EXCEEDED`) ; tant qu'un
-        remboursement est `PENDING`, aucune autre demande n'est acceptée (`409 REFUND_PENDING`) ;
-        après un remboursement `FAILED`, une nouvelle demande du montant total reste possible.
-
-        - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
-          l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
-          `422 REFUND_PROVIDER_NOT_SUPPORTED`). Le remboursement est `PENDING` jusqu'au retour du
-          fournisseur, puis `SUCCEEDED` ou `FAILED`. Jamais pour un paiement déclaré par le QR
+        - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave en ligne, si
+          l'adaptateur Wave le permet (question 26 de `docs/api/README.md` ; sinon
+          `422 REFUND_PROVIDER_NOT_SUPPORTED`). Le remboursement est créé `PENDING`, puis passe
+          `SUCCEEDED` ou `FAILED` au retour du fournisseur, ou `UNCONFIRMED` sans retour (voir
+          « Demande restée sans réponse »). Jamais pour un paiement déclaré par le QR
           fixe du marchand (`Payment.channel` à `MERCHANT_QR_DECLARATION`, depuis 3.21.0) : il ne
           porte aucune référence de transaction (`providerReference` à `null` ; ADR 0082,
           décision 3, réponse F), si bien qu'aucune opération n'est identifiable chez Wave ; il
           n'est remboursé qu'en `MANUAL`, hors plateforme (ADR 0081, question 9). `PROVIDER` y est
           refusé par `422 REFUND_PROVIDER_NOT_SUPPORTED`, quel que soit l'adaptateur Wave. Ce
-          contrôle porte sur le paiement seul : il suit le refus `409 REFUND_NOT_ALLOWED`
-          (paiement pas `SUCCEEDED`), précède les contrôles du montant
-          (`422 REFUND_PARTIAL_NOT_ALLOWED`, `422 REFUND_AMOUNT_EXCEEDED`, `409 REFUND_PENDING`) et
-          ne crée aucune réservation.
-        - `mode: MANUAL` : remboursement fait hors de la plateforme (espèces rendues, transfert),
-          tracé par `manualDetails`, obligatoire (`422 REFUND_DETAILS_REQUIRED`). Il est
-          `SUCCEEDED` dès sa saisie.
+          contrôle porte sur le paiement seul et ne crée aucune réservation.
+        - `mode: MANUAL` : remboursement fait hors de la plateforme (espèces rendues hors de la
+          caisse du chauffeur, transfert), tracé par `manualDetails`, obligatoire
+          (`422 REFUND_DETAILS_REQUIRED`). Il est `SUCCEEDED` dès sa saisie.
 
-        La course reste `PAYEE` ; le paiement porte le montant remboursé. Un remboursement ne
-        modifie pas la remise de caisse du service. Action journalisée (auteur, motif, montant).
+        **Réponse du fournisseur** (`mode: PROVIDER`). La réponse `201` rend le remboursement dans
+        l'état connu à la fin de l'appel :
+        - confirmation du fournisseur : `SUCCEEDED`, avec sa référence (`providerReference`) quand
+          il en donne une ;
+        - refus explicite du fournisseur (par exemple solde du compte marchand insuffisant) :
+          `FAILED`, avec la cause (`failureReason`) ; la réservation est libérée et une nouvelle
+          demande du montant total reste possible ;
+        - résultat annoncé plus tard par notification : `PENDING` ;
+        - aucune réponse qui établisse le résultat : `UNCONFIRMED` (ci-dessous).
+
+        `502 PAYMENT_PROVIDER_ERROR` n'est rendu que si la demande n'a pas pu partir chez le
+        fournisseur (connexion impossible) : rien n'est enregistré, aucune réservation ne reste.
+        Le back-office relit la course avant toute nouvelle demande.
+
+        **Demande restée sans réponse** (depuis 3.36.0 ; critère de L1-PAY-03 : « une nouvelle
+        tentative ne rembourse jamais deux fois »). Quand la demande est partie chez le fournisseur
+        sans réponse qui établisse le résultat (délai dépassé, connexion coupée après l'envoi,
+        erreur serveur du fournisseur), le fournisseur a pu exécuter le remboursement. Le
+        remboursement passe `UNCONFIRMED`, « à vérifier » : jamais `FAILED`, et sa réservation est
+        gardée. Tant qu'il l'est, toute nouvelle demande sur ce paiement, `PROVIDER` comme
+        `MANUAL`, est refusée par `409 REFUND_PENDING` ; un remboursement en espèces ne peut donc
+        pas s'ajouter à un remboursement Wave peut-être fait. Il n'en sort que par une réponse du
+        fournisseur : la notification de Wave (`receiveWaveWebhook`), qui le fait passer
+        `SUCCEEDED` ou `FAILED`. Aucun délai ne le fait passer `FAILED` de lui-même. La levée de
+        cet état sans réponse de Wave (vérification par le support, nouvel appel du cœur au
+        fournisseur) n'est pas encore décidée : question 139 de `docs/api/README.md`.
+
+        **SMS au passager** (R3 B ; depuis 3.36.0). Quand un remboursement passe `SUCCEEDED`
+        (confirmation ou notification du fournisseur, ou saisie `MANUAL`), le module `payment`
+        publie l'événement `RefundSucceeded`, et le module `notification` envoie un SMS au numéro
+        de la course (compte du passager, ou numéro saisi par l'opérateur), seulement s'il est
+        connu (aucun pour une course hélée sans numéro ni pour une course anonymisée). Jamais pour
+        un remboursement `PENDING`, `UNCONFIRMED` ou `FAILED`. Un SMS par remboursement : une
+        course payée en deux parts et remboursée deux fois reçoit deux SMS. Contenu : date du
+        remboursement et montant seuls, en français, sans motif, mode, détail ni auteur ; texte du
+        gabarit de la proposition 73 de `docs/design/README.md` (sans accents, ADR 0062). L'envoi
+        est asynchrone, après la validation du remboursement : la réponse ne l'attend pas, et un
+        échec d'envoi ne change ni le remboursement ni la réponse. Aucune route ne l'expose.
+
+        La course reste `PAYEE` ; le paiement porte le montant remboursé. Action journalisée
+        (auteur, heure, course, montant, motif, mode, résultat, puis chaque changement de statut).
+        `reason` et `manualDetails` sont bornés à 1 000 caractères (`400 VALIDATION_ERROR`
+        au-delà).
       x-roles: [SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -6531,6 +6595,17 @@ paths:
         montant payé, mode de paiement, référence de transaction et, pour une course remboursée,
         la date et le montant de chaque remboursement réussi (`refunds`). Le passager ne voit que
         les reçus de ses courses. Course non `PAYEE` : `409 RIDE_NOT_PAID`.
+
+        **Une ligne par part** (choix R6 B du product owner titulaire, 28 décembre 2026, PR #817 ;
+        depuis 3.36.0). Chaque remboursement réussi est une ligne à lui de `refunds`, avec sa date
+        et son montant seuls : une course payée en deux parts et remboursée part par part a deux
+        lignes. Les remboursements `PENDING`, `UNCONFIRMED` et `FAILED` n'y figurent pas. Pour le
+        paiement lui-même, le choix R6 B (une ligne par part, avec son mode et son montant, à la
+        place d'une seule ligne de paiement) ne trouve à s'appliquer qu'avec le paiement en deux
+        parts, Wave et espèces, que le contrat n'ouvre pas encore (question 83 de
+        `docs/api/README.md`) : aujourd'hui une course `PAYEE` a une seule part, rendue par
+        `paymentMethod` et `amountPaidXof`. La liste des parts sera ajoutée à `Receipt` par la
+        version du contrat qui ouvrira ce paiement.
       x-roles: [PASSENGER, OPERATOR, SUPPORT]
       responses:
         '200':
@@ -7428,9 +7503,10 @@ components:
         | `RIDE_NOT_PAID` | 409 | Course pas encore payée (reçu indisponible) |
         | `RECEIPT_RECIPIENT_UNKNOWN` | 422 | Course sans numéro de téléphone pour l'envoi du reçu |
         | `REFUND_NOT_ALLOWED` | 409 | Paiement non réussi, rien à rembourser |
-        | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis |
-        | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur réserve déjà le montant ; nouvelle demande possible s'il échoue |
-        | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Remboursement partiel non ouvert : seul le remboursement total est accepté tant que le product owner n'a pas tranché (L1-PAY-03) |
+        | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis ; plus rendu par `createRefund` depuis 3.36.0 (remboursement total seulement : `REFUND_PARTIAL_NOT_ALLOWED` ou `REFUND_ALREADY_REFUNDED`) |
+        | `REFUND_ALREADY_REFUNDED` | 409 | Paiement déjà remboursé (un remboursement réussi) ; depuis 3.36.0 |
+        | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur (`PENDING`) ou resté sans réponse, à vérifier (`UNCONFIRMED`, depuis 3.36.0), réserve déjà le montant ; nouvelle demande possible seulement s'il passe `FAILED` |
+        | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Montant différent du montant payé : remboursement total seulement (choix R1 A du product owner titulaire, 28 décembre 2026, L1-PAY-03) |
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement (adaptateur sans remboursement, ou paiement déclaré par le QR fixe du marchand, sans référence de transaction : `MANUAL` seul, depuis 3.21.0) |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
@@ -7521,6 +7597,7 @@ components:
         - RECEIPT_RECIPIENT_UNKNOWN
         - REFUND_NOT_ALLOWED
         - REFUND_AMOUNT_EXCEEDED
+        - REFUND_ALREADY_REFUNDED
         - REFUND_PENDING
         - REFUND_PARTIAL_NOT_ALLOWED
         - REFUND_PROVIDER_NOT_SUPPORTED
@@ -11073,8 +11150,9 @@ components:
           minimum: 0
           readOnly: true
           description: |
-            Total des remboursements `PENDING` de ce paiement, réservé jusqu'au retour du
-            fournisseur (L1-PAY-03). Absent ou 0 : aucun remboursement en attente. Le montant encore
+            Total des remboursements `PENDING` ou `UNCONFIRMED` (depuis 3.36.0) de ce paiement,
+            réservé jusqu'au retour du fournisseur (L1-PAY-03). Absent ou 0 : aucun remboursement
+            en attente ni à vérifier. Le montant encore
             remboursable vaut `amountXof` − `refundedAmountXof` − `pendingRefundAmountXof` ; une
             demande qui le dépasse est refusée (`createRefund`).
         discrepancyReason:
@@ -11373,8 +11451,16 @@ components:
       enum: [PROVIDER, MANUAL]
     RefundStatus:
       type: string
-      description: '`PENDING` : en attente du fournisseur, montant réservé (`Payment.pendingRefundAmountXof`) ; `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur ou sans réponse, réservation libérée.'
-      enum: [PENDING, SUCCEEDED, FAILED]
+      description: |
+        `PENDING` : en attente du fournisseur, montant réservé (`Payment.pendingRefundAmountXof`) ;
+        `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur, réservation libérée ;
+        `UNCONFIRMED` (depuis 3.36.0) : demande partie chez le fournisseur sans réponse qui en
+        établisse le résultat, « à vérifier » ; le fournisseur a pu rembourser, le montant reste
+        réservé et toute nouvelle demande sur le paiement est refusée (`409 REFUND_PENDING`)
+        jusqu'à une réponse du fournisseur qui le fait passer `SUCCEEDED` ou `FAILED`
+        (`createRefund`, « Demande restée sans réponse » ; levée sans réponse : question 139 de
+        `docs/api/README.md`).
+      enum: [PENDING, SUCCEEDED, FAILED, UNCONFIRMED]
     Refund:
       type: object
       description: Remboursement d'un paiement (L1-PAY-03), journalisé.
@@ -11401,15 +11487,19 @@ components:
           minimum: 1
         reason:
           type: string
-          description: Motif du remboursement.
+          minLength: 1
+          maxLength: 1000
+          description: Motif du remboursement. Lu par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS.
         manualDetails:
           type: [string, 'null']
-          description: Description de l'opération manuelle (comment, par qui, référence éventuelle).
+          maxLength: 1000
+          description: Description de l'opération manuelle (comment, par qui, référence éventuelle). Lue par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS.
         providerReference:
           type: [string, 'null']
           description: Référence du remboursement chez le fournisseur.
         failureReason:
           type: [string, 'null']
+          description: Cause du refus du fournisseur, pour un remboursement `FAILED` ; `null` sinon.
         requestedBy:
           $ref: '#/components/schemas/Actor'
         createdAt:
@@ -11418,6 +11508,10 @@ components:
         completedAt:
           type: [string, 'null']
           format: date-time
+          description: |
+            Heure du passage à `SUCCEEDED` ou `FAILED`, en UTC ; `null` tant que le remboursement
+            est `PENDING` ou `UNCONFIRMED`. Pour un remboursement `SUCCEEDED`, c'est la date du
+            remboursement montrée sur le reçu (`ReceiptRefund.refundedAt`) et dans le SMS.
     RefundCreate:
       type: object
       required: [amountXof, reason, mode]
@@ -11427,21 +11521,22 @@ components:
           format: int64
           minimum: 1
           description: |
-            Montant à rembourser. En attendant l'arbitrage du product owner sur le remboursement
-            partiel (question ouverte de L1-PAY-03), il doit être égal au montant payé
-            (`Payment.amountXof`), sinon `422 REFUND_PARTIAL_NOT_ALLOWED`.
+            Montant à rembourser : toujours le montant payé (`Payment.amountXof`), remboursement
+            total seulement (choix R1 A du product owner titulaire, 28 décembre 2026 ; question 30
+            de `docs/api/README.md`), sinon `422 REFUND_PARTIAL_NOT_ALLOWED`. Il confirme le
+            montant affiché par l'écran.
         reason:
           type: string
           minLength: 1
           maxLength: 1000
-          description: Motif obligatoire.
+          description: Motif obligatoire, 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà).
         mode:
           $ref: '#/components/schemas/RefundMode'
         manualDetails:
           type: string
           minLength: 1
           maxLength: 1000
-          description: Obligatoire pour `MANUAL`.
+          description: Obligatoire pour `MANUAL` (`422 REFUND_DETAILS_REQUIRED`), 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà).
     RefundPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -11504,7 +11599,10 @@ components:
           type: array
           description: |
             Remboursements réussis du paiement (L1-PAY-03), par date croissante ; liste vide sans
-            remboursement. Les remboursements en attente ou refusés n'y figurent pas.
+            remboursement. Une ligne par remboursement réussi (choix R6 B, depuis 3.36.0) : avec le
+            remboursement total seulement (R1 A), une part payée a au plus une ligne. Les
+            remboursements en attente (`PENDING`), à vérifier (`UNCONFIRMED`) ou refusés
+            (`FAILED`) n'y figurent pas.
           items:
             $ref: '#/components/schemas/ReceiptRefund'
         currency:
