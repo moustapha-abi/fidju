@@ -123,6 +123,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
  *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
+ *   <li>{@code /api/v1/payments/{paymentId}/refunds} et {@code /api/v1/refunds} ({@code createRefund},
+ *       {@code listRefunds}, L1-PAY-03) : en plus, quelle que soit la méthode, l'un des rôles {@code SUPPORT} ou
+ *       {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
@@ -489,6 +492,12 @@ class SecurityConfiguration {
     /** Paiement mobile lancé par le passager ({@code initiateMobileMoneyPayment}) : {@code x-roles: [PASSENGER]}. */
     static final String MOBILE_MONEY_PATH = "/api/v1/payments/mobile-money";
 
+    /**
+     * Remboursements ({@code createRefund} et {@code listRefunds}, tag {@code payment}, L1-PAY-03) : {@code x-roles:
+     * [SUPPORT, ADMIN]}.
+     */
+    static final String[] REFUND_PATHS = {"/api/v1/payments/*/refunds", "/api/v1/refunds", "/api/v1/refunds/**"};
+
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
 
@@ -719,6 +728,8 @@ class SecurityConfiguration {
                         // que soit la méthode (même principe que C57).
                         .requestMatchers(HttpMethod.POST, MOBILE_MONEY_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
+                        // Remboursements (x-roles [SUPPORT, ADMIN]) : refus au filtre avant toute lecture.
+                        .requestMatchers(REFUND_PATHS).hasAnyRole(Role.SUPPORT.name(), Role.ADMIN.name())
                         // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
                         // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
                         // des paramètres ; placé après les chemins littéraux du tag.

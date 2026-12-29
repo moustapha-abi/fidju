@@ -1,0 +1,220 @@
+package sn.fidju.payment;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Dépôt interne des remboursements ({@code payment_refunds}, {@code payment_refund_journal} et les cumuls de
+ * {@code payments}, migration V74), dans la transaction en cours. Les écritures d'un paiement se font sous le verrou de
+ * sa course. Aucun motif ni détail n'est journalisé.
+ */
+@Repository
+class RefundStore {
+
+    private static final String COLUMNS = "id, payment_id, ride_id, method, mode, status, amount_xof, reason,"
+            + " manual_details, provider_reference, failure_reason, unconfirmed_reason, provider_answered,"
+            + " requested_by_user_id, requested_by_role, created_at, completed_at";
+
+    private static final String INSERT = "INSERT INTO fidju.payment_refunds (" + COLUMNS + ") VALUES (:id,"
+            + " :paymentId, :rideId, :method, :mode, :status, :amountXof, :reason, :manualDetails, :providerReference,"
+            + " :failureReason, :unconfirmedReason, :providerAnswered, :requestedByUserId, :requestedByRole,"
+            + " :createdAt, :completedAt)";
+
+    private static final String SELECT = "SELECT " + COLUMNS + " FROM fidju.payment_refunds";
+
+    private static final String SAVE_OUTCOME = "UPDATE fidju.payment_refunds SET status = :status,"
+            + " provider_reference = :providerReference, failure_reason = :failureReason,"
+            + " unconfirmed_reason = :unconfirmedReason, provider_answered = :providerAnswered,"
+            + " completed_at = :completedAt WHERE id = :id AND status IN ('PENDING', 'UNCONFIRMED')";
+
+    private static final String INTERRUPT = "UPDATE fidju.payment_refunds SET status = 'UNCONFIRMED',"
+            + " unconfirmed_reason = 'CALL_INTERRUPTED'"
+            + " WHERE status = 'PENDING' AND NOT provider_answered RETURNING " + COLUMNS;
+
+    private static final String MOVE_AMOUNTS = "UPDATE fidju.payments SET"
+            + " refunded_amount_xof = refunded_amount_xof + :refunded,"
+            + " pending_refund_amount_xof = pending_refund_amount_xof + :pending, revision = revision + 1"
+            + " WHERE id = :id AND status = 'SUCCEEDED'";
+
+    private static final String JOURNAL = "INSERT INTO fidju.payment_refund_journal (id, refund_id, payment_id,"
+            + " ride_id, mode, status, amount_xof, reason, cause, actor_user_id, actor_role, occurred_at)"
+            + " VALUES (:id, :refundId, :paymentId, :rideId, :mode, :status, :amountXof, :reason, :cause,"
+            + " :actorUserId, :actorRole, :occurredAt)";
+
+    private static final String SUCCEEDED_OF_RIDE = SELECT
+            + " WHERE ride_id = :rideId AND status = 'SUCCEEDED' ORDER BY completed_at, id";
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    RefundStore(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    void insert(StoredRefund refund) {
+        jdbc.update(INSERT, values(refund)
+                .addValue("paymentId", refund.paymentId(), Types.OTHER)
+                .addValue("rideId", refund.rideId(), Types.OTHER)
+                .addValue("method", refund.method().name())
+                .addValue("mode", refund.mode().name())
+                .addValue("amountXof", refund.amountXof())
+                .addValue("reason", refund.reason())
+                .addValue("manualDetails", refund.manualDetails(), Types.VARCHAR)
+                .addValue("requestedByUserId", refund.requestedByUserId(), Types.OTHER)
+                .addValue("requestedByRole", refund.requestedByRole())
+                .addValue("createdAt", utc(refund.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    /** Écrit l'issue d'un remboursement encore en attente ou à vérifier, lu sous le verrou de sa course. */
+    void saveOutcome(StoredRefund refund) {
+        if (jdbc.update(SAVE_OUTCOME, values(refund)) != 1) {
+            throw new IllegalStateException("Remboursement " + refund.id() + " non mis à jour.");
+        }
+    }
+
+    /** Passe à {@code UNCONFIRMED} les demandes dont l'appel au fournisseur n'a pas abouti, et les rend. */
+    List<StoredRefund> interruptUnanswered() {
+        return jdbc.query(INTERRUPT, new MapSqlParameterSource(), (row, index) -> refund(row));
+    }
+
+    /**
+     * Ajoute aux cumuls du paiement réussi et avance sa révision de 1.
+     *
+     * @param refundedDelta ajouté au montant remboursé
+     * @param pendingDelta ajouté au montant réservé, négatif pour une levée
+     */
+    void moveAmounts(UUID paymentId, long refundedDelta, long pendingDelta) {
+        int updated = jdbc.update(MOVE_AMOUNTS, new MapSqlParameterSource()
+                .addValue("id", paymentId, Types.OTHER)
+                .addValue("refunded", refundedDelta)
+                .addValue("pending", pendingDelta));
+        if (updated != 1) {
+            throw new IllegalStateException("Paiement " + paymentId + " non mis à jour.");
+        }
+    }
+
+    /**
+     * Écrit une ligne du journal d'audit.
+     *
+     * @param reason motif, à la création seulement
+     * @param actorUserId auteur, {@code null} pour une action du système
+     */
+    void journal(
+            UUID id, StoredRefund refund, String reason, UUID actorUserId, String actorRole, Instant occurredAt) {
+        String cause = refund.unconfirmedReason() != null
+                ? refund.unconfirmedReason().name()
+                : refund.failureReason();
+        jdbc.update(JOURNAL, new MapSqlParameterSource()
+                .addValue("id", id, Types.OTHER)
+                .addValue("refundId", refund.id(), Types.OTHER)
+                .addValue("paymentId", refund.paymentId(), Types.OTHER)
+                .addValue("rideId", refund.rideId(), Types.OTHER)
+                .addValue("mode", refund.mode().name())
+                .addValue("status", refund.status().name())
+                .addValue("amountXof", refund.amountXof())
+                .addValue("reason", reason, Types.VARCHAR)
+                .addValue("cause", cause, Types.VARCHAR)
+                .addValue("actorUserId", actorUserId, Types.OTHER)
+                .addValue("actorRole", actorRole, Types.VARCHAR)
+                .addValue("occurredAt", utc(occurredAt), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    Optional<StoredRefund> findById(UUID id) {
+        return jdbc
+                .query(
+                        SELECT + " WHERE id = :id",
+                        new MapSqlParameterSource().addValue("id", id, Types.OTHER),
+                        (row, index) -> refund(row))
+                .stream()
+                .findFirst();
+    }
+
+    /** Remboursements réussis de la course, par date de remboursement croissante (reçu). */
+    List<StoredRefund> findSucceededOfRide(UUID rideId) {
+        return jdbc.query(
+                SUCCEEDED_OF_RIDE,
+                new MapSqlParameterSource().addValue("rideId", rideId, Types.OTHER),
+                (row, index) -> refund(row));
+    }
+
+    /** Page des remboursements, du plus récent au plus ancien ; chaque filtre {@code null} est ignoré. */
+    List<StoredRefund> find(
+            UUID rideId, RefundStatus status, Instant from, Instant to, RefundCursor.Position after, int limit) {
+        StringBuilder sql = new StringBuilder(SELECT).append(" WHERE true");
+        MapSqlParameterSource parameters = new MapSqlParameterSource("limit", limit);
+        if (rideId != null) {
+            sql.append(" AND ride_id = :rideId");
+            parameters.addValue("rideId", rideId, Types.OTHER);
+        }
+        if (status != null) {
+            sql.append(" AND status = :status");
+            parameters.addValue("status", status.name());
+        }
+        if (from != null) {
+            sql.append(" AND created_at >= :from");
+            parameters.addValue("from", utc(from), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (to != null) {
+            sql.append(" AND created_at < :to");
+            parameters.addValue("to", utc(to), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (after != null) {
+            sql.append(" AND (created_at, id) < (:afterAt, :afterId)");
+            parameters.addValue("afterAt", utc(after.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                    .addValue("afterId", after.refundId(), Types.OTHER);
+        }
+        sql.append(" ORDER BY created_at DESC, id DESC LIMIT :limit");
+        return jdbc.query(sql.toString(), parameters, (row, index) -> refund(row));
+    }
+
+    /** Identifiant et colonnes de l'issue. */
+    private static MapSqlParameterSource values(StoredRefund refund) {
+        return new MapSqlParameterSource()
+                .addValue("id", refund.id(), Types.OTHER)
+                .addValue("status", refund.status().name())
+                .addValue("providerReference", refund.providerReference(), Types.VARCHAR)
+                .addValue("failureReason", refund.failureReason(), Types.VARCHAR)
+                .addValue(
+                        "unconfirmedReason",
+                        refund.unconfirmedReason() == null ? null : refund.unconfirmedReason().name(),
+                        Types.VARCHAR)
+                .addValue("providerAnswered", refund.providerAnswered())
+                .addValue("completedAt", utc(refund.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+    }
+
+    private static StoredRefund refund(ResultSet row) throws SQLException {
+        String unconfirmed = row.getString("unconfirmed_reason");
+        OffsetDateTime completed = row.getObject("completed_at", OffsetDateTime.class);
+        return new StoredRefund(
+                row.getObject("id", UUID.class),
+                row.getObject("payment_id", UUID.class),
+                row.getObject("ride_id", UUID.class),
+                PaymentMethod.valueOf(row.getString("method")),
+                RefundMode.valueOf(row.getString("mode")),
+                RefundStatus.valueOf(row.getString("status")),
+                row.getLong("amount_xof"),
+                row.getString("reason"),
+                row.getString("manual_details"),
+                row.getString("provider_reference"),
+                row.getString("failure_reason"),
+                unconfirmed == null ? null : RefundUnconfirmedReason.valueOf(unconfirmed),
+                row.getBoolean("provider_answered"),
+                row.getObject("requested_by_user_id", UUID.class),
+                row.getString("requested_by_role"),
+                row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                completed == null ? null : completed.toInstant());
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+}

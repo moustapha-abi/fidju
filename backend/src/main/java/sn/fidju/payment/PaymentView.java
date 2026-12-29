@@ -7,8 +7,8 @@ import java.util.UUID;
 import sn.fidju.ride.RidePaymentUpdates;
 
 /**
- * Schéma {@code Payment} du contrat. Champs sans source dans cette partie : {@code refundedAmountXof} et
- * {@code pendingRefundAmountXof} valent 0 (remboursements, L1-PAY-03) ; {@code failureReason} est le code d'échec
+ * Schéma {@code Payment} du contrat. {@code refundedAmountXof} et
+ * {@code pendingRefundAmountXof} sont les cumuls des remboursements (L1-PAY-03) ; {@code failureReason} est le code d'échec
  * donné par Wave, {@code null} hors d'un paiement {@code FAILED} ; {@code providerReference}, {@code checkoutUrl} et
  * {@code expiresAt} ne sont renseignés que pour un paiement en ligne ;
  * {@code recordedBy.displayName} est {@code null}, comme les autres auteurs servis par le cœur.
@@ -116,8 +116,8 @@ record PaymentView(
                 payment.amountXof(),
                 payment.announcedPriceXof(),
                 payment.amountDueXof(),
-                0L,
-                0L,
+                payment.refundedAmountXof(),
+                payment.pendingRefundAmountXof(),
                 withReason ? new Discrepancy(payment.discrepancyReason()) : null,
                 payment.providerReference(),
                 withCheckout ? new Checkout(payment.checkoutUrl()) : null,

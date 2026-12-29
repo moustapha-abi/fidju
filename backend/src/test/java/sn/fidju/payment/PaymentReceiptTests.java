@@ -38,7 +38,7 @@ class PaymentReceiptTests {
     private final PaymentRepository payments = mock(PaymentRepository.class);
     private final PaymentReceiptStore receipts = mock(PaymentReceiptStore.class);
     private final PaymentReceiptService service = new PaymentReceiptService(
-            rides, payments, receipts, new IdGenerator(), Clock.fixed(ISSUED_AT, ZoneOffset.UTC));
+            rides, payments, receipts, mock(RefundStore.class), new IdGenerator(), Clock.fixed(ISSUED_AT, ZoneOffset.UTC));
 
     @ParameterizedTest
     @ValueSource(strings = {"ROLE_OPERATOR", "ROLE_SUPPORT"})
