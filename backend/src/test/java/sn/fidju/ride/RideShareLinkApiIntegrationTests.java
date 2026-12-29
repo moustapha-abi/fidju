@@ -13,6 +13,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,9 +33,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -168,6 +178,39 @@ class RideShareLinkApiIntegrationTests {
         assertThat(sms.shareLinks()).isEmpty();
     }
 
+    /**
+     * La création attend une autre création du même passager ; la course est close et validée pendant cette attente : le
+     * statut contrôlé est celui lu après elle.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"TERMINEE", "ANNULEE"})
+    void aRideClosedWhileTheCreationWaitsIsNotShared(String finished) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+
+        ResultActions result = createWhileBlocked(
+                ride,
+                holder -> holder.queryForList(
+                        "SELECT pg_advisory_xact_lock(?)", RideShareLinkService.passengerLockKey(passenger)),
+                () -> close(TestDatabase.owner(), ride, finished));
+
+        result.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RIDE_NOT_ACTIVE"));
+        assertLinks(0);
+        assertThat(sms.shareLinks()).isEmpty();
+    }
+
+    /** Clôture écrite mais pas encore validée : la création attend le verrou de la course, puis la voit close. */
+    @ParameterizedTest
+    @ValueSource(strings = {"TERMINEE", "ANNULEE"})
+    void aClosingNotYetCommittedIsAwaited(String finished) throws Exception {
+        UUID ride = insertRide(passenger, "RECHERCHE");
+
+        ResultActions result = createWhileBlocked(ride, holder -> close(holder, ride, finished), () -> {});
+
+        result.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RIDE_NOT_ACTIVE"));
+        assertLinks(0);
+        assertThat(sms.shareLinks()).isEmpty();
+    }
+
     @Test
     void anUnknownRideAndAnotherPassengersRideGetTheSameAnswer() throws Exception {
         UUID others = insertRide(UUID.randomUUID(), "RECHERCHE");
@@ -278,6 +321,63 @@ class RideShareLinkApiIntegrationTests {
 
     // ---------------------------------------------------------------- outils
 
+    /**
+     * Lance une création pendant qu'une autre transaction détient un verrou : {@code lock} le prend, puis, une fois la
+     * création en attente dans la base, {@code meanwhile} s'exécute et la transaction est validée.
+     */
+    private ResultActions createWhileBlocked(UUID ride, Consumer<JdbcTemplate> lock, Runnable meanwhile)
+            throws Exception {
+        PostgreSQLContainer<?> db = TestDatabase.container();
+        SingleConnectionDataSource connection = new SingleConnectionDataSource(
+                db.getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD, true);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            TransactionTemplate holder = new TransactionTemplate(new DataSourceTransactionManager(connection));
+            Future<ResultActions> creation = holder.execute(tx -> {
+                JdbcTemplate held = new JdbcTemplate(connection);
+                lock.accept(held);
+                Integer pid = held.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<ResultActions> pending =
+                        executor.submit(() -> create(passenger, ride, UUID.randomUUID(), withPhone(RECIPIENT)));
+                awaitBlockedBy(pid, pending);
+                meanwhile.run();
+                return pending;
+            });
+            return creation.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+            connection.destroy();
+        }
+    }
+
+    /** Attend qu'une autre session de la base soit bloquée par la session {@code pid}. */
+    private static void awaitBlockedBy(int pid, Future<?> pending) {
+        JdbcTemplate observer = TestDatabase.owner();
+        Instant deadline = Instant.now().plusSeconds(30);
+        while (observer.queryForObject(
+                        "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))",
+                        Integer.class,
+                        pid)
+                == 0) {
+            assertThat(pending.isDone()).as("la création devait attendre le verrou").isFalse();
+            assertThat(Instant.now()).isBefore(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    private static void close(JdbcTemplate database, UUID ride, String finished) {
+        if (finished.equals("ANNULEE")) {
+            database.update(
+                    "UPDATE fidju.rides SET status = 'ANNULEE', cancelled_at = created_at,"
+                            + " cancelled_by_user_id = ?, cancelled_by_role = 'OPERATOR',"
+                            + " cancellation_reason = 'Motif fictif', cancelled_from_status = 'RECHERCHE' WHERE id = ?",
+                    UUID.randomUUID(),
+                    ride);
+        } else {
+            database.update("UPDATE fidju.rides SET status = ? WHERE id = ?", finished, ride);
+        }
+    }
+
     /** La configuration des tests, privée d'une propriété. */
     private RideShareLinkProperties without(String property) {
         return new RideShareLinkProperties(
@@ -304,12 +404,7 @@ class RideShareLinkApiIntegrationTests {
                 owner,
                 fare);
         if (cancelled) {
-            jdbc.update(
-                    "UPDATE fidju.rides SET status = 'ANNULEE', cancelled_at = created_at,"
-                            + " cancelled_by_user_id = ?, cancelled_by_role = 'OPERATOR',"
-                            + " cancellation_reason = 'Motif fictif', cancelled_from_status = 'RECHERCHE' WHERE id = ?",
-                    UUID.randomUUID(),
-                    id);
+            close(jdbc, id, status);
         }
         return id;
     }

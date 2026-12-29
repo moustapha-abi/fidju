@@ -29,6 +29,9 @@ import sn.fidju.shared.PhoneNumber;
  *
  * <p>Le SMS part pendant la requête (choix 135 A), après l'écriture du lien et avant la validation de la transaction : si
  * la validation échouait ensuite, le proche recevrait un lien sans effet et le passager, une erreur.
+ *
+ * <p>Ordre des verrous : compte du passager (partagé), liens du passager (consultatif), puis course ({@code FOR UPDATE}).
+ * Les annulations et les transitions ne prennent que la course parmi ces trois : aucune attente croisée.
  */
 @Service
 @EnableConfigurationProperties(RideShareLinkProperties.class)
@@ -84,7 +87,11 @@ class RideShareLinkService {
     public RideShareLink create(UUID passenger, UUID rideId, PhoneNumber recipient) {
         // Suppression du compte en concurrence (L1-ACC-03) : attendue, puis refusée.
         passengers.lockActive(passenger);
-        StoredRide ride = rides.findById(rideId)
+        // Une création du même passager à la fois : sans cela, deux requêtes passeraient les plafonds ensemble.
+        links.lockPassenger(passengerLockKey(passenger));
+        // Lue et verrouillée après cette attente, comme par les annulations et les transitions : le statut contrôlé est
+        // celui en base, et la course ne peut plus être close avant la fin de la transaction (lien et SMS compris).
+        StoredRide ride = rides.lockById(rideId)
                 .filter(found -> passenger.equals(found.passengerId()))
                 .orElseThrow(RideException::notFound);
         if (ride.status() == RideStatus.TERMINEE
@@ -96,7 +103,6 @@ class RideShareLinkService {
         if (!properties.missing().isEmpty()) {
             throw new RideRateLimitedException("Le partage du trajet n'est pas encore ouvert.", null);
         }
-        links.lockPassenger(passengerLockKey(passenger));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         requireUnderLimits(passenger, rideId, now);
 
@@ -114,7 +120,7 @@ class RideShareLinkService {
     }
 
     /** Clé du verrou consultatif des créations d'un passager : les 8 premiers octets d'une empreinte propre aux liens. */
-    private static long passengerLockKey(UUID passenger) {
+    static long passengerLockKey(UUID passenger) {
         return ByteBuffer.wrap(RideIdempotency.sha256("ride-share-link:" + passenger), 0, Long.BYTES)
                 .getLong();
     }
