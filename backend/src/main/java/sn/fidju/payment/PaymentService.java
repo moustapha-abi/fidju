@@ -77,6 +77,7 @@ class PaymentService {
      *       verrou du service, puis de sa remise s'il est fermé ; remise déjà validée,
      *       {@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, rien n'est écrit et la course reste {@code TERMINEE}, dans la
      *       liste des courses non payées (ADR 0012) ;
+     *   <li>paiements Wave en ligne {@code PENDING} de la course annulés ({@code CANCELLED}, ADR 0009) ;
      *   <li>paiement écrit au statut {@code SUCCEEDED}, révision 1, avec le montant encaissé, le prix annoncé, le montant
      *       dû, le motif, le chauffeur auteur, le service de la course et l'heure du geste ; puis la course passe à
      *       {@code PAYEE} dans la même transaction ({@link RidePaymentUpdates#applySucceededPayment}) : prix final égal
@@ -84,9 +85,6 @@ class PaymentService {
      *   <li>service déjà fermé, remise à valider : recalculée avec cet encaissement
      *       ({@link CashHandovers#recalculateAfterCashPayment}), dans la même transaction.
      * </ol>
-     *
-     * <p>Pas encore : annulation du paiement mobile {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile
-     * n'existe encore ; elle se placera avant l'écriture du paiement).
      *
      * <p>Réponse : le paiement vu par l'appelant ({@link PaymentView#of(StoredPayment, PaymentReader)}). Le chauffeur
      * appelant est l'auteur de l'encaissement : le motif qu'il a saisi lui est rendu (question 40, contrat 3.5.0).
@@ -127,6 +125,7 @@ class PaymentService {
         }
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        List<StoredPayment> cancelled = payments.cancelPendingWaveOfRide(ride.rideId());
         StoredPayment payment = StoredPayment.cash(ids.newId(), ride, driverId, order, now);
         payments.insert(payment);
         boolean paid = rides.applySucceededPayment(
@@ -136,7 +135,10 @@ class PaymentService {
                         payment.amountXof(),
                         driverId,
                         order.occurredAt(),
-                        PaymentView.forRideTopic(payment).toMessage()));
+                        PaymentView.forRideTopic(payment).toMessage(),
+                        cancelled.stream()
+                                .map(c -> PaymentView.forRideTopic(c).toMessage())
+                                .toList()));
         if (!paid) {
             // Impossible tant que la course reste verrouillée par cette transaction : tout est annulé.
             throw new IllegalStateException("Course " + ride.rideId() + " non passée à PAYEE après l'encaissement.");
@@ -144,14 +146,15 @@ class PaymentService {
         cashHandovers.recalculateAfterCashPayment(ride.shiftId());
         log.info(
                 "Encaissement en espèces {} de la course {} par le chauffeur {} (service {}) : {} XOF pour {} XOF dus,"
-                        + " écart : {}.",
+                        + " écart : {}, paiement(s) Wave en ligne en attente annulé(s) : {}.",
                 payment.id(),
                 ride.rideId(),
                 driverId,
                 ride.shiftId(),
                 payment.amountXof(),
                 payment.amountDueXof(),
-                payment.amountXof() != payment.amountDueXof() ? "oui" : "non");
+                payment.amountXof() != payment.amountDueXof() ? "oui" : "non",
+                cancelled.stream().map(StoredPayment::id).toList());
         return PaymentView.of(payment, reader);
     }
 

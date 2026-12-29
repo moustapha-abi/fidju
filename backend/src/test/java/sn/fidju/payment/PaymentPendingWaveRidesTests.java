@@ -42,11 +42,12 @@ class PaymentPendingWaveRidesTests {
     private final PaymentPendingWaveRides pending = new PaymentPendingWaveRides(rides, repository);
 
     @Test
-    void aServiceWithoutUnpaidWaveRideHasNoPendingRide() {
+    void aServiceWithoutUnpaidRideHasNoPendingRide() {
         assertThat(pending.pendingRidesOf(SHIFT, NOW)).isEmpty();
         assertThat(rides.criteria).singleElement().satisfies(criteria -> {
             assertThat(criteria.shiftId()).isEqualTo(SHIFT);
-            assertThat(criteria.paymentMethod()).isEqualTo("WAVE");
+            // Tous les modes prévus : une course prévue en espèces peut avoir un Wave en ligne en attente.
+            assertThat(criteria.paymentMethod()).isNull();
         });
     }
 
@@ -61,7 +62,7 @@ class PaymentPendingWaveRidesTests {
     @Test
     void aRideWithoutDeadlineIsNotPending() {
         UUID ride = rides.add(null, 500);
-        lastMobile.put(ride, new LastMobilePayment(PaymentMethod.WAVE, PaymentStatus.PENDING));
+        lastMobile.put(ride, last(PaymentMethod.WAVE, PaymentStatus.PENDING));
 
         assertThat(pending.pendingRidesOf(SHIFT, NOW)).isEmpty();
     }
@@ -81,15 +82,59 @@ class PaymentPendingWaveRidesTests {
         UUID waveCancelled = rides.add(FUTURE, 500);
         UUID waveExpired = rides.add(FUTURE, 500);
         UUID orangeMoneyPending = rides.add(FUTURE, 500);
-        lastMobile.put(wavePending, new LastMobilePayment(PaymentMethod.WAVE, PaymentStatus.PENDING));
-        lastMobile.put(waveFailed, new LastMobilePayment(PaymentMethod.WAVE, PaymentStatus.FAILED));
-        lastMobile.put(waveCancelled, new LastMobilePayment(PaymentMethod.WAVE, PaymentStatus.CANCELLED));
-        lastMobile.put(waveExpired, new LastMobilePayment(PaymentMethod.WAVE, PaymentStatus.EXPIRED));
-        lastMobile.put(orangeMoneyPending, new LastMobilePayment(PaymentMethod.ORANGE_MONEY, PaymentStatus.PENDING));
+        lastMobile.put(wavePending, last(PaymentMethod.WAVE, PaymentStatus.PENDING));
+        lastMobile.put(waveFailed, last(PaymentMethod.WAVE, PaymentStatus.FAILED));
+        lastMobile.put(waveCancelled, last(PaymentMethod.WAVE, PaymentStatus.CANCELLED));
+        lastMobile.put(waveExpired, last(PaymentMethod.WAVE, PaymentStatus.EXPIRED));
+        lastMobile.put(orangeMoneyPending, last(PaymentMethod.ORANGE_MONEY, PaymentStatus.PENDING));
 
         assertThat(pending.pendingRidesOf(SHIFT, NOW))
                 .extracting(PendingWaveRide::rideId)
                 .containsExactly(wavePending);
+    }
+
+    /** Contrat 3.34.0 : Wave en ligne en attente sur une course prévue en espèces, sans échéance. */
+    @Test
+    void aCashRideWithAnOnlineWavePaymentPendingIsPendingWithoutDeadline() {
+        UUID unknownExpiry = rides.add("CASH", null, 450);
+        UUID notExpired = rides.add("CASH", null, 500);
+        lastMobile.put(unknownExpiry, last(PaymentMethod.WAVE, PaymentStatus.PENDING));
+        lastMobile.put(notExpired, online(PaymentStatus.PENDING, NOW.plusMillis(1)));
+
+        assertThat(pending.pendingRidesOf(SHIFT, NOW))
+                .containsExactly(
+                        new PendingWaveRide(unknownExpiry, 450, null), new PendingWaveRide(notExpired, 500, null));
+    }
+
+    @Test
+    void aCashRideIsNotPendingWithoutAnUnexpiredOnlineWavePayment() {
+        rides.add("CASH", null, 500);
+        lastMobile.put(rides.add("CASH", null, 500), online(PaymentStatus.PENDING, NOW));
+        lastMobile.put(rides.add("CASH", null, 500), online(PaymentStatus.FAILED, FUTURE));
+        lastMobile.put(rides.add("CASH", null, 500), online(PaymentStatus.CANCELLED, FUTURE));
+        lastMobile.put(rides.add("CASH", null, 500), online(PaymentStatus.EXPIRED, FUTURE));
+        lastMobile.put(rides.add("CASH", null, 500), last(PaymentMethod.ORANGE_MONEY, PaymentStatus.PENDING));
+
+        assertThat(pending.pendingRidesOf(SHIFT, NOW)).isEmpty();
+    }
+
+    /** Course prévue Wave : la règle du délai d'attente ne change pas, session en ligne en attente ou non. */
+    @Test
+    void anOnlineWavePaymentDoesNotChangeTheRuleOfAWaveRide() {
+        lastMobile.put(rides.add(NOW.minusSeconds(1), 500), online(PaymentStatus.PENDING, FUTURE));
+        lastMobile.put(rides.add(null, 500), online(PaymentStatus.PENDING, FUTURE));
+        UUID waiting = rides.add(FUTURE, 500);
+        lastMobile.put(waiting, online(PaymentStatus.PENDING, NOW.minusSeconds(1)));
+
+        assertThat(pending.pendingRidesOf(SHIFT, NOW)).containsExactly(new PendingWaveRide(waiting, 500, FUTURE));
+    }
+
+    private static LastMobilePayment last(PaymentMethod method, PaymentStatus status) {
+        return new LastMobilePayment(method, PaymentChannel.ONLINE_CHECKOUT, status, null);
+    }
+
+    private static LastMobilePayment online(PaymentStatus status, Instant expiresAt) {
+        return new LastMobilePayment(PaymentMethod.WAVE, PaymentChannel.ONLINE_CHECKOUT, status, expiresAt);
     }
 
     /** Toutes les courses en attente sont rendues, y compris au-delà d'un lot de lecture. */
@@ -116,13 +161,17 @@ class PaymentPendingWaveRidesTests {
         private final List<UnpaidRideCriteria> criteria = new ArrayList<>();
 
         UUID add(Instant deadline, long amountDueXof) {
+            return add("WAVE", deadline, amountDueXof);
+        }
+
+        UUID add(String plannedMethod, Instant deadline, long amountDueXof) {
             UUID id = UUID.randomUUID();
             JsonNode view = JsonNodeFactory.instance
                     .objectNode()
                     .put("id", id.toString())
                     .put("amountDueXof", amountDueXof);
             all.add(new UnpaidRide(
-                    id, "WAVE", SHIFT, Instant.parse("2026-12-10T09:00:00Z").plusSeconds(all.size()), deadline, view));
+                    id, plannedMethod, SHIFT, Instant.parse("2026-12-10T09:00:00Z").plusSeconds(all.size()), deadline, view));
             return id;
         }
 
