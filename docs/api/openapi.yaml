@@ -6453,19 +6453,26 @@ paths:
           caisse du chauffeur, transfert), tracé par `manualDetails`, obligatoire
           (`422 REFUND_DETAILS_REQUIRED`). Il est `SUCCEEDED` dès sa saisie.
 
-        **Réponse du fournisseur** (`mode: PROVIDER`). La réponse `201` rend le remboursement dans
-        l'état connu à la fin de l'appel :
+        **Réponse du fournisseur** (`mode: PROVIDER`). Le remboursement `PENDING` et sa
+        réservation sont validés en base **avant** l'appel au fournisseur ; l'appel se fait hors de
+        la transaction verrouillée sur le paiement. Un remboursement `PENDING` resté sans réponse
+        (par exemple après un redémarrage du cœur pendant l'appel) garde sa réservation. La
+        réponse `201` rend le remboursement dans l'état connu à la fin de l'appel :
         - confirmation du fournisseur : `SUCCEEDED`, avec sa référence (`providerReference`) quand
           il en donne une ;
         - refus explicite du fournisseur (par exemple solde du compte marchand insuffisant) :
           `FAILED`, avec la cause (`failureReason`) ; la réservation est libérée et une nouvelle
           demande du montant total reste possible ;
+        - demande dont il est certain qu'elle n'est pas partie (échec de connexion avant l'envoi) :
+          `FAILED`, avec sa cause et une trace au journal ; la réservation est libérée ;
         - résultat annoncé plus tard par notification : `PENDING` ;
-        - aucune réponse qui établisse le résultat : `UNCONFIRMED` (ci-dessous).
+        - tout doute sur le départ ou le résultat de la demande : `UNCONFIRMED` (ci-dessous).
 
-        `502 PAYMENT_PROVIDER_ERROR` n'est rendu que si la demande n'a pas pu partir chez le
-        fournisseur (connexion impossible) : rien n'est enregistré, aucune réservation ne reste.
-        Le back-office relit la course avant toute nouvelle demande.
+        Depuis 3.36.0, cette opération ne rend plus `502 PAYMENT_PROVIDER_ERROR` : toute issue de
+        l'appel au fournisseur est enregistrée et rendue par `201` (le code reste au contrat pour
+        les autres opérations). Après un `FAILED`, un `UNCONFIRMED` ou une réponse perdue, le
+        back-office relit le paiement et ses remboursements (`listRidePayments`, `listRefunds`)
+        avant toute nouvelle demande.
 
         **Demande restée sans réponse** (depuis 3.36.0 ; critère de L1-PAY-03 : « une nouvelle
         tentative ne rembourse jamais deux fois »). Quand la demande est partie chez le fournisseur
@@ -6524,8 +6531,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-        '502':
-          $ref: '#/components/responses/BadGateway'
   /api/v1/refunds:
     get:
       tags: [payment]
@@ -11489,17 +11494,17 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
-          description: Motif du remboursement. Lu par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS.
+          description: Motif du remboursement. Lu par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
         manualDetails:
           type: [string, 'null']
           maxLength: 1000
-          description: Description de l'opération manuelle (comment, par qui, référence éventuelle). Lue par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS.
+          description: Description de l'opération manuelle (comment, par qui, référence éventuelle). Lue par le support et l'administrateur seulement ; jamais sur le reçu ni dans le SMS. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
         providerReference:
           type: [string, 'null']
           description: Référence du remboursement chez le fournisseur.
         failureReason:
           type: [string, 'null']
-          description: Cause du refus du fournisseur, pour un remboursement `FAILED` ; `null` sinon.
+          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie) ; `null` sinon. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
         requestedBy:
           $ref: '#/components/schemas/Actor'
         createdAt:
@@ -11529,14 +11534,14 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
-          description: Motif obligatoire, 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà).
+          description: Motif obligatoire, 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà). Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
         mode:
           $ref: '#/components/schemas/RefundMode'
         manualDetails:
           type: string
           minLength: 1
           maxLength: 1000
-          description: Obligatoire pour `MANUAL` (`422 REFUND_DETAILS_REQUIRED`), 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà).
+          description: Obligatoire pour `MANUAL` (`422 REFUND_DETAILS_REQUIRED`), 1 000 caractères au plus (`400 VALIDATION_ERROR` au-delà). Moyen, personne et référence de l'opération. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money, ni information sur sa vie privée (maquette, proposition 73 ; registre, T5) ; seule la référence de l'opération est admise comme identifiant.
     RefundPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
