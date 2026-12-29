@@ -1,0 +1,68 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.loading p,
+.note {
+  margin: 0;
+}
+
+.note {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+}
+
+.recap {
+  margin: 0;
+}
+
+.recap > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--fj-border);
+}
+
+.recap dt {
+  color: var(--fj-text-secondary);
+}
+
+.recap dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.frame {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  text-align: center;
+}
+
+.frame img {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Titre du message sur sa propre ligne. */
+.alert-text strong {
+  display: block;
+}

@@ -24,6 +24,7 @@ class DriverDocumentAccessTrace {
     enum Action {
         LISTED,
         VIEWED,
+        DOWNLOADED,
         ADDED,
         REPLACED
     }

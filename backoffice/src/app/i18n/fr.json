@@ -2382,5 +2382,99 @@
   "comingSoon": {
     "badge": "À venir",
     "message": "Cet écran est en préparation. Il sera disponible dans une prochaine version du back-office."
+  },
+  "bo": {
+    "dc": {
+      "liste": {
+        "colDossier": "Dossier",
+        "ouvrir": "Ouvrir le dossier",
+        "ouvrirAria": "Ouvrir le dossier de {{nom}}"
+      },
+      "retourChauffeurs": "Retour aux chauffeurs",
+      "titre": "Dossier de {{nom}}",
+      "titreSansNom": "Dossier du chauffeur",
+      "sousTitre": "Matricule {{matricule}}",
+      "acces": "Pièces personnelles, réservées au gestionnaire de flotte et à l’administrateur.",
+      "journal": "Chaque consultation, ajout, modification, suppression et téléchargement est journalisé\u00a0: qui, quand, quelle pièce.",
+      "pieces": "Pièces",
+      "caption": "Pièces en vigueur du dossier",
+      "colPiece": "Pièce",
+      "colEtat": "État",
+      "colExpiration": "Expiration",
+      "colAjout": "Ajoutée le",
+      "colActions": "Actions",
+      "type": {
+        "ID_CARD": "Pièce d’identité",
+        "DRIVING_LICENSE": "Permis de conduire",
+        "PHOTO": "Photo du chauffeur"
+      },
+      "nomFichier": {
+        "ID_CARD": "piece-identite",
+        "DRIVING_LICENSE": "permis-de-conduire",
+        "PHOTO": "photo-chauffeur"
+      },
+      "etat": {
+        "enVigueur": "En vigueur",
+        "expire": "Expiré",
+        "remplacee": "Remplacée",
+        "absente": "Aucune pièce"
+      },
+      "sansDate": "Non renseignée",
+      "depuisJours": "depuis {{n}}\u00a0jours",
+      "depuisUnJour": "depuis 1\u00a0jour",
+      "par": "par {{nom}}",
+      "consulter": "Consulter",
+      "actionAria": "{{action}}\u00a0: {{piece}}",
+      "consulterRemplaceeAria": "{{action}}\u00a0: {{piece}} remplacée, ajoutée le {{date}}",
+      "voirRemplacees": "Afficher les pièces remplacées ({{n}})",
+      "masquerRemplacees": "Masquer les pièces remplacées",
+      "remplaceesCaption": "Pièces remplacées",
+      "videTitre": "Aucune pièce dans ce dossier",
+      "expireTitre": "Le permis de conduire a expiré le {{date}}",
+      "chargement": "Chargement du dossier…",
+      "horsReseauTitre": "Pas de réseau",
+      "horsReseauOuverture": "Le dossier n’a pas pu être lu. Rien n’est gardé sur cet ordinateur. Vérifiez la connexion, puis réessayez.",
+      "erreurTitre": "Dossier non affiché",
+      "erreurTexte": "Erreur du serveur. Réessayez dans un instant.",
+      "introuvableTexte": "Ce chauffeur est introuvable.",
+      "reessayer": "Réessayer",
+      "refusTitre": "Accès refusé",
+      "refusTexte": "Le dossier d’un chauffeur est réservé au gestionnaire de flotte et à l’administrateur. Aucune pièce n’est affichée.",
+      "f": {
+        "sousTitre": "{{nom}} · matricule {{matricule}}",
+        "fermer": "Revenir au dossier",
+        "actualiser": "Actualiser le dossier"
+      },
+      "s": {
+        "dejaTitre": "Pièce introuvable",
+        "dejaTexte": "Elle a déjà été supprimée. Actualisez le dossier."
+      },
+      "v": {
+        "numero": "Numéro",
+        "etat": "État",
+        "delivrance": "Délivrée le",
+        "expiration": "Expire le",
+        "fichier": "Fichier",
+        "ajout": "Ajoutée le",
+        "auteur": "Ajoutée par",
+        "ko": "{{valeur}}\u00a0Ko",
+        "mo": "{{valeur}}\u00a0Mo",
+        "voir": "Voir le fichier",
+        "telecharger": "Télécharger le fichier",
+        "voirNote": "Voir ou télécharger le fichier est journalisé.",
+        "pdf": "Un fichier PDF ne s’affiche pas à l’écran. Téléchargez-le pour le lire.",
+        "retourFiche": "Revenir à la fiche de la pièce",
+        "chargement": "Chargement de la pièce…",
+        "lecture": "Lecture du fichier…",
+        "ficheErreur": "La pièce n’a pas pu être lue. Réessayez dans un instant.",
+        "ficheHorsReseau": "Pas de réseau. La pièce ne peut pas être lue.",
+        "echecTitre": "Fichier non affiché",
+        "echecTexte": "Le fichier n’a pas pu être lu. Réessayez dans un instant.",
+        "horsReseau": "Le fichier ne peut être ni affiché ni téléchargé.",
+        "telecharge": "Fichier téléchargé.",
+        "copie": "La copie enregistrée sur cet ordinateur n’est plus protégée par FIDJU.",
+        "apercuAlt": "Aperçu du fichier\u00a0: {{piece}}"
+      }
+    }
   }
 }

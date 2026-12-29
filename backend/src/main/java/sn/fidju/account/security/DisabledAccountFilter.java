@@ -41,9 +41,11 @@ final class DisabledAccountFilter extends OncePerRequestFilter {
 
     private final UserDirectory users;
     private final ProblemResponses problems;
+    private final DeletionReplayAccess deletionReplays;
 
-    DisabledAccountFilter(UserDirectory users, ProblemResponses problems) {
+    DisabledAccountFilter(UserDirectory users, ProblemResponses problems, DeletionReplayAccess deletionReplays) {
         this.users = users;
+        this.deletionReplays = deletionReplays;
         this.problems = problems;
     }
 
@@ -56,7 +58,7 @@ final class DisabledAccountFilter extends OncePerRequestFilter {
             if (subject != null && UUID_FORM.matcher(subject).matches()) {
                 UUID userId = UUID.fromString(subject);
                 Optional<DirectoryUser> account = users.findById(userId);
-                if (account.isPresent() && !account.get().enabled()) {
+                if (account.isPresent() && !account.get().enabled() && !isDeletionReplay(request, userId)) {
                     LOG.warn("Jeton refusé (ACCOUNT_DISABLED) : compte {} désactivé.", userId);
                     SecurityContextHolder.clearContext();
                     problems.accountDisabled(request, response);
@@ -65,5 +67,15 @@ final class DisabledAccountFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /** Chemin et méthode exacts de {@code requestMyAccountDeletion}, avec la clé de la demande de ce compte. */
+    private boolean isDeletionReplay(HttpServletRequest request, UUID userId) {
+        String key = request.getHeader("Idempotency-Key");
+        return "POST".equals(request.getMethod())
+                && request.getRequestURI().equals(request.getContextPath() + DeletionReplayAccess.REQUEST_PATH)
+                && key != null
+                && UUID_FORM.matcher(key).matches()
+                && deletionReplays.isReplayOfDeletion(userId, UUID.fromString(key));
     }
 }

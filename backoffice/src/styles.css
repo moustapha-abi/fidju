@@ -404,6 +404,11 @@ body {
   box-shadow: -20px 0 40px rgb(0 0 0 / 18%);
 }
 
+/* Aperçu d'un fichier (pièce du dossier chauffeur). */
+.drawer-wide {
+  width: 720px;
+}
+
 /* Volet à actions en pied (fermeture d'un service) : le contenu occupe la hauteur et défile seul. */
 .drawer-fill[open] {
   display: flex;

@@ -10,7 +10,9 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,14 +23,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
+import sn.fidju.driver.DriverDocumentService.DocumentFile;
 import sn.fidju.driver.DriverDocumentService.Upload;
 import sn.fidju.driver.DriverDocumentService.Uploader;
 import sn.fidju.driver.DriverDocumentViews.DriverDocument;
 import sn.fidju.driver.DriverDocumentViews.DriverDocumentPage;
 
 /**
- * Routes du dossier chauffeur (L1-DRV-03, partie 1) : {@code uploadDriverDocument}, {@code listDriverDocuments} et
- * {@code getDriverDocument}, réservées à {@code FLEET_MANAGER} et {@code ADMIN} ({@code x-roles} du contrat).
+ * Routes du dossier chauffeur (L1-DRV-03) : {@code uploadDriverDocument}, {@code listDriverDocuments},
+ * {@code getDriverDocument} et {@code downloadDriverDocumentFile}, réservées à {@code FLEET_MANAGER} et {@code ADMIN}
+ * ({@code x-roles} du contrat).
  *
  * <p>Avec {@code Idempotency-Key}, la réponse mémorisée du téléversement, qui porte le numéro de la pièce, est chiffrée
  * ({@link ShiftIdempotency.BodyProtection}).
@@ -76,6 +80,18 @@ class DriverDocumentController {
     public DriverDocument getDriverDocument(
             @PathVariable("driverId") UUID driverId, @PathVariable("documentId") UUID documentId) {
         return documents.get(driverId, documentId, DriverActor.requiredUserId());
+    }
+
+    /** Le contrat impose {@code Cache-Control: no-store} et le type de la pièce (JPEG, PNG ou PDF). */
+    @GetMapping(DOCUMENTS + "/{documentId}/file")
+    @PreAuthorize(PlannedShiftController.MANAGE_ROLES)
+    public ResponseEntity<byte[]> downloadDriverDocumentFile(
+            @PathVariable("driverId") UUID driverId, @PathVariable("documentId") UUID documentId) {
+        DocumentFile file = documents.file(driverId, documentId, DriverActor.requiredUserId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.content());
     }
 
     @PostMapping(DOCUMENTS)

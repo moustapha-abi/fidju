@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,7 +57,7 @@ import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
 /**
- * Pièces du dossier chauffeur (L1-DRV-03, partie 1) de bout en bout, sur la vraie base (Testcontainers) : rôles, journal,
+ * Pièces du dossier chauffeur (L1-DRV-03) de bout en bout, sur la vraie base (Testcontainers) : rôles, journal,
  * chiffrement réellement appliqué, envoi refusé ou interrompu sans pièce partielle. Clé et pièces factices.
  */
 @SpringBootTest(
@@ -136,6 +137,7 @@ class DriverDocumentApiIntegrationTests {
         for (AbstractMockHttpServletRequestBuilder<?> request : List.<AbstractMockHttpServletRequestBuilder<?>>of(
                 get(documents(driver)),
                 get(documents(driver) + "/" + UUID.randomUUID()),
+                get(file(driver, UUID.randomUUID())),
                 upload(driver, "ID_CARD", PDF))) {
             mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isForbidden());
         }
@@ -145,6 +147,7 @@ class DriverDocumentApiIntegrationTests {
     @Test
     void withoutTokenTheDossierIsClosed() throws Exception {
         mvc.perform(get(documents(driver))).andExpect(status().isUnauthorized());
+        mvc.perform(get(file(driver, UUID.randomUUID()))).andExpect(status().isUnauthorized());
         mvc.perform(upload(driver, "ID_CARD", PDF)).andExpect(status().isUnauthorized());
         assertCounts(0, 0, 0);
     }
@@ -382,6 +385,99 @@ class DriverDocumentApiIntegrationTests {
         assertCounts(1, 1, 1);
     }
 
+    // ---------------------------------------------------------------- lecture du fichier
+
+    /** Une pièce existante : le refus vient du rôle, pas de la pièce, et rien n'est lu ni journalisé. */
+    @ParameterizedTest
+    @MethodSource("refusedRoles")
+    void everyOtherRoleIsRefusedTheFileOfAnExistingPiece(String role) throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+
+        mvc.perform(get(file(driver, id)).header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).bearer()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        assertThat(actions(id)).containsExactly("ADDED");
+    }
+
+    @Test
+    void theFleetManagerAndTheAdminReadTheDecryptedFileWithoutCaching(CapturedOutput output) throws Exception {
+        UUID id = create(driver, "ID_CARD", NUMBER);
+        UUID admin = UUID.randomUUID();
+
+        for (ResultActions answer : List.of(
+                asManager(get(file(driver, id))), as(admin, "ADMIN", get(file(driver, id))))) {
+            answer.andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(content().bytes(PDF));
+        }
+
+        List<Map<String, Object>> traces = jdbc.queryForList(
+                "SELECT driver_id, document_id, accessed_by_user_id, accessed_at"
+                        + " FROM fidju.driver_document_access_traces WHERE action = 'DOWNLOADED'");
+        assertThat(traces).extracting(t -> t.get("accessed_by_user_id")).containsExactlyInAnyOrder(manager, admin);
+        assertThat(traces).allSatisfy(t -> {
+            assertThat(t.get("driver_id")).isEqualTo(driver);
+            assertThat(t.get("document_id")).isEqualTo(id);
+            assertThat(t.get("accessed_at")).isNotNull();
+        });
+        assertThat(output.getAll()).doesNotContain(MARKER).doesNotContain(NUMBER);
+    }
+
+    @ParameterizedTest
+    @MethodSource("images")
+    void anImageIsReadBackAsStoredWithItsType(String contentType, byte[] sent) throws Exception {
+        String body = asManager(upload(driver, "PHOTO", sent))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(JsonPath.read(body, "$.id"));
+        byte[] stored = cipher.decrypt(
+                jdbc.queryForObject(
+                        "SELECT content FROM fidju.driver_document_files WHERE document_id = ?", byte[].class, id),
+                DriverDocumentService.fileContext(driver, id));
+
+        asManager(get(file(driver, id)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, contentType))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().bytes(stored));
+    }
+
+    static Stream<Arguments> images() throws IOException {
+        return Stream.of(
+                Arguments.of("image/jpeg", DriverDocumentTestImages.jpeg(8, 8)),
+                Arguments.of("image/png", DriverDocumentTestImages.png(8, 8)));
+    }
+
+    @Test
+    void aReplacedPieceCanStillBeRead() throws Exception {
+        UUID first = create(driver, "ID_CARD", null);
+        create(driver, "ID_CARD", null);
+
+        asManager(get(file(driver, first))).andExpect(status().isOk()).andExpect(content().bytes(PDF));
+    }
+
+    @Test
+    void theFileOfAnUnknownPieceOrOfAnotherDriverIsNotFoundAndNotRecorded() throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+
+        for (String path : List.of(
+                file(driver, UUID.randomUUID()),
+                file(otherDriver, id),
+                file(UUID.randomUUID(), id),
+                documents(driver) + "/pas-un-uuid/file")) {
+            asManager(get(path))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        }
+
+        assertThat(actions(id)).containsExactly("ADDED");
+        assertThat(count("fidju.driver_document_access_traces WHERE action = 'DOWNLOADED'")).isZero();
+    }
+
     // ---------------------------------------------------------------- aucun enregistrement partiel
 
     @Test
@@ -441,6 +537,8 @@ class DriverDocumentApiIntegrationTests {
                     .isNotNull();
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> asManager(get(documents(driver) + "/" + id)))
                     .isNotNull();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> asManager(get(file(driver, id))))
+                    .isNotNull();
         } finally {
             owner.execute("GRANT INSERT ON fidju.driver_document_access_traces TO fidju_app");
         }
@@ -477,6 +575,10 @@ class DriverDocumentApiIntegrationTests {
 
     private static String documents(UUID driverId) {
         return "/api/v1/drivers/" + driverId + "/documents";
+    }
+
+    private static String file(UUID driverId, UUID documentId) {
+        return documents(driverId) + "/" + documentId + "/file";
     }
 
     /** Envoi multipart annonçant 12 Mo dont seul le début est transmis ; rend la réponse HTTP reçue. */
