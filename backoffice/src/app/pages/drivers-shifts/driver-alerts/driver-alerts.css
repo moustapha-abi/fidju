@@ -26,3 +26,13 @@
 .block > .alert {
   margin: 0 0 16px;
 }
+
+/*
+ * Liste vide neutre tant que le cœur ne crée pas ces alertes : le vert dirait « tout va bien ».
+ * À retirer avec l'avis, par la pull request du cœur.
+ */
+.state-empty {
+  background: var(--fj-surface);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
