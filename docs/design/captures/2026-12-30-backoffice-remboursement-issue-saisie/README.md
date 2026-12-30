@@ -3,7 +3,8 @@
 Story L1-PAY-03 (issue #813), partie back-office, saisie dans le volet de la course. Branche
 `lot1/backoffice-remboursement-issue-saisie`. Maquette : proposition 80, parcours 17 du prototype.
 
-Back-office Angular (build de production du commit `a45fd796`), 1280 × 800, Chromium, fuseau
+Back-office Angular (build de production ; captures 03 à 06 et 31 refaites au commit `35c683b9`, les autres au
+commit `a45fd796`), 1280 × 800, Chromium, fuseau
 `Africa/Dakar`, avec la politique de sécurité du contenu de la recette
 (`infra/recette/caddy/Caddyfile`). Keycloak, l'API et le temps réel sont simulés par le navigateur
 de capture (Playwright). Le cœur n'est pas sollicité. Le script de capture n'est pas versionné.
