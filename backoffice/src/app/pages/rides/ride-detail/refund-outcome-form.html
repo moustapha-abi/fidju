@@ -115,7 +115,10 @@
             aria-describedby="outcome-comment-help outcome-comment-error"
           ></textarea>
           <p class="field-help" id="outcome-comment-help">
-            {{ 'rides.detail.refunds.issue.commentHelp' | translate: { max: limits.commentMax } }}
+            {{
+              'rides.detail.refunds.issue.commentHelp'
+                | translate: { max: (limits.commentMax | fjInteger) }
+            }}
           </p>
           @if (refused().has('comment')) {
             <p class="field-error" id="outcome-comment-error">
@@ -157,12 +160,23 @@
           data-outcome-confirm
           data-testid="outcome-question"
         >
-          {{
-            (succeeded
-              ? 'rides.detail.refunds.issue.confirmSucceeded'
-              : 'rides.detail.refunds.issue.confirmFailed'
-            ) | translate: { amount: (current.amountXof | fjInteger) }
-          }}
+          @if (amount !== null) {
+            {{
+              (succeeded
+                ? 'rides.detail.refunds.issue.confirmSucceeded'
+                : 'rides.detail.refunds.issue.confirmFailed'
+              ) | translate: { amount: (amount | fjInteger) }
+            }}
+          } @else {
+            {{
+              (succeeded
+                ? 'rides.detail.refunds.issue.confirmSucceededNoAmount'
+                : 'rides.detail.refunds.issue.confirmFailedNoAmount'
+              ) | translate
+            }}
+            <br />
+            {{ 'rides.amountUnavailable' | translate }}
+          }
         </p>
         @if (!succeeded) {
           <p class="outcome-warning" data-testid="outcome-warning">

@@ -17,6 +17,7 @@ import { Refund } from '../../../api/refund.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
 import fr from '../../../i18n/fr.json';
+import { formatInteger } from '../../../shared/format.pipes';
 import { RideDetail } from './ride-detail';
 
 const RIDE_ID = '0193f0c2-0000-7000-8000-0000000000d1';
@@ -76,6 +77,7 @@ describe('Issue d’un remboursement à vérifier (L1-PAY-03)', () => {
   let http: HttpTestingController;
   let root: HTMLElement;
   let busy: boolean[];
+  let auth: FakeAuthService;
 
   const byId = <E extends HTMLElement = HTMLElement>(id: string): E | null =>
     root.querySelector<E>(`[data-testid="${id}"]`);
@@ -113,7 +115,7 @@ describe('Issue d’un remboursement à vérifier (L1-PAY-03)', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         provideI18n(),
-        provideFakeAuth(new FakeAuthService(roles)),
+        provideFakeAuth((auth = new FakeAuthService(roles))),
         provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
@@ -226,6 +228,43 @@ describe('Issue d’un remboursement à vérifier (L1-PAY-03)', () => {
       expect(root.querySelector('#outcome-comment')!.getAttribute('maxlength')).toBe('1000');
       expect(root.querySelector('#outcome-reference')!.getAttribute('maxlength')).toBe('100');
     });
+
+    it('vide la référence quand le choix passe à « Wave n’a pas remboursé »', async () => {
+      await render();
+      await click('ride-refund-record');
+      await choose('SUCCEEDED');
+      await type('outcome-reference', 'TEST-WAVE-R-1');
+
+      await choose('FAILED');
+      await choose('SUCCEEDED');
+
+      expect(root.querySelector<HTMLInputElement>('#outcome-reference')!.value).toBe('');
+    });
+
+    it('écrit la limite de la vérification avec le séparateur des milliers', async () => {
+      await render();
+      await click('ride-refund-record');
+
+      expect(byId('outcome-form')!.querySelector('#outcome-comment-help')!.textContent).toContain(
+        `${formatInteger(1000)} caractères`,
+      );
+    });
+
+    for (const [outcome, question] of [
+      ['SUCCEEDED', KEYS.confirmSucceededNoAmount],
+      ['FAILED', KEYS.confirmFailedNoAmount],
+    ] as const) {
+      it(`confirmation ${outcome} : un montant inexact n’est jamais affiché`, async () => {
+        await render([refund({ amountXof: Number.MAX_SAFE_INTEGER + 1 })]);
+        await confirm(outcome);
+
+        const shown = text(byId('outcome-question'));
+        expect(shown).toContain(question);
+        expect(shown).toContain(fr.rides.amountUnavailable);
+        expect(shown).not.toContain('FCFA');
+        expect(shown).not.toMatch(/\d/);
+      });
+    }
 
     it('confirme puis enregistre « Effectué » avec une clé d’idempotence', async () => {
       await render();
@@ -354,6 +393,41 @@ describe('Issue d’un remboursement à vérifier (L1-PAY-03)', () => {
         } else {
           first.flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'x' });
         }
+        await settle();
+
+        expect(text(byId('outcome-refusal'))).toContain(message);
+        await click('outcome-resend');
+        const second = request(OUTCOME_URL);
+        expect(second.request.body).toEqual(first.request.body);
+        expect(second.request.headers.get('Idempotency-Key')).toBe(
+          first.request.headers.get('Idempotency-Key'),
+        );
+      });
+    }
+
+    it('401 : propose de se reconnecter, sans renvoi', async () => {
+      await refuse(401, 'UNAUTHENTICATED');
+
+      expect(text(byId('outcome-refusal'))).toContain(fr.errors.unauthenticated);
+      expect(byId('outcome-resend')).toBeNull();
+      expect(byId('outcome-reread')).toBeNull();
+      const reconnect = [...byId('outcome-form')!.querySelectorAll('button')].find(
+        (button) => text(button) === fr.auth.expired.reconnect,
+      )!;
+      reconnect.click();
+      expect(auth.login).toHaveBeenCalledTimes(1);
+    });
+
+    for (const [status, code, message] of [
+      [429, 'RATE_LIMITED', fr.errors.rateLimited],
+      [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS', fr.errors.requestInProgress],
+    ] as const) {
+      it(`${code} : renvoie la même saisie avec la même clé et le même corps`, async () => {
+        await render();
+        await confirm('SUCCEEDED');
+        await click('outcome-send');
+        const first = request(OUTCOME_URL);
+        first.flush(problem(status, code), { status, statusText: 'x' });
         await settle();
 
         expect(text(byId('outcome-refusal'))).toContain(message);

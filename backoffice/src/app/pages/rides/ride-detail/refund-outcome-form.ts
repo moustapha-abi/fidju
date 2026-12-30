@@ -155,6 +155,12 @@ export class RefundOutcomeForm implements OnInit {
 
   constructor() {
     this.form.valueChanges.subscribe(() => this.refused.set(new Set()));
+    // La référence n'a de sens que pour « Wave a remboursé » : elle n'est pas gardée autrement.
+    this.form.controls.outcome.valueChanges.subscribe((outcome) => {
+      if (outcome === 'FAILED') {
+        this.form.controls.providerReference.reset();
+      }
+    });
     const view = inject(DOCUMENT).defaultView;
     const update = () => this.online.set(view?.navigator.onLine !== false);
     update();
