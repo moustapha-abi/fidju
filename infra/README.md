@@ -286,6 +286,20 @@ Ces valeurs se discutent avec le product owner après les premiers essais terrai
 
 **Autre extrait** : `FIDJU_OSRM_EXTRACT_URL` dans `infra/.env`. Le changement d'adresse provoque un nouveau téléchargement.
 
+## Intégration continue : quand tournent les workflows
+
+Minutes GitHub Actions (issue #908) : aucune suite complète n'est relancée à la fusion.
+
+| Workflow | Pull request | Fusion sur `main` | Nuit sur `main` | À la demande |
+| --- | --- | --- | --- | --- |
+| `backend.yml` | `backend/` | non | 03 h 19 UTC, si `backend/` ou le workflow a changé | oui |
+| `mobile.yml` | paquets touchés | non | 02 h 37 UTC, si `mobile/` ou le workflow a changé ; APK de recette | oui (branche : paquets touchés) |
+| `mobile-ios.yml` | étiquette `ci-ios` | non | non | oui |
+| `recette.yml` | non | oui, si la pile ou une image change | non | oui |
+| `alerte-commit-direct-main.yml` | non | oui, toujours | non | non |
+
+« Changé » : depuis le commit de la dernière exécution planifiée réussie (`scripts/main-a-change.sh`, essayé par `scripts/tester-main-a-change.sh`). `apk-recette.yml` publie après une exécution « Mobile » sur `main`, de nuit ou à la demande, qui a compilé des APK.
+
 ## Vérification
 
 `infra/scripts/check-stack.sh` contrôle :
