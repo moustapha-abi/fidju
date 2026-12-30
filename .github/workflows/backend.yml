@@ -40,7 +40,7 @@ jobs:
         with:
           persist-credentials: false
           # La nuit : tout l'historique, pour comparer avec la nuit précédente.
-          fetch-depth: ${{ github.event_name == 'schedule' && 0 || 1 }}
+          fetch-depth: ${{ github.event_name != 'schedule' && 1 || 0 }}
 
       # Nuit seulement. Les étapes suivantes sont sautées si la sortie vaut « non ».
       # Toute erreur (API, git) fait échouer l'exécution : rien n'est sauté en silence.
