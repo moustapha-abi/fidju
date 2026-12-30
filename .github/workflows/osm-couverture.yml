@@ -31,7 +31,9 @@ permissions:
 
 concurrency:
   group: osm-couverture-${{ github.ref }}
-  cancel-in-progress: false
+  # Pull request : une nouvelle poussée annule la précédente (issue #908). Sinon
+  # non : l'exécution commite ses résultats sur la branche.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   extraire:
