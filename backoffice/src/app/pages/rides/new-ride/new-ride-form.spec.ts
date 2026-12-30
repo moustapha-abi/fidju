@@ -188,6 +188,8 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
     } else {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }
+    // Le bandeau du support lit ses alertes (`refund-alerts.spec.ts`).
+    http.match((r) => r.url === '/api/v1/alerts');
     http.verify();
   });
 

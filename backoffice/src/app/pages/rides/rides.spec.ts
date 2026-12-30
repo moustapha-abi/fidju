@@ -231,6 +231,8 @@ describe('Courses : liste', () => {
   afterEach(() => {
     // Les paiements d'une course, lus à l'ouverture du volet, ont leur suite (`ride-payments.spec.ts`).
     http.match((r) => r.url.endsWith('/payments'));
+    // Le bandeau du support lit ses alertes (`refund-alerts.spec.ts`).
+    http.match((r) => r.url === '/api/v1/alerts');
     http.verify();
   });
 

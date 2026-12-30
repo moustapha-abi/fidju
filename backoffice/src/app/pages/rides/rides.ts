@@ -11,6 +11,7 @@ import {
   OnInit,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -29,6 +30,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CreatedRideHandoff } from './created-ride-handoff';
+import { RefundAlertRide, RefundAlerts } from './refund-alerts/refund-alerts';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
 import { RideDetail } from './ride-detail/ride-detail';
@@ -44,6 +46,7 @@ import {
 import {
   exactXof,
   formatPhoneNumber,
+  REFUND_OUTCOME_ROLES,
   rideDriverName,
   rideOriginKey,
   isRideAnonymized,
@@ -170,6 +173,7 @@ interface Notice {
     CancelRideForm,
     RideDetail,
     RidesTabs,
+    RefundAlerts,
   ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',
@@ -284,7 +288,10 @@ export class Rides implements OnInit {
   protected cancelOutcomeUnknown = false;
 
   /** Course dont le volet de détail est ouvert (lu par OPERATOR, FLEET_MANAGER et SUPPORT). */
-  protected readonly detailing = signal<Ride | null>(null);
+  protected readonly detailing = signal<RefundAlertRide | null>(null);
+  /** Bandeau des remboursements à vérifier : support seul. */
+  protected readonly seesRefundAlerts = computed(() => this.auth.hasAnyRole(REFUND_OUTCOME_ROLES));
+  private readonly refundAlerts = viewChild(RefundAlerts);
   /** Envoi d'un remboursement depuis le volet de détail, et son annonce de fin (L1-PAY-03). */
   protected readonly savingRefund = signal(false);
   protected readonly refundOutcomeKey = signal<string | null>(null);
@@ -610,7 +617,7 @@ export class Rides implements OnInit {
   }
 
   /** Volet de détail : la course est relue par son identifiant à l'ouverture. */
-  protected openDetail(item: Ride): void {
+  protected openDetail(item: RefundAlertRide): void {
     this.savingRefund.set(false);
     this.refundOutcomeKey.set(null);
     this.dropSilentRefresh();
@@ -626,6 +633,8 @@ export class Rides implements OnInit {
     this.stopProbe();
     this.detailing.set(null);
     this.drawerClosed();
+    // Une issue notée dans le volet a pu fermer une alerte, même sans direct.
+    this.refundAlerts()?.reload();
     this.restoreFocus(target.id, 'rideDetail');
   }
 

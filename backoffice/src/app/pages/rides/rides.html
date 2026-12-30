@@ -44,6 +44,11 @@
 
 <fj-rides-tabs active="all" />
 
+<!-- Bandeau du support : remboursements à vérifier (L1-PAY-03). -->
+@if (seesRefundAlerts() && !refreshPaused()) {
+  <fj-refund-alerts (openRide)="openDetail($event)" />
+}
+
 <div class="notice-zone" role="status" aria-live="polite">
   @if (notice(); as key) {
     <div class="alert alert-success">{{ key | translate }}</div>
@@ -380,7 +385,11 @@
 @if (detailing(); as target) {
   <fj-drawer
     [title]="'rides.detail.title' | translate"
-    [subtitle]="'rides.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    [subtitle]="
+      target.createdAt
+        ? ('rides.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) })
+        : ''
+    "
     [busy]="savingRefund()"
     savingKey="rides.detail.refunds.sending"
     [doneAnnouncement]="refundOutcomeKey()"

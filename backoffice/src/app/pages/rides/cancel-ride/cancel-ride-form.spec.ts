@@ -178,7 +178,11 @@ describe('Courses : annulation par l’opérateur', () => {
     await confirm();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    // Le bandeau du support lit ses alertes (`refund-alerts.spec.ts`).
+    http.match((r) => r.url === '/api/v1/alerts');
+    http.verify();
+  });
 
   describe('action dans la liste', () => {
     it('propose l’action sur les seuls statuts annulables, avant la prise en charge', async () => {

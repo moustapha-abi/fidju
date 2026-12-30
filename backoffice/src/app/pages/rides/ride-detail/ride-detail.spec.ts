@@ -239,6 +239,8 @@ describe('Courses : détail d’une course', () => {
     http.match((r) => r.url.endsWith('/events'));
     // Idem pour les paiements (`ride-payments.spec.ts`).
     http.match((r) => r.url.endsWith('/payments'));
+    // Le bandeau du support lit ses alertes (`refund-alerts.spec.ts`).
+    http.match((r) => r.url === '/api/v1/alerts');
     http.verify();
   });
 

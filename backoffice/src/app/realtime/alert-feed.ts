@@ -242,6 +242,7 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - `HELD_SAFETY_ALERT` : en plus, chauffeur (prénom et nom), nombre d'alertes gardées, heure de la
  *   plus ancienne, échéance et issue ; ni position, ni course, ni passager, ni l'identifiant de
  *   l'alerte réelle.
+ * - `REFUND_UNCONFIRMED` : en plus, identifiants de la course et du remboursement ; rien d'autre.
  *
  * Jamais gardés : numéro de téléphone du passager (`SAFETY`), identifiant du compte de l'auteur du
  * déclenchement, identifiant et nom de l'auteur de la prise en charge, service, fermeture. `null` si
@@ -322,6 +323,13 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
   }
   if (type === 'OFF_SCHEDULE_SHIFT') {
     return { ...base, driver: driverOf(value['driver']) };
+  }
+  if (type === 'REFUND_UNCONFIRMED') {
+    return {
+      ...base,
+      rideId: optionalString(value['rideId']),
+      refundId: optionalString(value['refundId']),
+    };
   }
   if (type === 'MAINTENANCE_DUE') {
     return {

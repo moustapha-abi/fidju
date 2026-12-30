@@ -1,0 +1,65 @@
+@let current = state();
+@let count = current.items.length;
+<!-- Zone toujours présente : l'apparition et le nombre sont annoncés, jamais les boutons. -->
+<p class="visually-hidden" role="status" aria-live="polite" data-testid="refund-alerts-announce">
+  @if (count > 0) {
+    {{
+      (count === 1 ? 'rides.detail.refunds.alerts.one' : 'rides.detail.refunds.alerts.many')
+        | translate: { count }
+    }}
+  }
+</p>
+
+@if (count > 0) {
+  <section class="refund-alerts" aria-labelledby="refund-alerts-title" data-testid="refund-alerts">
+    <h2 id="refund-alerts-title" class="refund-alerts-title">
+      {{
+        (count === 1 ? 'rides.detail.refunds.alerts.one' : 'rides.detail.refunds.alerts.many')
+          | translate: { count }
+      }}
+    </h2>
+    <p>{{ 'rides.detail.refunds.alerts.text' | translate }}</p>
+    <ul>
+      @for (alert of current.items; track alert.id) {
+        @let date = rideDate(alert);
+        <li data-testid="refund-alert">
+          <span>
+            @if (date) {
+              {{
+                'rides.detail.refunds.alerts.line'
+                  | translate: { ride: (date | fjDateTime), alert: (alert.createdAt | fjDateTime) }
+              }}
+            } @else {
+              {{
+                'rides.detail.refunds.alerts.lineWithoutRide'
+                  | translate: { alert: (alert.createdAt | fjDateTime) }
+              }}
+            }
+          </span>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="refund-alert-open"
+            [attr.data-ride-detail]="alert.rideId"
+            [attr.aria-label]="
+              date
+                ? ('rides.detail.refunds.alerts.openAria'
+                  | translate: { ride: (date | fjDateTime) })
+                : null
+            "
+            (click)="open(alert)"
+          >
+            {{ 'rides.detail.refunds.alerts.open' | translate }}
+          </button>
+        </li>
+      }
+    </ul>
+  </section>
+} @else if (current.kind === 'error') {
+  <section class="refund-alerts" data-testid="refund-alerts-error">
+    <p role="alert">{{ 'rides.detail.refunds.alerts.readFailed' | translate }}</p>
+    <button type="button" class="btn btn-secondary" (click)="reload()">
+      {{ 'common.retry' | translate }}
+    </button>
+  </section>
+}

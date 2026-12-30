@@ -22,7 +22,8 @@ export type AlertType =
   | 'DRIVER_LICENSE_EXPIRING'
   | 'OFF_SCHEDULE_SHIFT'
   | 'HELD_DRIVER_ACTIONS'
-  | 'HELD_SAFETY_ALERT';
+  | 'HELD_SAFETY_ALERT'
+  | 'REFUND_UNCONFIRMED';
 
 /** `components.schemas.HeldSafetyAlertOutcome` : ce qu'est devenue l'alerte de sécurité gardée. */
 export type HeldSafetyOutcome = 'SAFETY_ALERT_RECEIVED' | 'EXPIRED_ON_PHONE' | 'NO_LONGER_HELD';
@@ -79,6 +80,8 @@ export interface Alert {
   driver?: DriverSummary | null;
   rideId?: Uuid | null;
   shiftId?: Uuid | null;
+  /** Remboursement à vérifier d'une alerte `REFUND_UNCONFIRMED` (contrat 3.38.0). */
+  refundId?: Uuid | null;
   /**
    * Position au déclenchement ; pour une tablette silencieuse, dernière position connue. `null`
    * quand aucune position n'est connue.

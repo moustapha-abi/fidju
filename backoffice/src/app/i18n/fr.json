@@ -1609,6 +1609,16 @@
         "noteByHand": "Noter un remboursement fait à la main",
         "reread": "Relire la course",
         "resend": "Renvoyer la même demande",
+        "alerts": {
+          "one": "1\u00a0remboursement à vérifier",
+          "many": "{{count}}\u00a0remboursements à vérifier",
+          "text": "Wave n’a pas répondu après tous les renvois. Vérifiez auprès de Wave, puis notez l’issue.",
+          "line": "Course du {{ride}} · signalé le {{alert}}",
+          "lineWithoutRide": "Remboursement signalé le {{alert}}",
+          "open": "Ouvrir la course",
+          "openAria": "Ouvrir la course du {{ride}}",
+          "readFailed": "Les remboursements à vérifier n’ont pas pu être lus."
+        },
         "issue": {
           "open": "Noter l’issue",
           "supportOnly": "Seul le support note l’issue.",
