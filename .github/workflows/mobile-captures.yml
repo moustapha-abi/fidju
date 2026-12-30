@@ -1,17 +1,23 @@
 name: Mobile — captures d'écran
 
 # Captures de l'écran d'accueil des applications Flutter (issue #55) :
-# passager et chauffeur sur émulateur Android, passager sur simulateur iOS.
+# passager et chauffeur sur émulateur Android ; passager sur simulateur iOS
+# seulement à la demande (entrée `ios`, issue #908).
 # Artefact « captures-accueil » (passager-android.png, chauffeur-android.png,
 # passager-ios.png), conservé 14 jours. Ne signe rien et ne publie rien.
 #
 # Lancé à la main (workflow_dispatch), ou par une pull request qui modifie ce
-# workflow ou les scripts mobile/scripts/captures* : la tâche macOS compte
-# 10 fois sur le quota de minutes, elle ne tourne donc pas sur chaque pull
-# request mobile.
+# workflow ou les scripts mobile/scripts/captures* (Android seul). La tâche macOS
+# compte 10 fois sur le quota de minutes : elle ne tourne que si l'entrée `ios`
+# est cochée, jamais sur une pull request.
 
 on:
   workflow_dispatch:
+    inputs:
+      ios:
+        description: "Capturer aussi sur simulateur iOS (macOS, minutes décomptées 10 fois)"
+        type: boolean
+        default: false
   # Appelé par mobile-outillage.yml, qui passe le commit de la branche à capturer.
   workflow_call:
     inputs:
@@ -19,6 +25,10 @@ on:
         description: "Commit à capturer (vide : celui de l'événement)"
         type: string
         default: ""
+      ios:
+        description: "Capturer aussi sur simulateur iOS"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/mobile-captures.yml"
@@ -140,11 +150,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Lancée seulement si les captures Android ont réussi (minute macOS
-  # décomptée 10 fois).
+  # Lancée seulement sur demande explicite (entrée `ios`, absente d'une pull
+  # request) et si les captures Android ont réussi (minute macOS décomptée
+  # 10 fois).
   ios:
     name: capture iOS (passager)
     needs: android
+    if: inputs.ios == true
     runs-on: macos-15
     timeout-minutes: 45
     steps:

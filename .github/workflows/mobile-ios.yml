@@ -11,8 +11,9 @@ name: Mobile iOS
 # Coût (issue #631 ; minutes macOS décomptées 10 fois) :
 #   - pull request : seulement si elle porte l'étiquette `ci-ios` et touche
 #     l'app passager (hors Markdown), mobile/shared/ ou un des deux workflows ;
-#   - push vers main : toujours (mêmes chemins que « Mobile ») ;
-#   - workflow_dispatch : à la demande.
+#   - workflow_dispatch : à la demande, et avant toute publication sur
+#     l'App Store (lancer sur main).
+# Jamais sur une fusion ni la nuit (issue #908).
 # La compilation n'attend plus l'analyse et les tests de « Mobile » : elle tourne
 # en parallèle.
 
@@ -24,12 +25,6 @@ on:
       - "mobile/passager/**"
       - "mobile/shared/**"
       - "!mobile/**/*.md"
-      - ".github/workflows/mobile.yml"
-      - ".github/workflows/mobile-ios.yml"
-  push:
-    branches: [main]
-    paths:
-      - "mobile/**"
       - ".github/workflows/mobile.yml"
       - ".github/workflows/mobile-ios.yml"
   workflow_dispatch:
