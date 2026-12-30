@@ -39,9 +39,9 @@ import sn.fidju.shared.GeoPoint;
  *     heure de fin de course + délai d'attente en vigueur à cet instant, posée une fois par {@link #completed} ; {@code null}
  *     pour une course en espèces, à montant dû nul, non terminée, ou terminée sans délai saisi
  * @param passengerId compte du passager qui a commandé la course (migration V39) ; {@code null} pour une course hélée
- *     ou saisie par l'opérateur. Une course d'origine {@code APP} en a toujours un (contrainte
- *     {@code rides_passenger_app_ck}, garantie à la création par {@link #requestedByPassenger}). Jamais effacé par
- *     l'anonymisation
+ *     ou saisie par l'opérateur. Une course d'origine {@code APP} en a un à la création
+ *     ({@link #requestedByPassenger}) ; il n'est retiré qu'à l'effacement du compte ({@link RidePassengerDataEraser},
+ *     V80, contrainte {@code rides_passenger_app_ck}), jamais par l'anonymisation
  * @param anonymizedAt heure de l'anonymisation de la course (migration V37), {@code null} tant qu'elle n'est pas
  *     anonymisée ; une fois renseignée, elle ne change plus. Une course anonymisée n'a plus de départ, d'arrivée, de
  *     client ni de motif d'annulation (V38) ; elle garde ses montants, ses statuts et ses identifiants
@@ -446,7 +446,8 @@ record StoredRide(
      *
      * <p>Le motif est un texte libre qui peut contenir des données personnelles : {@link #toString()} ne le montre pas.
      *
-     * @param byUserId auteur ({@code sub} du jeton)
+     * @param byUserId auteur ({@code sub} du jeton) ; {@code null} seulement pour un passager dont le compte a été
+     *     supprimé (V80, {@link RidePassengerDataEraser})
      * @param byRole rôle du contrat sous lequel l'auteur a annulé : {@code PASSENGER}, {@code DRIVER} ou
      *     {@code OPERATOR}
      * @param reason motif, tel que reçu ; {@code null} seulement pour une course anonymisée (V38)
@@ -456,8 +457,10 @@ record StoredRide(
     record Cancellation(UUID byUserId, Role byRole, String reason, RideStatus fromStatus, Instant at) {
 
         Cancellation {
-            Objects.requireNonNull(byUserId, "byUserId");
             Objects.requireNonNull(byRole, "byRole");
+            if (byRole != Role.PASSENGER) {
+                Objects.requireNonNull(byUserId, "byUserId");
+            }
             Objects.requireNonNull(fromStatus, "fromStatus");
             Objects.requireNonNull(at, "at");
         }

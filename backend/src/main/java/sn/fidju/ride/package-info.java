@@ -103,6 +103,10 @@
  * {@link sn.fidju.ride.RideShareLinkSms}, que {@code notification} implémente. Pas encore : {@code getSharedRide}, arrêt
  * 15 minutes après la fin de la course, arrêt à la suppression du compte.
  *
+ * <p>Réalisé aussi : effacement à l'échéance des données d'un compte passager ({@code RidePassengerDataEraser}, SPI
+ * {@link sn.fidju.account.PassengerDataEraser}, L1-ACC-03) : courses et événements détachés du compte, liens de partage
+ * supprimés, réponses mémorisées supprimées ou expurgées.
+ *
  * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
