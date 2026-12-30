@@ -66,6 +66,7 @@ class DriverDocumentFileTests {
                 trace,
                 cipher,
                 properties,
+                mock(DriverLicenses.class),
                 mock(UserDirectory.class),
                 mock(IdGenerator.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));

@@ -1,6 +1,7 @@
 package sn.fidju.tracking;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -153,7 +154,7 @@ class AlertViews {
                 alert.maintenanceDue() == null ? null : alert.maintenanceDue().planId(),
                 alert.maintenanceDue() == null ? null : maintenancePlanLabel,
                 alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueOdometerKm(),
-                alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueDate(),
+                dueDate(alert),
                 alert.safety() == null
                         ? null
                         : new Alert.ActorView(alert.safety().raisedById(), alert.safety().raisedByRole(), null),
@@ -166,7 +167,16 @@ class AlertViews {
                 held == null || held.heldSince() == null ? null : held.heldSince().plus(HELD_ACTIONS_MAX_AGE),
                 held == null || held.expired() == null ? null : held.expired().items(),
                 held == null ? null : held.safetyOutcome(),
-                held == null ? null : held.safetyAlertId());
+                held == null ? null : held.safetyAlertId(),
+                alert.driverLicense() == null ? null : alert.driverLicense().driverDocumentId());
+    }
+
+    /** Échéance d'entretien ou date d'expiration du permis (schéma {@code Alert}, {@code dueDate}). */
+    private static LocalDate dueDate(StoredAlert alert) {
+        if (alert.driverLicense() != null) {
+            return alert.driverLicense().expiresOn();
+        }
+        return alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueDate();
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {

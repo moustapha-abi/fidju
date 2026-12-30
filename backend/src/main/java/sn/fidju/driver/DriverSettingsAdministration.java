@@ -14,7 +14,7 @@ import sn.fidju.shared.IdGenerator;
  * Consultation et remplacement des paramètres du module chauffeurs. Un remplacement prend le verrou de saisie, relit les
  * paramètres en vigueur, écrit les deux valeurs ensemble et inscrit au journal {@code driver_settings_changes} qui,
  * quand, les anciennes et les nouvelles valeurs, dans la même transaction. Des valeurs identiques à celles en vigueur ne
- * changent rien. Avec une {@code Idempotency-Key}, l'appel a lieu dans la transaction de {@link ShiftIdempotency}.
+ * changent rien. Un préavis saisi ou modifié réévalue aussitôt les permis en vigueur. Avec une {@code Idempotency-Key}, l'appel a lieu dans la transaction de {@link ShiftIdempotency}.
  */
 @Service
 @Transactional
@@ -23,11 +23,13 @@ class DriverSettingsAdministration {
     private static final Logger log = LoggerFactory.getLogger(DriverSettingsAdministration.class);
 
     private final DriverSettingsStore store;
+    private final DriverLicenses licenses;
     private final IdGenerator ids;
     private final Clock clock;
 
-    DriverSettingsAdministration(DriverSettingsStore store, IdGenerator ids, Clock clock) {
+    DriverSettingsAdministration(DriverSettingsStore store, DriverLicenses licenses, IdGenerator ids, Clock clock) {
         this.store = store;
+        this.licenses = licenses;
         this.ids = ids;
         this.clock = clock;
     }
@@ -67,6 +69,9 @@ class DriverSettingsAdministration {
             store.replace(requested, author, changedAt);
         }
         store.journal(ids.newId(), previous, requested, author, changedAt);
+        if (previous == null || previous.licenseExpiryNoticeDays() != requested.licenseExpiryNoticeDays()) {
+            licenses.noticeChanged();
+        }
         log.info("Paramètres du module chauffeurs modifiés par le compte {} : {} -> {}.", author, previous, requested);
         return requested;
     }

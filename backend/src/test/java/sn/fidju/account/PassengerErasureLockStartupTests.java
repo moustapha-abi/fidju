@@ -30,7 +30,7 @@ class PassengerErasureLockStartupTests {
                     }
                 })
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification.");
+                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety.");
         assertThat(output.getAll()).contains("Démarrage refusé : fidju.account.deletion.erasure-enabled=true");
     }
 
@@ -44,6 +44,7 @@ class PassengerErasureLockStartupTests {
 
     @Test
     void startsWhenOpenWithTheThreeImplementations() {
+        // notification a la sienne ; les implémentations d'essai complètent ride et safety.
         try (ConfigurableApplicationContext context = run(List.of(OwningModule.values()), OPEN)) {
             assertThat(context.isRunning()).isTrue();
         }
