@@ -98,6 +98,18 @@ void main() {
     await _shoot(tester, '11-refus-a-la-commande');
   });
 
+  testWidgets('capture : trop de codes essayés au moment de commander', (
+    WidgetTester tester,
+  ) async {
+    final OrderBackend backend = OrderBackend();
+    await pumpOrderApp(tester, backend: backend);
+    await applyCode(tester, 'BIENVENUE');
+    backend.promoFailure = problem(429, code: 'RATE_LIMITED', retryAfter: const Duration(minutes: 15));
+    await tapOrder(tester);
+    await pumpFrames(tester);
+    await _shoot(tester, '15-trop-d-essais-a-la-commande');
+  });
+
   for (final (String name, double scale) in <(String, double)>[
     ('12-code-valide-texte-130', 1.3),
     ('13-code-valide-texte-200', 2),
