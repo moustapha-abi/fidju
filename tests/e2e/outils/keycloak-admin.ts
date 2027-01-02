@@ -426,6 +426,36 @@ export class AdminKeycloak {
   }
 
   /**
+   * Raccourcit la durée du jeton d'accès d'un client (attribut `access.token.lifespan`, en secondes). Réservé à un
+   * client de tablette jetable (`outils/refus-jetons.ts`) : les clients partagés par les scénarios ne sont pas modifiés.
+   */
+  async raccourcirJetonDAcces(clientId: string, secondes: number): Promise<void> {
+    const client = await this.trouverClient(clientId);
+    const complet = (await this.appeler('GET', `/clients/${client.id}`)).corps as Record<string, unknown>;
+    await this.appeler('PUT', `/clients/${client.id}`, {
+      ...complet,
+      attributes: { ...(complet['attributes'] as Record<string, string> | undefined), 'access.token.lifespan': String(secondes) },
+    });
+    this.traces.push(`client ${clientId} : jeton d'accès raccourci à ${secondes} s`);
+  }
+
+  /** Supprime un client (nettoyage d'un client jetable). */
+  async supprimerClient(clientId: string): Promise<void> {
+    const client = await this.trouverClient(clientId);
+    await this.appeler('DELETE', `/clients/${client.id}`);
+    this.traces.push(`client ${clientId} : supprimé`);
+  }
+
+  private async trouverClient(clientId: string): Promise<ClientKeycloak> {
+    const trouves = (await this.appeler('GET', `/clients?clientId=${encodeURIComponent(clientId)}`)).corps as ClientKeycloak[];
+    const client = trouves.find((candidat) => candidat.clientId === clientId);
+    if (!client) {
+      throw new Error(`Client ${clientId} introuvable dans le royaume de développement.`);
+    }
+    return client;
+  }
+
+  /**
    * Nombre d'utilisateurs auxquels le rôle de royaume est attribué directement (lecture seule). Sert à prouver qu'une
    * seconde connexion du même numéro ne crée pas de second compte : le nom d'utilisateur d'un passager est opaque
    * (ADR 0086), on ne le retrouve pas par son numéro. Aucun nom ni identifiant n'est rendu.

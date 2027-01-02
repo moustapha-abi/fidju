@@ -812,3 +812,25 @@ Section numérotée 6.19 : la 6.17 est prise par la tranche « plusieurs chauffe
 - **Secret et journal.** Comme en 6.28 : exigés en CI ; en local, sans secret le cas Wave est sauté. Le motif est cherché dans les réponses et les trames du passager et dans la partie du journal du cœur écrite pendant le cas.
 - **Non joué.** Refus du fournisseur (`FAILED`), `PENDING`, `UNCONFIRMED`, renvois et issue notée par le support (le bouchon répond toujours par un succès à une session du faux fournisseur) ; demandes simultanées ; SMS au passager ; journal d'audit (aucune route ne le rend) ; reçu par SMS ; écrans du back-office et de l'app.
 - **Non encore exécuté contre le cœur** (pile non démarrée dans l'environnement de rédaction) : seuls `tsc`, la liste des tests et le projet `unitaires` ont tourné. La CI `e2e.yml` fera foi.
+
+### 6.31 Refus de connexion et de paiement (L1-SEC-01, partie 3, tranche du 2 janvier 2027)
+
+- **Fichiers.** `scenarios/l1-sec-01-cle-d-idempotence.spec.ts`, `scenarios/l1-sec-01-jetons-refuses.spec.ts` (joués après tous les autres, ordre alphabétique) ; `outils/refus.ts` (jetons fabriqués, contrôle du corps d'un refus), testé sans pile par `unitaires/refus.spec.ts`. Joués par `e2e.yml`, pile jetable et comptes fictifs seulement.
+
+| Critère (issue #923) | Bout en bout | Déjà prouvé ou prouvé seulement dans le cœur (`backend/src/test`) |
+| --- | --- | --- |
+| Notification Wave sans signature, mal signée (autre secret, corps modifié), trop ancienne | G2-2.6, section 6.28 (aucun paiement, statut ni révision modifiés) | `WaveSignatureVerifierTests`, `WaveWebhookApiIntegrationTests.aMissingWrongOrOldSignatureProcessesNothing` |
+| Notification rejouée : un seul effet ; montant différent : course non `PAYEE` | G2-2.6, section 6.28 | `WaveWebhookApiIntegrationTests` (rejeu, envois simultanés, montant ou devise différents) |
+| Codes de connexion en série, code réutilisé | L1-ACC-01, section 6.16, critères 4a, 4b et limite par adresse IP | `OtpServiceIntegrationTests` |
+| Code de connexion expiré | Non joué (seule la demande inconnue ou d'un autre numéro l'est, `422 OTP_EXPIRED`) | `OtpServiceIntegrationTests.expiredCodeIsRejectedWithoutCountingAnAttempt` |
+| Jeton d'un autre émetteur, forgé, altéré, sans signature : `401 UNAUTHENTICATED` | `l1-sec-01-jetons-refuses`, cas 1 | `ApiSecurityTests` |
+| Jeton expiré : `401 UNAUTHENTICATED` | `l1-sec-01-jetons-refuses`, cas 2 | `ApiSecurityTests.expiredTokenIsRejected` |
+| Téléphone révoqué : `403 TABLET_REVOKED` | `l1-sec-01-jetons-refuses`, cas 3 | `CallingTabletSecurityTests.aRevokedTabletIsRefusedAtOnceForTokensAlreadyIssued` |
+| Compte désactivé : `403 ACCOUNT_DISABLED` | `l1-sec-01-jetons-refuses`, cas 4 (chauffeur) | `StaffUserDeactivationApiIntegrationTests.theTokensOfADisabledAccountAreRefusedUntilItIsReactivated` |
+| Clé d'idempotence reprise par un autre compte | `l1-sec-01-cle-d-idempotence` : estimation et commande (deux passagers), course hélée et encaissement (deux chauffeurs) | `PushDeviceApiIntegrationTests.theSameKeyFromAnotherCallerIsAnotherRequest` |
+
+- **Comptes et données.** Les passagers et chauffeurs des sections 6.10 et 6.17. Les cas 2 et 3 créent à chaque exécution une tablette fictive neuve, non associée (IMEI préfixé `99`), et son client Keycloak de développement, supprimé en fin de test : une révocation est définitive, et la durée du jeton n'est raccourcie que sur ce client. La fiche de tablette reste dans la base jetable. Le second chauffeur est désactivé puis réactivé.
+- **Durée.** Le cas du jeton expiré attend l'échéance et la tolérance d'horloge de 60 s : environ 65 s ajoutées à la CI.
+- **Limites.** Un jeton signé par le vrai royaume mais portant un autre émetteur n'est pas fabriqué : le contrôle de l'émetteur seul reste prouvé par le cœur. Non joués en bout en bout : compte passager ou du back-office désactivé, refus des mêmes jetons sur `/ws`, clé reprise sur les autres écritures (remboursement, remise, positions).
+- **Non encore exécuté contre le cœur** (démon Docker absent de l'environnement de rédaction) : seuls `tsc`, la liste des tests et le projet `unitaires` ont tourné. La CI `e2e.yml` fera foi.
+
