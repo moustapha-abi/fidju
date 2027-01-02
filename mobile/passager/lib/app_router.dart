@@ -14,6 +14,8 @@ import 'features/ride/price/price_route.dart';
 import 'features/ride/price/price_screen.dart';
 import 'features/ride/tracking/searching_screen.dart';
 import 'features/ride/tracking/tracking_route.dart';
+import 'features/rides/my_rides_route.dart';
+import 'features/rides/my_rides_screen.dart';
 import 'features/share/share_route.dart';
 import 'features/share/share_screen.dart';
 import 'home/home_screen.dart';
@@ -67,6 +69,11 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: shareRoutePath,
       builder: (context, state) => const ShareScreen(),
+    ),
+    // « Mes courses » (L1-PAY-04) : ouverte avec ou sans compte, l'écran propose de se connecter.
+    GoRoute(
+      path: myRidesRoutePath,
+      builder: (context, state) => const MyRidesScreen(),
     ),
     // Compte et suppression du compte (L1-ACC-03).
     GoRoute(

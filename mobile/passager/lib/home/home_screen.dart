@@ -13,6 +13,7 @@ import '../features/ride/order/order_controller.dart';
 import '../features/ride/order/order_models.dart';
 import '../features/ride/tracking/tracked_ride.dart';
 import '../features/ride/tracking/tracking_route.dart';
+import '../features/rides/my_rides_route.dart';
 import '../l10n/generated/app_localizations.dart';
 
 /// Écran d'accueil provisoire de l'app passager.
@@ -67,23 +68,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     super.dispose();
   }
 
-  /// Entrée du compte, pour un passager connecté (L1-ACC-03).
-  Widget _accountEntry(AppLocalizations l10n) => Consumer(
+  /// Entrées de l'accueil : « Mes courses », avec ou sans compte (L1-PAY-04), puis le compte
+  /// d'un passager connecté (L1-ACC-03).
+  Widget _entries(AppLocalizations l10n) => Consumer(
     builder: (BuildContext context, WidgetRef ref, Widget? child) {
       final bool signedIn = ref.watch(
         sessionControllerProvider.select(
           (AsyncValue<SessionState> s) => s.value is SessionSignedIn,
         ),
       );
-      if (!signedIn) return const SizedBox.shrink();
       return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: FidjuButton(
-          key: const ValueKey<String>('account-open'),
-          label: l10n.accountTitle,
-          icon: Icons.person_outline,
-          variant: FidjuButtonVariant.secondary,
-          onPressed: () => context.push(accountRoutePath),
+        padding: const EdgeInsets.only(top: FidjuSpacing.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            FidjuButton(
+              key: const ValueKey<String>('my-rides-open'),
+              label: l10n.myRidesTitle,
+              icon: Icons.receipt_long_outlined,
+              variant: FidjuButtonVariant.secondary,
+              onPressed: () => context.push(myRidesRoutePath),
+            ),
+            if (signedIn) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              FidjuButton(
+                key: const ValueKey<String>('account-open'),
+                label: l10n.accountTitle,
+                icon: Icons.person_outline,
+                variant: FidjuButtonVariant.secondary,
+                onPressed: () => context.push(accountRoutePath),
+              ),
+            ],
+          ],
         ),
       );
     },
@@ -147,7 +164,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                           }
                         },
                       ),
-                      _accountEntry(l10n),
+                      _entries(l10n),
                     ],
                   ),
                 ),
@@ -209,7 +226,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                     ),
                   ),
                 ),
-                _accountEntry(l10n),
+                _entries(l10n),
                 const SizedBox(height: 24),
                 Text(
                   l10n.currentLanguage,

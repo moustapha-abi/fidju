@@ -25,14 +25,18 @@ class ReceiptLink extends StatelessWidget {
     label: AppLocalizations.of(context).receiptOpen,
     icon: Icons.receipt_long_outlined,
     variant: FidjuButtonVariant.link,
-    onPressed: () {
-      FocusManager.instance.primaryFocus?.unfocus();
-      unawaited(
-        Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(builder: (BuildContext context) => ReceiptScreen(rideId: rideId)),
-        ),
-      );
-    },
+    onPressed: () => openReceiptScreen(context, rideId),
+  );
+}
+
+/// Ouvre le reçu de la course [rideId] par-dessus l'écran courant : « Retour » y revient, et
+/// rien ne passe par une adresse.
+void openReceiptScreen(BuildContext context, String rideId) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  unawaited(
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (BuildContext context) => ReceiptScreen(rideId: rideId)),
+    ),
   );
 }
 

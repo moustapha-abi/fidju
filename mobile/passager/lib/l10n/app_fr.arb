@@ -2079,5 +2079,155 @@
   "receiptSmsUnavailable": "La demande n’a pas pu être envoyée. Réessayez dans un instant.",
   "@receiptSmsUnavailable": {
     "description": "Panne ou réponse inattendue."
+  },
+  "myRidesTitle": "Mes courses",
+  "@myRidesTitle": {
+    "description": "Titre de l'écran « Mes courses » et bouton de l'accueil (L1-PAY-04, proposition 79)."
+  },
+  "myRidesBack": "Retour",
+  "@myRidesBack": {
+    "description": "Retour de « Mes courses » à l'accueil."
+  },
+  "myRidesPickup": "Départ\u00a0: {place}",
+  "@myRidesPickup": {
+    "description": "Départ d'une course, dit au lecteur d'écran.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "myRidesDropoff": "Arrivée\u00a0: {place}",
+  "@myRidesDropoff": {
+    "description": "Arrivée d'une course, dite au lecteur d'écran.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "myRidesPointOnMap": "Point sur la carte",
+  "@myRidesPointOnMap": {
+    "description": "Lieu sans libellé."
+  },
+  "myRidesPlacesErased": "Départ et arrivée effacés après 12 mois",
+  "@myRidesPlacesErased": {
+    "description": "Course anonymisée (ADR 0063)."
+  },
+  "myRidesStatusSearching": "Recherche en cours",
+  "@myRidesStatusSearching": {
+    "description": "Badge : DEMANDEE, RECHERCHE, DISPATCH_OPERATEUR."
+  },
+  "myRidesStatusAccepted": "Chauffeur en route",
+  "@myRidesStatusAccepted": {
+    "description": "Badge : ACCEPTEE."
+  },
+  "myRidesStatusArrived": "Chauffeur sur place",
+  "@myRidesStatusArrived": {
+    "description": "Badge : SUR_PLACE."
+  },
+  "myRidesStatusInProgress": "En course",
+  "@myRidesStatusInProgress": {
+    "description": "Badge : EN_COURSE."
+  },
+  "myRidesStatusUnpaid": "Non payée",
+  "@myRidesStatusUnpaid": {
+    "description": "Badge : TERMINEE."
+  },
+  "myRidesStatusPaid": "Payée",
+  "@myRidesStatusPaid": {
+    "description": "Badge : PAYEE."
+  },
+  "myRidesStatusRefunded": "Remboursée",
+  "@myRidesStatusRefunded": {
+    "description": "Badge : PAYEE, tout le montant payé remboursé."
+  },
+  "myRidesStatusCancelled": "Annulée",
+  "@myRidesStatusCancelled": {
+    "description": "Badge : ANNULEE."
+  },
+  "myRidesStatusUnknown": "En cours de traitement",
+  "@myRidesStatusUnknown": {
+    "description": "Badge : statut que l'app ne connaît pas."
+  },
+  "myRidesCancelledByYou": "Vous avez annulé la course.",
+  "@myRidesCancelledByYou": {
+    "description": "Course annulée par le passager."
+  },
+  "myRidesSeeReceipt": "Voir le reçu",
+  "@myRidesSeeReceipt": {
+    "description": "Carte d'une course payée."
+  },
+  "myRidesSeeRide": "Voir ma course",
+  "@myRidesSeeRide": {
+    "description": "Carte d'une course en cours."
+  },
+  "myRidesMore": "Voir les courses plus anciennes",
+  "@myRidesMore": {
+    "description": "Pagination à la demande."
+  },
+  "myRidesMoreLoading": "Chargement…",
+  "@myRidesMoreLoading": {
+    "description": "Lecture des courses plus anciennes."
+  },
+  "myRidesMoreFailed": "La suite de la liste n’a pas pu être chargée.",
+  "@myRidesMoreFailed": {
+    "description": "Échec des courses plus anciennes."
+  },
+  "myRidesMoreOffline": "Les courses plus anciennes demandent le réseau.",
+  "@myRidesMoreOffline": {
+    "description": "Raison du bouton inactif sans réseau."
+  },
+  "myRidesLoading": "Chargement de vos courses…",
+  "@myRidesLoading": {
+    "description": "Première lecture de la liste."
+  },
+  "myRidesEmptyTitle": "Pas encore de course",
+  "@myRidesEmptyTitle": {
+    "description": "Titre de la liste vide."
+  },
+  "myRidesEmptyText": "Vos courses et leurs reçus apparaîtront ici.",
+  "@myRidesEmptyText": {
+    "description": "Texte de la liste vide."
+  },
+  "myRidesOrder": "Commander un tricycle",
+  "@myRidesOrder": {
+    "description": "Bouton de la liste vide."
+  },
+  "myRidesOffline": "Pas de réseau\u00a0: vos courses ne peuvent pas être chargées. Vérifiez votre connexion, puis réessayez.",
+  "@myRidesOffline": {
+    "description": "Sans réseau, rien de chargé."
+  },
+  "myRidesOfflineKept": "Pas de réseau\u00a0: voici les courses déjà chargées.",
+  "@myRidesOfflineKept": {
+    "description": "Sans réseau, liste en mémoire."
+  },
+  "myRidesUnavailable": "Vos courses ne peuvent pas être chargées pour le moment. Réessayez dans un instant.",
+  "@myRidesUnavailable": {
+    "description": "Erreur du serveur, rien de chargé."
+  },
+  "myRidesStale": "La liste n’a pas pu être actualisée\u00a0: voici les courses déjà chargées.",
+  "@myRidesStale": {
+    "description": "Actualisation en échec."
+  },
+  "myRidesForbidden": "Votre compte ne peut pas consulter les courses.",
+  "@myRidesForbidden": {
+    "description": "403."
+  },
+  "myRidesSessionEnded": "Votre session a pris fin. Connectez-vous de nouveau pour voir vos courses.",
+  "@myRidesSessionEnded": {
+    "description": "Session terminée."
+  },
+  "myRidesSignedOut": "Connectez-vous pour voir vos courses et vos reçus.",
+  "@myRidesSignedOut": {
+    "description": "Sans compte."
+  },
+  "myRidesSignIn": "Se connecter",
+  "@myRidesSignIn": {
+    "description": "Bouton sans compte ou session terminée."
+  },
+  "myRidesRetry": "Réessayer",
+  "@myRidesRetry": {
+    "description": "Relecture de la liste."
   }
 }

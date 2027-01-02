@@ -9,6 +9,7 @@ import 'features/auth/session_opening.dart';
 import 'features/push/push_registration.dart';
 import 'features/receipt/receipt_controller.dart';
 import 'features/ride/tracking/ride_recovery.dart';
+import 'features/rides/my_rides_controller.dart';
 import 'l10n/generated/app_localizations.dart';
 
 /// Application passager FIDJU, en français seul (ADR 0057) : la langue de l'appareil
@@ -34,6 +35,8 @@ class PassagerApp extends ConsumerWidget {
     ref.watch(pushRegistrationProvider);
     // Reçu gardé en mémoire effacé dès que le compte s'en va (L1-PAY-04).
     ref.watch(receiptSessionGuardProvider);
+    // Liste de « Mes courses » en mémoire effacée de même (L1-PAY-04).
+    ref.watch(myRidesSessionGuardProvider);
     return MaterialApp.router(
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
       theme: FidjuTheme.light(),

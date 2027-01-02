@@ -544,8 +544,18 @@ La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec u
 - **Montant dû** : prix annoncé moins réduction, affiché seulement pour un paiement en espèces dont le montant payé diffère (ADR 0023).
 - **Référence** : paiement mobile seulement, quand le cœur la sert (aucune pour le QR fixe).
 - **Envoi par SMS** (partie 2) : « Recevoir le reçu par SMS », sous le reçu. `sendRideReceiptSms` sans corps : aucun destinataire saisi. Avec la base locale, la demande passe par la file (`OutboxReceiptSmsSender`), avec sa clé d'idempotence ; sans base, envoi direct avec la clé gardée en mémoire. Un `429` est définitif (`OutboxConfig.finalOnRateLimit`) : la demande quitte la file et le bouton revient ; le nouvel essai du passager est une nouvelle action (choix 1 A du titulaire sur la PR #865). Une demande acceptée reste « envoyée » pour sa course tant que la session dure. Action ordinaire de la file : elle ne retarde pas l'alerte de sécurité ; gardée sur une coupure ou un 5xx, elle retient les demandes de reçu suivantes.
-- **Pas encore fait** : accès depuis « Mes courses » (écran absent de l'app), reçu à deux parts (le contrat ne porte pas les parts).
+- **Pas encore fait** : reçu à deux parts (le contrat ne porte pas les parts).
 - **Tests et captures** : `test/features/receipt/` ; `receipt_captures_test.dart` (360 × 800) vers `docs/design/captures/2026-12-28-passager-recu-course-app/`, et `receipt_sms_captures_test.dart` vers `docs/design/captures/2026-12-29-passager-recu-sms-app/`, par l'action `captures-tests`.
+
+## Passager : « Mes courses » (L1-PAY-04, partie 1)
+
+`passager/lib/features/rides/`. Bouton « Mes courses » sur l'accueil, avec ou sans compte (proposition 79).
+
+- **Lecture** : `listRides`, page par défaut du cœur, puis `cursor` à la demande. Relecture à l'ouverture, au retour au premier plan et au retour du réseau ; la première page relue remplace tout ce qui était affiché.
+- **Mémoire seulement** : la liste n'est pas écrite sur l'appareil ; `myRidesSessionGuardProvider` l'efface à la déconnexion, à la fin de session ou au changement de compte.
+- **Actions** : course payée ou remboursée, le reçu ; course en cours ou non payée, l'écran de suivi ou de paiement existant ; course annulée, aucune.
+- **Pas encore fait** : garde chiffrée de la liste et des reçus sur le téléphone (choix 893-4 A, durée de garde à fixer par le titulaire). Sans cette garde, rien n'est consultable sans réseau après la fermeture de l'app.
+- **Tests et captures** : `test/features/rides/` ; `my_rides_captures_test.dart` (360 × 800, 100 % et 130 %) vers `docs/design/captures/2027-01-02-passager-mes-courses-app/`, par l'action `captures-tests`.
 
 ## Chauffeur connecté sur l'accueil « Hors service » (L1-DRV-04, issue #837)
 
