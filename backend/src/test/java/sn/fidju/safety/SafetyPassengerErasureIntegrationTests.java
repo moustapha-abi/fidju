@@ -45,6 +45,8 @@ class SafetyPassengerErasureIntegrationTests {
     private static final String PHONE = "+221770000881";
     private static final String OTHER_PHONE = "+221770000882";
     private static final String FIRST_NAME = "Prenomeffacefictif";
+    /** Prénom de l'autre passager, distinct : ses réponses mémorisées le gardent, elles ne doivent pas faire échouer le contrôle. */
+    private static final String OTHER_FIRST_NAME = "Prenomgardefictif";
     private static final String COMMENT = "Commentaire-confidentiel-effacement";
     private static final String DESCRIPTION = "Signalement fictif sur la course";
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
@@ -264,7 +266,7 @@ class SafetyPassengerErasureIntegrationTests {
                 "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
                         + " created_by_id, updated_at, updated_by_id)"
                         + " VALUES (?, ?, ?, 'Nomfictif', ARRAY['PASSENGER']::varchar(20)[], false, now(), ?, now(), ?)",
-                id, phone, FIRST_NAME, id, id);
+                id, phone, PHONE.equals(phone) ? FIRST_NAME : OTHER_FIRST_NAME, id, id);
         return id;
     }
 
