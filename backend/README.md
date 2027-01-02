@@ -1433,7 +1433,11 @@ Chaque route reprend l'extension `x-roles` de son opération dans `docs/api/open
 
 **L'annotation est obligatoire sur toute route de `/api`**, sur la méthode du contrôleur ou sur sa classe. La règle générale de `/api/**` n'exige qu'un des sept rôles : une route sans `@PreAuthorize` serait ouverte à tous les rôles, y compris `PASSENGER` et `TABLET`. Une route réellement ouverte à tous les rôles le déclare donc explicitement, avec les sept rôles.
 
-Le test `ApiRoutesDeclareRolesTests` parcourt les routes enregistrées par Spring MVC (`RequestMappingHandlerMapping`) et échoue en nommant chaque méthode de contrôleur dont un chemin commence par `/api/` sans `@PreAuthorize`. Il ne compare pas encore les rôles déclarés avec les `x-roles` du contrat : cette concordance reste à vérifier à la relecture.
+Le test `ApiRoutesDeclareRolesTests` parcourt les routes enregistrées par Spring MVC (`RequestMappingHandlerMapping`) et échoue en nommant chaque méthode de contrôleur dont un chemin commence par `/api/` sans `@PreAuthorize`. La concordance avec les `x-roles` du contrat est vérifiée par `AccessMatrixTests`.
+
+### Matrice des refus
+
+`src/test/resources/security/access-matrix.yaml` (story L1-SEC-01) porte une ligne par opération de `docs/api/openapi.yaml` : rôles admis et refusés, appel sans jeton, règle de propriété et test qui la prouve (ou `manquant`). `AccessMatrixTests` la compare au contrat, aux routes enregistrées et aux `@PreAuthorize`, puis appelle chaque route servie sans jeton et avec chaque rôle refusé. Une route ajoutée au contrat ou au cœur sans ligne fait échouer le test. La marche à suivre pour ajouter une route est en tête du fichier. Un changement du seul contrat ne déclenche pas le workflow `backend.yml` : le lancer en local.
 
 Routes publiques du contrat (`x-roles: []`) : elles figurent dans la liste blanche `ApiRoutesDeclareRolesTests.PUBLIC_API_ROUTES`, **vide aujourd'hui**, par leur motif de chemin (`/api/v1/...`). Ajouter une entrée suppose, dans la même pull request : l'opération porte `x-roles: []` dans `docs/api/openapi.yaml`, la route est ouverte explicitement dans `SecurityConfiguration` (sinon la règle de `/api/**` la ferme quand même), et la pull request porte le label `validation-humaine`.
 
