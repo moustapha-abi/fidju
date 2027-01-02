@@ -66,6 +66,10 @@
  * ({@link sn.fidju.tracking.AlertEscalations}) et publie {@code ALERT_UPDATED} ; une alerte accusée ou fermée à
  * l'échéance ne reçoit rien. Un seul envoi par alerte, même avec plusieurs instances (verrou de ligne de l'alerte).
  *
+ * <p>Réalisé aussi : effacement à l'échéance des données d'un compte passager ({@code SafetyPassengerDataEraser}, SPI
+ * {@link sn.fidju.account.PassengerDataEraser}, L1-ACC-03) : notes, signalements et alertes détachés du compte,
+ * commentaires effacés, réponses mémorisées supprimées ou expurgées.
+ *
  * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : compte rendu structuré de
  * l'alerte, durée de conservation des alertes {@code SAFETY} ;
  * {@code PassengerRatingProvider}.

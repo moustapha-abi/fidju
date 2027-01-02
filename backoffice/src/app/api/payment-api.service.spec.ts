@@ -140,6 +140,18 @@ describe('PaymentApi', () => {
       expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
       request.flush({}, { status: 201, statusText: 'Created' });
     });
+
+    it('note l’issue d’un remboursement avec la clé d’idempotence (recordRefundOutcome)', () => {
+      const body = { outcome: 'FAILED' as const, comment: 'Vérifié (démo)' };
+
+      api.recordRefundOutcome('r/1', body, 'cle-2').subscribe();
+
+      const request = http.expectOne('/api/v1/refunds/r%2F1/outcome');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-2');
+      request.flush({});
+    });
   });
 
   describe('paramètres de paiement', () => {

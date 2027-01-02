@@ -21,8 +21,8 @@ ALTER TABLE rides ADD CONSTRAINT rides_passenger_app_ck CHECK (
 ALTER TABLE rides ADD CONSTRAINT rides_passenger_detached_ck CHECK (
     passenger_detached_at IS NULL OR (origin = 'APP' AND passenger_id IS NULL));
 
--- Annulation (V38) : seul changement, le compte auteur peut manquer quand le passager a annulé et que la course est
--- détachée. Heure, rôle, motif et statut de départ restent exigés comme avant.
+-- Annulation (V38) : seul changement, le compte auteur et le motif peuvent manquer quand le passager a annulé et que la
+-- course est détachée (motif effacé avec le compte, choix 93-2 B). Heure, rôle et statut de départ restent exigés.
 ALTER TABLE rides DROP CONSTRAINT rides_cancellation_ck;
 ALTER TABLE rides ADD CONSTRAINT rides_cancellation_ck CHECK (
     (status = 'ANNULEE'
@@ -30,7 +30,8 @@ ALTER TABLE rides ADD CONSTRAINT rides_cancellation_ck CHECK (
         AND cancelled_by_role IS NOT NULL
         AND (cancelled_by_user_id IS NOT NULL
              OR (cancelled_by_role = 'PASSENGER' AND passenger_detached_at IS NOT NULL))
-        AND (cancellation_reason IS NOT NULL OR anonymized_at IS NOT NULL)
+        AND (cancellation_reason IS NOT NULL OR anonymized_at IS NOT NULL
+             OR (cancelled_by_role = 'PASSENGER' AND passenger_detached_at IS NOT NULL))
         AND cancelled_from_status IS NOT NULL)
     OR (status <> 'ANNULEE'
         AND cancelled_at IS NULL

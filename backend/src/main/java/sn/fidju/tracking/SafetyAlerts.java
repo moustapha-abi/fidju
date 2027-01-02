@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +43,7 @@ class SafetyAlerts implements AlertRegistry {
     private final AlertMessages messages;
     private final AlertViews views;
     private final HeldSafetyAlerts heldSafetyAlerts;
+    private final TrackingIdempotentRequestRepository requests;
     private final ObjectMapper mapper;
     private final IdGenerator ids;
     private final Clock clock;
@@ -52,6 +54,7 @@ class SafetyAlerts implements AlertRegistry {
             AlertMessages messages,
             AlertViews views,
             HeldSafetyAlerts heldSafetyAlerts,
+            TrackingIdempotentRequestRepository requests,
             ObjectMapper mapper,
             IdGenerator ids,
             Clock clock,
@@ -60,6 +63,7 @@ class SafetyAlerts implements AlertRegistry {
         this.messages = messages;
         this.views = views;
         this.heldSafetyAlerts = heldSafetyAlerts;
+        this.requests = requests;
         this.mapper = mapper;
         this.ids = ids;
         this.clock = clock;
@@ -90,6 +94,15 @@ class SafetyAlerts implements AlertRegistry {
         StoredAlert stored = alerts.find(id)
                 .orElseThrow(() -> new IllegalStateException("Alerte de sécurité introuvable après son écriture."));
         return new OpenedSafetyAlert(id, now, mapper.valueToTree(views.raiserView(stored)));
+    }
+
+    @Override
+    @Transactional
+    public List<UUID> detachPassenger(UUID passengerId) {
+        Objects.requireNonNull(passengerId, "passengerId");
+        List<UUID> detached = alerts.detachPassenger(passengerId);
+        detached.forEach(requests::redactPassenger);
+        return detached;
     }
 
     /**

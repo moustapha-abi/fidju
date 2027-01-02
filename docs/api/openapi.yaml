@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.42.0
+  version: 3.43.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -241,7 +241,7 @@ info:
     donne qu'une lecture limitée de la course (`getSharedRide`), pour 2 heures au plus. La réponse de
     `createRideShareLink`, jeton et `url` compris, est donc mémorisée avec sa clé d'idempotence
     (72 heures, ADR 0014) et réémise au rejeu ; c'est la seule copie du jeton en clair que garde le
-    cœur.
+    cœur, jusqu'à l'échéance du lien (`expiresAt`) seulement (voir `createRideShareLink`).
 
     **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
     `declineDispatchOffer`, `reportHeldDriverActions`). Pour ces opérations,
@@ -5532,8 +5532,14 @@ paths:
         **Sans réseau.** L'app ne garde ni la demande ni le numéro saisi et ne renvoie rien au retour
         du réseau : le passager réessaie (décision du 28 décembre 2026 ; exception à la règle « file
         locale et renvoi »). Une réponse perdue se réessaie avec la même `Idempotency-Key` et le même
-        corps : le cœur rend la réponse mémorisée (même lien, même `smsSent`) sans créer de second
-        lien ni renvoyer de SMS (section « Idempotence »).
+        corps : le cœur rend la réponse mémorisée (même lien jusqu'à `expiresAt`, même `smsSent`)
+        sans créer de second lien ni renvoyer de SMS (section « Idempotence »).
+
+        **Rejeu après l'échéance.** La réponse mémorisée de `createRideShareLink` garde le jeton et
+        l'`url` en clair jusqu'à `expiresAt` seulement. Ensuite, un rejeu rend le même code, le même
+        `expiresAt` et le même `smsSent`, mais `token` vaut la valeur fixe
+        `jeton-efface-lien-expire` et `url` porte cette valeur à la place du jeton ; ce lien n'ouvre
+        rien. La base est réécrite au plus tard à la passe suivante (une par minute par défaut).
 
         Restent ouverts (`docs/api/README.md`, questions 130 à 132, 134 et 135) : plafond, coût et
         texte du SMS, adresse de la page, sens exact de `smsSent`.
@@ -8040,7 +8046,10 @@ components:
           format: uuid
           description: |
             Absent ou `null` pour une action du système ; le client traite les deux cas à
-            l'identique. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
+            l'identique. Aussi absent ou `null`, dans toutes les vues, pour un passager dont le
+            compte a été supprimé (`role` `PASSENGER`), sur `cancellation.cancelledBy` et
+            `RideEvent.actor` : section « Course détachée d'un compte supprimé » de `Ride`, depuis
+            3.43.0. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
             passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
             identifiant du compte passager masqué » de la description générale).
 
@@ -10869,9 +10878,11 @@ components:
           type: string
           description: |
             Motif d'annulation saisi à l'annulation (`RideCancellation.reason`). Toujours présent,
-            sauf dans deux cas où il est **absent** :
+            sauf dans trois cas où il est **absent** :
             - course anonymisée (ADR 0063, décision 15 ; depuis 3.12.0, `reason` n'est plus dans
               `required`) ;
+            - annulation par un passager dont le compte a été supprimé (section « Course détachée
+              d'un compte supprimé » de `Ride`, depuis 3.43.0) ;
             - vue du passager, quand `cancelledBy.role` n'est pas `PASSENGER` (annulation par le
               chauffeur ou l'opérateur ; ADR 0084, décision 3, depuis 3.25.0 ; messages WebSocket
               compris).
@@ -10927,6 +10938,24 @@ components:
         personnelle jusqu'à sa suppression. Aucune statistique de lieu n'est tirée des courses
         anonymisées (décision 13). Le motif d'écart d'un encaissement (`Payment.discrepancyReason`)
         n'est pas touché par l'anonymisation (décision 19).
+
+        **Course détachée d'un compte supprimé** (L1-ACC-03, issue #93 ; choix 93-1 A et 93-2 B du
+        product owner titulaire, 2 janvier 2027 ; depuis 3.43.0). À l'effacement des données d'un
+        compte passager supprimé, ses courses `origin` `APP` restent, sans lien avec ce compte :
+        - `passenger` : `null`. Une course `APP` dont `passenger` est `null` est donc une course
+          détachée ; le client l'affiche sans erreur, sans nom ni identifiant de passager ;
+        - si le passager avait annulé : `cancellation.cancelledBy.role` reste `PASSENGER`,
+          `cancellation.cancelledBy.userId` est `null` ou absent, et `cancellation.reason` est
+          **absent** (texte libre du passager, effacé). Le motif du chauffeur ou de l'opérateur
+          est gardé ;
+        - événements de course dont il est l'auteur (`listRideEvents`) : `actor.role` reste
+          `PASSENGER`, `actor.userId` est `null` ou absent ; `RideEvent.reason` de son annulation
+          est `null`.
+
+        Tout le reste est gardé, y compris `pickup` et `dropoff` jusqu'à l'anonymisation, qui
+        s'applique ensuite à la même date. `revision` avance une fois ; `version` ne change pas,
+        aucun événement de course n'est écrit et aucun message WebSocket n'est publié. Les
+        réponses mémorisées d'autres appelants sont expurgées de la même façon.
 
         **Suppression** (décision 17) : la course anonymisée est conservée pendant la durée légale
         de conservation des pièces comptables, paramètre du cœur sans valeur fixée dans le contrat
@@ -11286,7 +11315,9 @@ components:
           description: |
             Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15), et dans la
             vue du passager quand `actor.role` n'est pas `PASSENGER` (annulation par le chauffeur ou
-            l'opérateur ; ADR 0084, décision 3, depuis 3.25.0).
+            l'opérateur ; ADR 0084, décision 3, depuis 3.25.0). `null` aussi pour l'annulation d'un
+            passager dont le compte a été supprimé (section « Course détachée d'un compte supprimé »
+            de `Ride`, depuis 3.43.0).
         occurredAt:
           type: string
           format: date-time
@@ -11330,10 +11361,14 @@ components:
             Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
             Conservation : la table des liens n'en garde qu'un condensat, qui sert à retrouver le lien
             dans `getSharedRide`. Seule exception, la réponse de `createRideShareLink` est mémorisée
-            telle quelle, jeton et `url` en clair, avec la clé d'idempotence pendant 72 heures
-            (ADR 0014), pour rendre le même lien après une réponse perdue (règle « Aucun secret
-            mémorisé » de `info.description`, qui ne vise pas ce jeton). Un rejeu ne prolonge pas le
-            lien : une fois arrêté, il reste sans effet.
+            avec la clé d'idempotence pendant 72 heures (ADR 0014), pour rendre le même lien après une
+            réponse perdue (règle « Aucun secret mémorisé » de `info.description`, qui ne vise pas ce
+            jeton). Un rejeu ne prolonge pas le lien : une fois arrêté, il reste sans effet.
+            La réponse mémorisée de `createRideShareLink` garde le jeton et l'`url` en clair jusqu'à
+            `expiresAt` seulement. Ensuite, un rejeu rend le même code, le même `expiresAt` et le même
+            `smsSent`, mais `token` vaut la valeur fixe `jeton-efface-lien-expire` et `url` porte cette
+            valeur à la place du jeton ; ce lien n'ouvre rien. La base est réécrite au plus tard à la
+            passe suivante (une par minute par défaut).
         url:
           type: string
           format: uri

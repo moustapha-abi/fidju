@@ -119,12 +119,7 @@ class PassengerErasureIntegrationTests {
             return new RecordingEraser();
         }
 
-        // Les deux autres modules exigés par le verrou du démarrage.
-        @Bean
-        PassengerDataEraser safetyEraser() {
-            return new NoOpPassengerDataEraser(PassengerDataEraser.OwningModule.SAFETY);
-        }
-
+        // notification et safety, aussi exigés par le verrou du démarrage, ont aussi leur implémentation réelle.
         @Bean
         PassengerDataEraser notificationEraser() {
             return new NoOpPassengerDataEraser(PassengerDataEraser.OwningModule.NOTIFICATION);

@@ -16,7 +16,8 @@ import sn.fidju.account.PassengerDataEraser.OwningModule;
  * {@code DATA_ERASED} alors que des données resteraient rattachées au compte effacé. L'interrupteur seul suffit, même
  * sans les durées réglées. Interrupteur fermé : aucun contrôle.
  *
- * <p>La pull request qui livre la dernière implémentation retire ce verrou.
+ * <p>Les trois modules ont leur implémentation. Le verrou est gardé comme contrôle permanent : il arrête le démarrage si
+ * l'une d'elles disparaît.
  */
 @Component
 class PassengerErasureLock implements SmartInitializingSingleton {

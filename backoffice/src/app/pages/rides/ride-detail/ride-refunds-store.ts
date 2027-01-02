@@ -30,6 +30,8 @@ const INITIAL: RideRefundsState = { kind: 'loading', items: [], error: null, ref
  */
 export class RideRefunds {
   readonly key = new IdempotencyKey();
+  /** Clé de la saisie d'une issue (`recordRefundOutcome`), gardée de la même façon. */
+  readonly outcomeKey = new IdempotencyKey();
   private readonly value = signal<RideRefundsState>(INITIAL);
   readonly state = this.value.asReadonly();
   private request?: Subscription;
@@ -73,5 +75,6 @@ export class RideRefunds {
     this.request?.unsubscribe();
     this.value.set(INITIAL);
     this.key.reset();
+    this.outcomeKey.reset();
   }
 }

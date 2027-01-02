@@ -450,7 +450,8 @@ record StoredRide(
      *     supprimé (V80, {@link RidePassengerDataEraser})
      * @param byRole rôle du contrat sous lequel l'auteur a annulé : {@code PASSENGER}, {@code DRIVER} ou
      *     {@code OPERATOR}
-     * @param reason motif, tel que reçu ; {@code null} seulement pour une course anonymisée (V38)
+     * @param reason motif, tel que reçu ; {@code null} seulement pour une course anonymisée (V38) ou annulée par un
+     *     passager dont le compte a été supprimé (V80)
      * @param fromStatus statut de la course au moment de l'annulation
      * @param at heure de réception de l'annulation par le serveur, qui seule fait foi
      */

@@ -169,6 +169,10 @@ class RidePassengerErasureIntegrationTests {
         }
         assertThat(canceller(cancelledByPassenger)).isNull();
         assertThat(canceller(cancelledByOperator)).isEqualTo(operator);
+        // Motif écrit par le passager effacé avec le compte ; celui de l'opérateur reste (choix 93-2 B).
+        assertThat(reason(cancelledByPassenger)).isNull();
+        assertThat(reason(cancelledByOperator)).isEqualTo("Motif fictif");
+        assertThat(reason(otherRide)).isEqualTo("Motif fictif");
         for (String table : MODULE_TABLES) {
             assertThat(rows(table, "to_jsonb(t)::text LIKE '%" + passenger + "%'")).as(table).isNull();
         }
@@ -225,13 +229,20 @@ class RidePassengerErasureIntegrationTests {
         memorize(passenger, "{\"id\":\"" + open + "\"}");
         memorize(operator, "{\"cancellation\":{\"cancelledBy\":{\"userId\":\"" + passenger
                 + "\",\"role\":\"PASSENGER\"}}}");
+        // Vue du chauffeur : le compte du passager y est déjà masqué (ADR 0069), son motif non.
+        memorize(driver, cancelledView(cancelledByPassenger, "PASSENGER", "Motif du passager"));
+        memorize(driver, cancelledView(otherRide, "PASSENGER", "Motif d'un autre passager"));
+        memorize(operator, cancelledView(cancelledByOperator, "OPERATOR", "Motif de l'opérateur"));
         memorize(otherPassenger, "{\"passenger\":{\"id\":\"" + otherPassenger + "\"}}");
 
         erase(passenger);
 
         assertThat(rows("ride_idempotent_requests", "to_jsonb(t)::text LIKE '%" + passenger + "%'")).isNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_idempotent_requests", Integer.class))
-                .isEqualTo(3);
+                .isEqualTo(6);
+        assertThat(rows("ride_idempotent_requests", "true"))
+                .doesNotContain("Motif du passager")
+                .contains("Motif d'un autre passager", "Motif de l'opérateur");
         assertThat(rows("ride_idempotent_requests", "caller_id = '" + otherPassenger + "'"))
                 .contains(otherPassenger.toString());
         // Le renvoi de la même clé reste un rejeu : aucune seconde annulation, le compte n'y est plus.
@@ -255,6 +266,7 @@ class RidePassengerErasureIntegrationTests {
                 .andExpect(status().isOk())).get("cancellation");
         assertThat(cancellation.at("/cancelledBy/role").asText()).isEqualTo("PASSENGER");
         assertThat(cancellation.at("/cancelledBy/userId").isNull()).isTrue();
+        assertThat(cancellation.has("reason")).isFalse();
         JsonNode events = body(as(operator, "FLEET_MANAGER", get("/api/v1/rides/" + cancelledByPassenger + "/events"))
                 .andExpect(status().isOk()));
         assertThat(events.get("items")).hasSize(2).allSatisfy(event -> {
@@ -297,6 +309,9 @@ class RidePassengerErasureIntegrationTests {
                 .hasMessageContaining("ride_events_actor_ck");
         assertThatThrownBy(() -> jdbc.update("UPDATE fidju.rides SET passenger_id = NULL WHERE id = ?", paid))
                 .hasMessageContaining("rides_passenger_app_ck");
+        assertThatThrownBy(() -> jdbc.update(
+                        "UPDATE fidju.rides SET cancellation_reason = NULL WHERE id = ?", cancelledByPassenger))
+                .hasMessageContaining("rides_cancellation_ck");
         erase(passenger);
         assertThatThrownBy(() -> jdbc.update(
                         "UPDATE fidju.rides SET passenger_id = ? WHERE id = ?", passenger, paid))
@@ -368,13 +383,22 @@ class RidePassengerErasureIntegrationTests {
                 UUID.randomUUID(), caller, UUID.randomUUID(), body);
     }
 
+    private static String cancelledView(UUID ride, String role, String reason) {
+        return "{\"id\":\"" + ride + "\",\"cancellation\":{\"cancelledBy\":{\"role\":\"" + role
+                + "\"},\"reason\":\"" + reason + "\"}}";
+    }
+
     private UUID canceller(UUID ride) {
         return jdbc.queryForObject("SELECT cancelled_by_user_id FROM fidju.rides WHERE id = ?", UUID.class, ride);
     }
 
+    private String reason(UUID ride) {
+        return jdbc.queryForObject("SELECT cancellation_reason FROM fidju.rides WHERE id = ?", String.class, ride);
+    }
+
     private List<Map<String, Object>> amounts() {
         return jdbc.queryForList("SELECT id, status, version, announced_price_xof, discount_xof, amount_due_xof,"
-                + " final_price_xof, payment_status, paid_at, cancellation_reason FROM fidju.rides ORDER BY id");
+                + " final_price_xof, payment_status, paid_at FROM fidju.rides ORDER BY id");
     }
 
     private String untouched() {

@@ -7,11 +7,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.support.GenericApplicationContext;
 import sn.fidju.FidjuApplication;
 import sn.fidju.TestDatabase;
 import sn.fidju.account.PassengerDataEraser.OwningModule;
@@ -22,44 +23,53 @@ class PassengerErasureLockStartupTests {
 
     private static final String OPEN = "--fidju.account.deletion.erasure-enabled=true";
 
+    /** Les trois modules ont leur implémentation : celle de {@code ride} est retirée du contexte pour l'essai. */
     @Test
-    void refusesToStartWhenOpenWithoutTheImplementations(CapturedOutput output) {
+    void refusesToStartWhenOpenWithoutAnImplementation(CapturedOutput output) {
         assertThatThrownBy(() -> {
-                    try (ConfigurableApplicationContext context = run(List.of(), OPEN)) {
+                    try (ConfigurableApplicationContext context = runWithout("ridePassengerDataEraser", OPEN)) {
                         // Ne doit pas démarrer.
                     }
                 })
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Modules sans PassengerDataEraser : safety.");
+                .hasMessageContaining("Modules sans PassengerDataEraser : ride.");
         assertThat(output.getAll()).contains("Démarrage refusé : fidju.account.deletion.erasure-enabled=true");
     }
 
     @Test
-    void startsWhenClosedWithoutTheImplementations() {
+    void startsWhenClosedWithoutAnImplementation() {
         try (ConfigurableApplicationContext context =
-                run(List.of(), "--fidju.account.deletion.erasure-enabled=false")) {
+                runWithout("ridePassengerDataEraser", "--fidju.account.deletion.erasure-enabled=false")) {
             assertThat(context.isRunning()).isTrue();
         }
     }
 
     @Test
     void startsWhenOpenWithTheThreeImplementations() {
-        // notification et ride ont la leur ; les implémentations d'essai complètent safety.
-        try (ConfigurableApplicationContext context = run(List.of(OwningModule.values()), OPEN)) {
+        try (ConfigurableApplicationContext context = run(unchanged -> {}, OPEN)) {
             assertThat(context.isRunning()).isTrue();
+            assertThat(context.getBeansOfType(PassengerDataEraser.class).values())
+                    .extracting(PassengerDataEraser::module)
+                    .containsExactlyInAnyOrder(OwningModule.values());
         }
     }
 
-    /** Profil par défaut, base de test ; les implémentations d'essai sont ajoutées au contexte. */
-    private static ConfigurableApplicationContext run(List<OwningModule> modules, String argument) {
+    private static ConfigurableApplicationContext runWithout(String beanName, String argument) {
+        return run(
+                context -> context.addBeanFactoryPostProcessor(
+                        factory -> ((BeanDefinitionRegistry) factory).removeBeanDefinition(beanName)),
+                argument);
+    }
+
+    /** Profil par défaut, base de test. */
+    private static ConfigurableApplicationContext run(
+            ApplicationContextInitializer<ConfigurableApplicationContext> initializer, String argument) {
         List<String> all = new ArrayList<>();
         all.add("--server.port=0");
         all.addAll(List.of(TestDatabase.commandLineArguments()));
         all.add(argument);
         return new SpringApplicationBuilder(FidjuApplication.class)
-                .initializers(context -> modules.forEach(module -> ((GenericApplicationContext) context)
-                        .registerBean(module.name() + "TestEraser", PassengerDataEraser.class,
-                                () -> new NoOpPassengerDataEraser(module))))
+                .initializers(initializer)
                 .run(all.toArray(String[]::new));
     }
 }
