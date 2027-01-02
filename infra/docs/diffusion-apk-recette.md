@@ -4,7 +4,7 @@ Issue #433. Ce document compare les canaux possibles pour donner aux testeurs un
 
 ## Ce que la CI produit déjà
 
-Après chaque fusion sur `main` qui touche `mobile/` ou le workflow `mobile.yml` (job `apk-recette` de `.github/workflows/mobile.yml`, après analyse et tests) :
+Chaque nuit (02 h 37 UTC) si `main` a changé sous `mobile/` ou dans le workflow `mobile.yml`, ou à la demande (`gh workflow run mobile.yml --ref main`), le job `apk-recette` de `.github/workflows/mobile.yml` produit, après analyse et tests (issue #908 ; une fusion seule ne compile plus rien) :
 
 | Artefact | Contenu |
 | --- | --- |
@@ -32,7 +32,7 @@ Il échoue aussi s'il ne peut pas lire le manifeste de l'app chauffeur (outil ab
 | Où (`mobile.yml`) | Quand | Effet d'un échec |
 | --- | --- | --- |
 | job `chauffeur` (analyse, tests, compilation) | pull request et `main`, si le paquet chauffeur est vérifié | la CI de la pull request est rouge |
-| job `apk-recette` | push sur `main` | l'APK chauffeur n'est pas déposé et aucune publication sur `/apk/` n'a lieu |
+| job `apk-recette` | `main` (nuit ou à la demande) | l'APK chauffeur n'est pas déposé et aucune publication sur `/apk/` n'a lieu |
 
 Le contrôle porte sur les déclarations du manifeste, pas sur le code : il ne prouve pas que l'app n'ouvre aucun lien par un autre moyen. L'APK d'essai des positions n'y passe pas.
 
@@ -71,7 +71,7 @@ Exigences posées à la pull request d'infrastructure (label `validation-humaine
 | HTTPS seul, pas de listage, lecture seule | Frontal Caddy : HTTP redirigé vers HTTPS, `file_server` sans `browse`, GET et HEAD seulement (405 sinon), dossier monté en lecture seule |
 | En-tête `Authorization` masqué dans les journaux | Masqué par Caddy (`REDACTED`) ; vérifié en CI par `infra/recette/apk/verifier-apk.sh` |
 | Empreintes SHA-256 publiées à côté des APK | `SHA256SUMS` et page d'index ; relues par le serveur avant la mise en ligne |
-| Publication seulement depuis un artefact d'une exécution sur `main` | Workflow `apk-recette.yml` : exécution « Mobile » sur un push de `main`, commit vérifié comme ancêtre de `main`, environnement `recette` (réservé à `main`) |
+| Publication seulement depuis un artefact d'une exécution sur `main` | Workflow `apk-recette.yml` : exécution « Mobile » de nuit ou à la demande sur `main`, commit vérifié comme ancêtre de `main`, environnement `recette` (réservé à `main`) |
 
 Moyen terme : **canal C** quand le compte Google Play sera créé pour la publication (il faudra alors des paquets signés par la clé d'envoi, hors de cette partie).
 
@@ -105,7 +105,7 @@ Une clé de signature **stable, réservée à la recette, jamais celle des store
 - **Contrôles** : après la signature, `apksigner verify --print-certs` doit donner un seul signataire, à l'empreinte attendue, pour le paquet `sn.fidju.chauffeur`, avec un contenu identique à l'APK de « Mobile » (hors signatures) ; « publier » refait le contrôle sur le fichier qu'il publie. Toute erreur (secret absent, empreinte différente ou mal formée, signature invalide, plusieurs signataires, autre paquet) fait échouer et rien n'est publié : « publier » ne tourne que si la signature a réussi ou a été sautée, jamais si elle a échoué ou été annulée.
 - **Artefact intermédiaire** : `signature-chauffeur-intermediaire`, conservé un jour, nom hors du motif `fidju-*-recette.apk` pour ne jamais être pris pour un APK de « Mobile ».
 - **Conséquence pour les testeurs** : une dernière désinstallation au passage de la clé de débogage à la clé stable, puis des mises à jour par-dessus. Le maintien de la clé de l'appareil et de l'identifiant lors d'une mise à jour reste à confirmer sur un téléphone (ADR 0087).
-- **Première version signée** : celle de la prochaine fusion sur `main` qui touche `mobile/` (nouveau numéro d'exécution). Ne pas relancer une exécution existante : voir « Points ouverts », relance.
+- **Première version signée** : celle de la prochaine exécution de « Mobile » sur `main` qui compile des APK (nuit après un changement de `mobile/`, ou lancement à la main ; nouveau numéro d'exécution). Ne pas relancer une exécution existante : voir « Points ouverts », relance.
 - **Clé perdue ou compromise** : voir la fiche des gestes ; une nouvelle clé coûte une nouvelle désinstallation.
 
 ## Mise en service : gestes du product owner titulaire et d'un administrateur
@@ -122,7 +122,7 @@ Une clé de signature **stable, réservée à la recette, jamais celle des store
    ```
    L'empreinte (60 caractères, commence par `$2a$10$`) n'est pas le mot de passe : on ne saisit dans GitHub que l'empreinte.
 4. **Saisir le secret** : GitHub, dépôt, Settings, Environments, `recette`, Environment secrets, nouveau secret `APK_BASIC_AUTH_HASH`, valeur = l'empreinte (même fiche que les secrets `RECETTE_*` : pull request #75).
-5. **Lancer la première publication** : le workflow « APK recette » ne se lance pas à la main (il est déclenché par « Mobile »). Le plus simple : relancer la dernière exécution de « Mobile » sur `main` (« Re-run all jobs »), ou fusionner le prochain changement de `mobile/`. La relance ne vaut que pour la toute première publication, quand rien n'est en ligne : ensuite, une version déjà en ligne n'est pas remplacée par une relance (voir « Points ouverts », relance d'une exécution). Le contrôle final du workflow vérifie que `/apk/` refuse (401) sans mot de passe.
+5. **Lancer la première publication** : le workflow « APK recette » ne se lance pas à la main (il est déclenché par « Mobile »). Le plus simple : lancer « Mobile » à la main sur `main` (`gh workflow run mobile.yml --ref main`). Relancer une exécution existante (« Re-run all jobs ») ne vaut que pour la toute première publication, quand rien n'est en ligne : ensuite, une version déjà en ligne n'est pas remplacée par une relance (voir « Points ouverts », relance d'une exécution). Le contrôle final du workflow vérifie que `/apk/` refuse (401) sans mot de passe.
 6. **Transmettre** aux testeurs, par deux canaux différents : le lien `https://recette.fidju.sn/apk/` d'un côté, le compte `testeur` et le mot de passe de l'autre (message chiffré, appel ou en main propre ; jamais dans le même message que le lien). Informer chaque testeur des limites de la section « Limites de l'APK de débogage » (la page d'index les rappelle aussi).
 7. **Contrôle à la main** (critère d'acceptation de #433) : sur un téléphone Android sans compte GitHub, ouvrir le lien, saisir les identifiants, télécharger et installer chaque app, comparer l'empreinte affichée à celle de la page (par exemple avec une application de calcul d'empreinte). Joindre le résultat à la pull request ou à l'issue.
 

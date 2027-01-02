@@ -3,7 +3,11 @@
 # (.github/workflows/mobile.yml, job « périmètre »).
 #
 # Usage :
-#   choisir-paquets.sh --tout            tous les paquets (push vers main, workflow_dispatch)
+#   choisir-paquets.sh --tout            tous les paquets (main : nuit ou workflow_dispatch)
+#   choisir-paquets.sh --branche <base>  workflow_dispatch sur une branche : les fichiers changés
+#                                        depuis la merge-base de <base> (origin/main) et HEAD,
+#                                        puis la même règle que --fichiers. Base illisible :
+#                                        sortie non nulle (rien n'est sauté en silence)
 #   choisir-paquets.sh --fichiers        liste des fichiers changés sur l'entrée standard,
 #                                        un chemin par ligne, relatif à la racine du dépôt
 #                                        (git diff --no-renames --name-only)
@@ -30,9 +34,18 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage : $0 --tout | --fichiers (liste de chemins sur l'entrée standard)" >&2
+  echo "Usage : $0 --tout | --branche <base> | --fichiers (liste de chemins sur l'entrée standard)" >&2
   exit 2
 }
+
+if [ "${1:-}" = "--branche" ]; then
+  [ "$#" -eq 2 ] || usage
+  base="$(git merge-base "$2" HEAD)"
+  fichiers="$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD)"
+  printf 'Fichiers changés depuis %s :\n%s\n' "$base" "$fichiers" >&2
+  printf '%s\n' "$fichiers" | "${BASH_SOURCE[0]}" --fichiers
+  exit
+fi
 
 [ "$#" -eq 1 ] || usage
 

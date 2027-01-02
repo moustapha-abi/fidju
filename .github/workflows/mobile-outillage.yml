@@ -7,7 +7,8 @@ name: Mobile — outillage
 #                 build_runner là où il est déclaré ; commit des pubspec.lock et
 #                 des fichiers générés.
 #   captures    : captures d'écran de mobile-captures.yml, commitées dans
-#                 docs/design/captures/<date>-<branche>/.
+#                 docs/design/captures/<date>-<branche>/. Android seul, sauf
+#                 entrée `ios` cochée (macOS, issue #908).
 #   captures-tests : flutter test --update-goldens sur les test/**/*_captures_test.dart
 #                 (mobile/scripts/captures-tests.sh) ; commit des PNG modifiés,
 #                 et d'eux seuls, sous docs/design/captures/.
@@ -29,6 +30,10 @@ on:
           - captures
           - captures-tests
         required: true
+      ios:
+        description: "Action captures : capturer aussi sur simulateur iOS (macOS, minutes décomptées 10 fois)"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -190,8 +195,8 @@ jobs:
             echo "Une poussée faite par ce workflow ne lance pas la CI de la pull request : voir mobile/README.md, section « Outillage »."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Captures Android (Linux) et iOS (macOS, seule tâche macOS) : le même travail
-  # que mobile-captures.yml, appelé sur le commit contrôlé.
+  # Captures Android (Linux) et, sur demande seulement, iOS (macOS, seule tâche
+  # macOS) : le même travail que mobile-captures.yml, appelé sur le commit contrôlé.
   captures:
     name: captures d'écran
     needs: controle
@@ -201,6 +206,7 @@ jobs:
     uses: ./.github/workflows/mobile-captures.yml
     with:
       ref: ${{ needs.controle.outputs.sha }}
+      ios: ${{ inputs.ios }}
 
   commit-captures:
     name: committer les captures
@@ -231,13 +237,16 @@ jobs:
           BRANCHE: ${{ inputs.branche }}
           SLUG: ${{ needs.controle.outputs.slug }}
           RECUES: ${{ runner.temp }}/captures
+          IOS: ${{ inputs.ios }}
         run: |
           set -euo pipefail
           date_jour="$(date -u +%F)"
           dossier="docs/design/captures/${date_jour}-${SLUG}"
           mkdir -p "$dossier"
           copiees=0
-          for f in passager-android chauffeur-android passager-ios; do
+          attendues=(passager-android chauffeur-android)
+          if [ "$IOS" = "true" ]; then attendues+=(passager-ios); fi
+          for f in "${attendues[@]}"; do
             if [ -s "${RECUES}/${f}.png" ] && [ "$(head -c 8 "${RECUES}/${f}.png" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; then
               cp "${RECUES}/${f}.png" "${dossier}/${f}.png"
               copiees=$((copiees + 1))

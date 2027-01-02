@@ -3,9 +3,15 @@ name: Mobile
 # Analyse, tests et compilations de débogage des applications Flutter
 # (story L0-04, issues #40 et #55). Ne signe rien et ne publie rien.
 #
-# Coût (issue #631) : sur pull request, seuls les paquets touchés sont vérifiés
-# (règle dans mobile/scripts/choisir-paquets.sh, détaillée dans mobile/README.md).
-# Sur push vers main et workflow_dispatch : les trois paquets.
+# Coût (issues #631 et #908) ; règle détaillée dans mobile/README.md :
+#   - pull request : seuls les paquets touchés (mobile/scripts/choisir-paquets.sh) ;
+#   - fusion sur main : rien. La nuit (schedule), une vérification des trois paquets
+#     de main, sautée si mobile/ et ce workflow n'ont pas changé depuis la dernière
+#     exécution planifiée réussie ;
+#   - workflow_dispatch sur main : les trois paquets ; sur une autre branche : les
+#     paquets touchés par la branche depuis sa merge-base avec origin/main.
+# Sur main (nuit ou dispatch), l'APK de recette est compilé puis publié par
+# apk-recette.yml.
 #
 # La compilation iOS est dans un workflow à part, mobile-ios.yml (issue #641), et
 # doit le rester : apk-recette.yml exige que toute cette exécution-ci réussisse. Un
@@ -17,20 +23,17 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
-  push:
-    branches: [main]
-    paths:
-      - "mobile/**"
-      - ".github/workflows/mobile.yml"
+  # Nuit, hors de l'heure pleine. GitHub exécute la version de main.
+  schedule:
+    - cron: "37 2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Une exécution remplacée est annulée : la suivante la recouvre (sur main, elle
-# vérifie toujours les trois paquets et l'APK de recette). Le groupe porte
-# l'événement, pour qu'une exécution manuelle et un push vers main ne
-# s'annulent pas entre eux.
+# Une exécution remplacée est annulée : la suivante de la même branche et du même
+# événement la recouvre. Le groupe porte l'événement, pour qu'une exécution
+# manuelle et celle de la nuit ne s'annulent pas entre elles.
 concurrency:
   group: mobile-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -51,6 +54,9 @@ jobs:
     name: périmètre
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # nuit : commit de la dernière exécution planifiée réussie
     outputs:
       paquets: ${{ steps.choix.outputs.paquets }}
     steps:
@@ -58,7 +64,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # Pull request : le commit de fusion et ses parents suffisent. Sinon tout
+          # l'historique (merge-base avec origin/main, commit de la nuit précédente).
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
 
       - name: Tester le choix des paquets
         run: mobile/scripts/tester-choisir-paquets.sh
@@ -73,6 +81,9 @@ jobs:
         id: choix
         env:
           EVENEMENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [ "$EVENEMENT" = "pull_request" ]; then
@@ -83,9 +94,22 @@ jobs:
             echo "Fichiers changés par la PR :"
             printf '%s\n' "$fichiers"
             sortie="$(printf '%s\n' "$fichiers" | mobile/scripts/choisir-paquets.sh --fichiers)"
-          else
-            echo "Événement $EVENEMENT : tous les paquets."
+          elif [ "$EVENEMENT" = "schedule" ]; then
+            dernier="$(gh api "repos/${REPO}/actions/workflows/mobile.yml/runs?branch=main&event=schedule&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""')"
+            changement="$(infra/scripts/main-a-change.sh "$dernier" mobile .github/workflows/mobile.yml)"
+            echo "Dernière nuit réussie : ${dernier:-aucune} ; $changement"
+            case "$changement" in
+              changement=oui) sortie="$(mobile/scripts/choisir-paquets.sh --tout)" ;;
+              changement=non) sortie="$(printf 'paquets=[]\nios=false')" ;;
+              *) echo "::error::Réponse inattendue : $changement"; exit 1 ;;
+            esac
+          elif [ "$REF" = "refs/heads/main" ]; then
+            echo "Événement $EVENEMENT sur main : tous les paquets."
             sortie="$(mobile/scripts/choisir-paquets.sh --tout)"
+          else
+            echo "Événement $EVENEMENT sur $REF : paquets touchés par la branche."
+            sortie="$(mobile/scripts/choisir-paquets.sh --branche origin/main)"
           fi
           printf '%s\n' "$sortie"
           printf '%s\n' "$sortie" >>"$GITHUB_OUTPUT"
@@ -256,8 +280,8 @@ jobs:
           PACKAGE: ${{ matrix.package }}
         run: ../scripts/verifier-dossiers-plateforme.sh "$PACKAGE" "$PLATFORMS"
 
-  # APK « recette » (story L1-OPS-02a, partie 1) : sur push vers main seulement,
-  # après la réussite de l'analyse et des tests. Les deux apps Android sont
+  # APK « recette » (story L1-OPS-02a, partie 1) : sur main seulement (nuit ou
+  # workflow_dispatch), après la réussite de l'analyse et des tests. Les deux apps Android sont
   # compilées en débogage (clé de débogage générée par Android, aucune clé de
   # signature du projet) avec l'adresse de la recette, pour être installées sur
   # un vrai téléphone. Aucun secret : les adresses sont publiques. Rien ne
@@ -270,7 +294,9 @@ jobs:
   apk-recette:
     name: APK recette (${{ matrix.package }})
     needs: [verifier]
-    if: github.event_name == 'push' && needs.verifier.result == 'success'
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' && needs.verifier.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
