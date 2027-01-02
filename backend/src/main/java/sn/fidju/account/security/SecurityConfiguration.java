@@ -505,6 +505,9 @@ class SecurityConfiguration {
      */
     static final String[] REFUND_PATHS = {"/api/v1/payments/*/refunds", "/api/v1/refunds", "/api/v1/refunds/**"};
 
+    /** Issue d'un remboursement ({@code recordRefundOutcome}) : {@code x-roles: [SUPPORT]}. */
+    static final String REFUND_OUTCOME_PATH = "/api/v1/refunds/*/outcome";
+
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
 
@@ -747,6 +750,8 @@ class SecurityConfiguration {
                         // que soit la méthode (même principe que C57).
                         .requestMatchers(HttpMethod.POST, MOBILE_MONEY_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
+                        // Issue d'un remboursement (x-roles [SUPPORT]) : avant la règle générale des remboursements.
+                        .requestMatchers(HttpMethod.POST, REFUND_OUTCOME_PATH).hasRole(Role.SUPPORT.name())
                         // Remboursements (x-roles [SUPPORT, ADMIN]) : refus au filtre avant toute lecture.
                         .requestMatchers(REFUND_PATHS).hasAnyRole(Role.SUPPORT.name(), Role.ADMIN.name())
                         // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,

@@ -18,7 +18,8 @@ import sn.fidju.ride.RidePaymentUpdates;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Remboursement d'un paiement ({@code createRefund}, {@code listRefunds}, L1-PAY-03, contrat 3.37.0).
+ * Remboursement d'un paiement ({@code createRefund}, {@code listRefunds}, L1-PAY-03, contrat 3.37.0 ;
+ * {@code recordRefundOutcome}, contrat 3.38.0).
  *
  * <p>Trois temps pour un remboursement par le fournisseur : {@link #reserve} valide en base le remboursement
  * {@code PENDING} et sa réservation ; {@link #callProvider} appelle la passerelle hors de toute transaction, puis écrit
@@ -26,11 +27,13 @@ import sn.fidju.shared.IdGenerator;
  * course ni la remise de caisse ne changent (choix R4 A), et aucun message temps réel n'est émis ({@code websocket.md}).
  * Au passage à {@code SUCCEEDED}, la course porte le total remboursé et sa {@code revision} avance (L1-PAY-04).
  *
- * <p>Un remboursement {@code UNCONFIRMED} reste réservé : le renvoi de la demande par le cœur n'est pas réalisé, ni la
- * saisie de son issue (contrat à amender).
+ * <p>Un remboursement {@code UNCONFIRMED} reste réservé. {@link #recordOutcome} le fait sortir de cet état quand le
+ * support note l'issue. Le renvoi de la demande par le cœur n'est pas réalisé : rien ne renseigne encore
+ * {@code supportCheckRequiredAt}, et l'alerte {@code REFUND_UNCONFIRMED} n'est pas levée.
  *
- * <p>Journaux applicatifs : identifiants, montant, mode et statut ; jamais le motif, le détail ni une référence du
- * fournisseur. Le motif est recopié au journal d'audit à la création.
+ * <p>Journaux applicatifs : identifiants, montant, mode et statut ; jamais le motif, le détail, le commentaire ni une
+ * référence du fournisseur. Au journal d'audit, le motif est recopié à la création, le commentaire et la référence à la
+ * saisie de l'issue.
  */
 @Service
 class RefundService {
@@ -41,6 +44,8 @@ class RefundService {
     static final String REFUSED_CAUSE = "Remboursement refusé par Wave.";
 
     static final String NOT_SENT_CAUSE = "La demande n'est pas partie chez Wave.";
+
+    static final String SUPPORT_REPORTED_CAUSE = "Échec constaté par le support.";
 
     private final RidePaymentUpdates rides;
     private final PaymentRepository payments;
@@ -99,7 +104,11 @@ class RefundService {
                 actorUserId,
                 actorRole,
                 now,
-                manual ? now : null);
+                manual ? now : null,
+                null,
+                null,
+                null,
+                null);
         refunds.insert(refund);
         refunds.moveAmounts(payment.id(), manual ? refund.amountXof() : 0, manual ? 0 : refund.amountXof());
         refunds.journal(ids.newId(), refund, refund.reason(), actorUserId, actorRole, now);
@@ -144,6 +153,8 @@ class RefundService {
         lockedPayment(paymentId);
         StoredRefund current = refunds.findById(refundId).orElseThrow();
         if (current.status() != RefundStatus.PENDING && current.status() != RefundStatus.UNCONFIRMED) {
+            // Réponse arrivée après une autre issue (saisie du support comprise) : elle ne change rien.
+            log.info("Remboursement {} déjà {} : réponse du fournisseur sans effet.", refundId, current.status());
             return current;
         }
         Instant now = now();
@@ -163,14 +174,60 @@ class RefundService {
         if (next.status() == current.status()) {
             return next;
         }
-        if (next.status() == RefundStatus.SUCCEEDED) {
-            refunds.moveAmounts(paymentId, next.amountXof(), -next.amountXof());
-            publishSucceeded(next, now);
-        } else if (next.status() == RefundStatus.FAILED) {
-            refunds.moveAmounts(paymentId, 0, -next.amountXof());
-        }
+        applyConclusion(next, now);
         refunds.journal(ids.newId(), next, null, null, null, now);
         log.info("Remboursement {} du paiement {} : {}.", next.id(), paymentId, next.status());
+        return next;
+    }
+
+    /**
+     * Sortie de la réservation d'un remboursement qui vient de changer de statut : montant remboursé et
+     * {@link RefundSucceeded}, ou réservation libérée. Sans effet tant qu'il n'est pas conclu.
+     */
+    private void applyConclusion(StoredRefund refund, Instant now) {
+        if (refund.status() == RefundStatus.SUCCEEDED) {
+            refunds.moveAmounts(refund.paymentId(), refund.amountXof(), -refund.amountXof());
+            publishSucceeded(refund, now);
+        } else if (refund.status() == RefundStatus.FAILED) {
+            refunds.moveAmounts(refund.paymentId(), 0, -refund.amountXof());
+        }
+    }
+
+    /**
+     * Note l'issue constatée par le support auprès de Wave ({@code recordRefundOutcome}), course verrouillée comme pour
+     * une réponse du fournisseur : la première des deux qui arrive l'emporte. Aucun appel à Wave.
+     *
+     * @throws PaymentException {@code 404} remboursement inconnu, puis les refus de {@link RefundRules#checkOutcome}
+     */
+    @Transactional(propagation = Propagation.REQUIRED, noRollbackFor = PaymentException.class)
+    public StoredRefund recordOutcome(UUID actorUserId, String actorRole, RefundOutcomeOrder order) {
+        UUID paymentId = refunds.findById(order.refundId())
+                .orElseThrow(PaymentException::refundNotFound)
+                .paymentId();
+        lockedPayment(paymentId);
+        StoredRefund current = refunds.findById(order.refundId()).orElseThrow(PaymentException::refundNotFound);
+        RefundRules.checkOutcome(current, order);
+
+        Instant now = now();
+        boolean done = order.outcome() == RefundRecordedOutcome.SUCCEEDED;
+        StoredRefund next = current.recorded(
+                done ? RefundStatus.SUCCEEDED : RefundStatus.FAILED,
+                order.providerReference(),
+                done ? null : SUPPORT_REPORTED_CAUSE,
+                actorUserId,
+                actorRole,
+                order.comment(),
+                now);
+        refunds.saveOutcome(next);
+        applyConclusion(next, now);
+        refunds.journalOutcome(ids.newId(), next, current.unconfirmedReason());
+        log.info(
+                "Remboursement {} du paiement {} (course {}) : issue {} notée par le compte {}.",
+                next.id(),
+                paymentId,
+                next.rideId(),
+                next.status(),
+                actorUserId);
         return next;
     }
 
