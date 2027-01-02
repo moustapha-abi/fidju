@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.39.0
+  version: 3.42.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -50,7 +50,8 @@ info:
       d'accès du frontal la garde avec la route et l'heure, sans le corps de la requête (journaux
       techniques, registre T9). Seuils et fenêtres sont
       des paramètres de configuration serveur, sans valeur dans le contrat (question 51 de
-      `docs/api/README.md`) ; les appels avec jeton n'entrent pas dans ces limites.
+      `docs/api/README.md`) ; les appels avec jeton n'entrent pas dans ces limites (ils ont la
+      leur pour les codes promotionnels refusés de `createPriceEstimate`, depuis 3.42.0).
 
     `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, le
     compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
@@ -240,7 +241,7 @@ info:
     donne qu'une lecture limitée de la course (`getSharedRide`), pour 2 heures au plus. La réponse de
     `createRideShareLink`, jeton et `url` compris, est donc mémorisée avec sa clé d'idempotence
     (72 heures, ADR 0014) et réémise au rejeu ; c'est la seule copie du jeton en clair que garde le
-    cœur.
+    cœur, jusqu'à l'échéance du lien (`expiresAt`) seulement (voir `createRideShareLink`).
 
     **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
     `declineDispatchOffer`, `reportHeldDriverActions`). Pour ces opérations,
@@ -4438,6 +4439,43 @@ paths:
         `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
         hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
 
+        **Limite des codes refusés, par compte** (issue #818 ; décision du product owner titulaire
+        du 29 décembre 2026, « 3 essais par période de 15 minutes », précisée par les choix
+        « 876-1 B, 876-2 A » de la PR #876 ; depuis 3.42.0), contre les codes devinés par essais
+        répétés. Elle ne vaut que pour un appel avec un jeton et avec `promoCode` ; elle s'ajoute à
+        la limite des appels anonymes ci-dessous, qui ne la remplace pas.
+
+        - **Ce qui compte** : chaque code refusé à l'estimation (`422 PROMO_CODE_INVALID`, y compris
+          un code de moins de 6 caractères ou un code saisi alors que la saisie des codes est
+          fermée sur l'environnement, `422 PROMO_CODE_EXHAUSTED`,
+          `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`). Un code accepté ne compte pas (choix 876-1 B).
+          Ne comptent pas non plus : une estimation sans code, le rejeu d'une réponse mémorisée
+          avec la même clé d'idempotence, un refus `400` (code de plus de 30 caractères, code saisi
+          par le chauffeur, `customerPhone` absent pour l'opérateur), `401`, `403`,
+          `422 OUTSIDE_SERVICE_AREA` (zone contrôlée avant le code), un appel déjà refusé par la
+          limite, et les refus `PROMO_CODE_*` rendus à la création de la course.
+        - **Compte limité** : le compte appelant, sujet de son jeton. Pour le passager, son compte ;
+          pour l'opérateur, son propre compte, quel que soit `customerPhone` : 3 refus en
+          15 minutes pour l'ensemble des clients qu'il sert (choix 876-2 A).
+        - **Seuil et période** : au plus 3 refus par période glissante de 15 minutes. Ces deux
+          valeurs sont des paramètres de configuration serveur, réglés sur 3 et 15 minutes
+          (`FIDJU_PRICING_PROMO_CODES_MAX_ATTEMPTS`, `FIDJU_PRICING_PROMO_CODES_ATTEMPT_WINDOW`) ;
+          le client ne doit pas les supposer.
+        - **Refus** : dès que le compte a atteint le seuil sur la période, toute estimation avec
+          `promoCode` reçoit `429 RATE_LIMITED` avec `Retry-After`, **même pour un code valide** :
+          la limite est contrôlée avant la vérification du code, qui n'est pas faite, et rien n'est
+          enregistré. `Retry-After` donne, en secondes arrondies à la seconde supérieure (au moins
+          1), le temps avant que le plus ancien refus pris en compte sorte de la période glissante,
+          c'est-à-dire avant qu'un nouvel essai soit admis. Un appel refusé par la limite n'est pas
+          compté et ne prolonge pas l'attente. Une estimation sans code reste servie pendant ce
+          temps.
+        - **Idempotence** : la réponse `429` n'est jamais mémorisée avec la clé d'idempotence
+          (section « Idempotence ») ; renvoyée avec la même clé après le délai, la requête est
+          traitée de nouveau. Les refus `422` d'un code restent mémorisés comme toute erreur métier.
+        - Les essais d'un même compte sont traités l'un après l'autre et comptés en base, donc
+          communs à toutes les instances du cœur. Aucun journal ne contient le code saisi ni un
+          numéro.
+
         **Conservation** (ADR 0035, point 3 ; issue #121) : une estimation enregistrée est supprimée
         24 heures après `expiresAt`, et sa réponse mémorisée avec la clé d'idempotence 24 heures
         après sa création.
@@ -4474,7 +4512,9 @@ paths:
         **Avec un jeton** (`PASSENGER`, `OPERATOR`, `DRIVER`) : comportement inchangé.
         `Idempotency-Key` y reste obligatoire (absent : `400 IDEMPOTENCY_KEY_MISSING`), l'estimation
         est enregistrée, rattachée au compte appelant, et seule une estimation de ce compte est
-        reprise à la création de sa course.
+        reprise à la création de sa course. Ces appels n'entrent pas dans la limite des appels
+        anonymes ; avec `promoCode`, ils sont soumis à la limite des codes refusés par compte
+        (paragraphe « Limite des codes refusés, par compte » ci-dessus).
       security:
         - {}
         - bearerAuth: []
@@ -4505,7 +4545,33 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          description: |
+            `RATE_LIMITED`, avec `Retry-After`, dans deux cas (description de l'opération) :
+            appel anonyme au-delà de la limite par adresse IP ou globale ; appel avec un jeton et
+            avec `promoCode` d'un compte qui a atteint la limite des codes refusés (3 refus par
+            période glissante de 15 minutes, valeurs de configuration serveur ; depuis 3.42.0),
+            même pour un code valide. Jamais mémorisée avec la clé d'idempotence.
+          headers:
+            Retry-After:
+              description: |
+                Nombre de secondes avant de réessayer. Pour la limite des codes refusés : temps
+                avant que le plus ancien refus pris en compte sorte de la période, arrondi à la
+                seconde supérieure, au moins 1. Toujours présent.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://fidju.sn/problems/rate-limited
+                title: Trop de requêtes
+                status: 429
+                code: RATE_LIMITED
+                detail: "Trop d'essais de code promotionnel : réessayer plus tard."
+                instance: /api/v1/pricing/estimates
   /api/v1/admin/pricing/fare:
     put:
       tags: [pricing]
@@ -5466,8 +5532,14 @@ paths:
         **Sans réseau.** L'app ne garde ni la demande ni le numéro saisi et ne renvoie rien au retour
         du réseau : le passager réessaie (décision du 28 décembre 2026 ; exception à la règle « file
         locale et renvoi »). Une réponse perdue se réessaie avec la même `Idempotency-Key` et le même
-        corps : le cœur rend la réponse mémorisée (même lien, même `smsSent`) sans créer de second
-        lien ni renvoyer de SMS (section « Idempotence »).
+        corps : le cœur rend la réponse mémorisée (même lien jusqu'à `expiresAt`, même `smsSent`)
+        sans créer de second lien ni renvoyer de SMS (section « Idempotence »).
+
+        **Rejeu après l'échéance.** La réponse mémorisée de `createRideShareLink` garde le jeton et
+        l'`url` en clair jusqu'à `expiresAt` seulement. Ensuite, un rejeu rend le même code, le même
+        `expiresAt` et le même `smsSent`, mais `token` vaut la valeur fixe
+        `jeton-efface-lien-expire` et `url` porte cette valeur à la place du jeton ; ce lien n'ouvre
+        rien. La base est réécrite au plus tard à la passe suivante (une par minute par défaut).
 
         Restent ouverts (`docs/api/README.md`, questions 130 à 132, 134 et 135) : plafond, coût et
         texte du SMS, adresse de la page, sens exact de `smsSent`.
@@ -7777,7 +7849,7 @@ components:
         | `REFUND_PROVIDER_REFERENCE_REQUIRED` | 422 | Issue `SUCCEEDED` notée sans la référence du remboursement chez Wave (`recordRefundOutcome`, depuis 3.38.0) |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
         | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
-        | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération) |
+        | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération ; pour `createPriceEstimate` avec un jeton et `promoCode`, codes refusés au même compte, depuis 3.42.0) |
       enum:
         - VALIDATION_ERROR
         - IDEMPOTENCY_KEY_MISSING
@@ -11264,10 +11336,14 @@ components:
             Jeton opaque du lien (ADR 0015), repris dans `url` et dans le chemin de `getSharedRide`.
             Conservation : la table des liens n'en garde qu'un condensat, qui sert à retrouver le lien
             dans `getSharedRide`. Seule exception, la réponse de `createRideShareLink` est mémorisée
-            telle quelle, jeton et `url` en clair, avec la clé d'idempotence pendant 72 heures
-            (ADR 0014), pour rendre le même lien après une réponse perdue (règle « Aucun secret
-            mémorisé » de `info.description`, qui ne vise pas ce jeton). Un rejeu ne prolonge pas le
-            lien : une fois arrêté, il reste sans effet.
+            avec la clé d'idempotence pendant 72 heures (ADR 0014), pour rendre le même lien après une
+            réponse perdue (règle « Aucun secret mémorisé » de `info.description`, qui ne vise pas ce
+            jeton). Un rejeu ne prolonge pas le lien : une fois arrêté, il reste sans effet.
+            La réponse mémorisée de `createRideShareLink` garde le jeton et l'`url` en clair jusqu'à
+            `expiresAt` seulement. Ensuite, un rejeu rend le même code, le même `expiresAt` et le même
+            `smsSent`, mais `token` vaut la valeur fixe `jeton-efface-lien-expire` et `url` porte cette
+            valeur à la place du jeton ; ce lien n'ouvre rien. La base est réécrite au plus tard à la
+            passe suivante (une par minute par défaut).
         url:
           type: string
           format: uri

@@ -67,19 +67,28 @@ Le workflow `mobile.yml` pesait environ 86 % des minutes Actions (passager 13 mi
 | Captures `<date>-backoffice-*` et Markdown hors de `mobile/` | ignorés |
 | Autres fichiers hors de `mobile/` (contrat d'API, logo, autres captures) | `shared`, `passager`, `chauffeur` (par prudence) |
 
-Sur push vers `main` et en `workflow_dispatch` de « Mobile », les trois paquets sont toujours vérifiés (l'APK de recette en dépend). Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
+**Hors pull request** (issue #908) : une fusion sur `main` ne lance pas « Mobile ».
 
-Limite connue : des tests de `shared` lisent aussi `docs/api/openapi.yaml`, `docs/design/logo/` et `site/fonts/OFL.txt`, qui sont hors de `mobile/`. Le workflow ne se déclenche pas sur ces fichiers (filtre `paths` inchangé) ; ils sont vérifiés à la prochaine exécution sur `main` ou à la main.
+| Déclenchement | Paquets vérifiés | APK de recette |
+| --- | --- | --- |
+| Nuit (`schedule`, 02 h 37 UTC, `main`) | les trois si `mobile/` ou `mobile.yml` a changé depuis la dernière exécution planifiée réussie (`infra/scripts/main-a-change.sh`) ; sinon aucun, seul « périmètre » tourne | compilé puis publié si les paquets sont vérifiés |
+| `workflow_dispatch` sur `main` | les trois, toujours | compilé puis publié |
+| `workflow_dispatch` sur une autre branche | ceux que la branche touche depuis sa merge-base avec `origin/main`, selon le tableau ci-dessus (`choisir-paquets.sh --branche origin/main`) | non |
+
+Pour avoir un APK de recette sans attendre la nuit : `gh workflow run mobile.yml --ref main`. Après une exécution de nuit en échec, la suivante revérifie tout ce qui a changé depuis la dernière réussie. Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
+
+Limite connue : des tests de `shared` lisent aussi `docs/api/openapi.yaml`, `docs/design/logo/` et `site/fonts/OFL.txt`, qui sont hors de `mobile/`. Le workflow ne se déclenche pas sur ces fichiers (filtre `paths` inchangé, et la nuit ne regarde que `mobile/` et `mobile.yml`) ; ils sont vérifiés à la prochaine exécution complète sur `main` (nuit après un changement de `mobile/`, ou `workflow_dispatch` sur `main`).
 
 **Compilation iOS** (workflow « Mobile iOS ») :
 
 - **Pull request** : seulement si elle porte l'étiquette `ci-ios` **et** touche `mobile/passager/` ou `mobile/shared/` (hors Markdown), `.github/workflows/mobile.yml` ou `.github/workflows/mobile-ios.yml`. Sans l'étiquette, le contrôle `passager (iOS)` est sauté. Poser `ci-ios` après coup lance seulement « Mobile iOS » : « Mobile » n'est pas relancé. Toute autre étiquette ne lance ni n'annule aucune compilation.
-- **Push vers `main`** : toujours, dès que `mobile/`, `mobile.yml` ou `mobile-ios.yml` change.
+- **Fusion sur `main` et nuit** : jamais (issue #908).
+- **Avant une publication sur l'App Store** : la lancer à la main sur `main` et attendre sa réussite.
 - **À la main** : `gh workflow run mobile-ios.yml --ref <branche>`, ou onglet *Actions*, workflow « Mobile iOS », bouton *Run workflow* (possible une fois le fichier présent sur `main`). « Mobile » n'a plus d'entrée `ios` et ne compile jamais pour iOS.
 
 La compilation n'attend pas l'analyse ni les tests de « Mobile » : elle tourne en parallèle. La version de Flutter de `mobile-ios.yml` doit être celle de `mobile.yml`, sinon le job échoue. La sortie `ios=` de `choisir-paquets.sh` n'est plus lue par aucun workflow : les conditions ci-dessus viennent des filtres `paths` de `mobile-ios.yml`. Elle reste produite et vérifiée par `tester-choisir-paquets.sh`.
 
-**Exécutions remplacées** : dans chacun des deux workflows, une nouvelle poussée qui le déclenche annule son exécution précédente de la même branche ou de la même PR. Sur `main`, l'exécution suivante de « Mobile » vérifie toujours les trois paquets et l'APK de recette, et celle de « Mobile iOS » compile iOS. Une exécution manuelle et une poussée ne s'annulent pas entre elles.
+**Exécutions remplacées** : dans chacun des deux workflows, une nouvelle exécution du même événement et de la même branche (ou PR) annule la précédente. Une exécution manuelle, celle de la nuit et celle d'une pull request ne s'annulent pas entre elles.
 
 En local, avec Flutter 3.47.7, depuis la racine du dépôt (dossiers complets : dernier commit ; contenu conforme : arbre de travail, modifications non committées comprises) :
 
@@ -201,7 +210,7 @@ flutter analyze
 flutter test
 ```
 
-Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
+Ces contrôles se lancent avant toute poussée (`CLAUDE.md`, « Façon de travailler »). Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
 
 ### Fichiers générés
 
@@ -219,10 +228,10 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 | --- | --- | --- |
 | `passager-android.png` | passager | émulateur Android 14, téléphone (`pixel_6`), portrait |
 | `chauffeur-android.png` | chauffeur | émulateur Android 14, téléphone (`pixel_6`), portrait |
-| `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS |
+| `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS ; seulement avec l'entrée `ios` |
 
-- **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>`. Il se lance aussi seul sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles (la tâche macOS compte 10 fois sur le quota de minutes).
-- **Récupérer** : sur la page de l'exécution, section *Artifacts*, archive `captures-accueil` (les trois PNG), conservée 14 jours. Avec `gh` : `gh run download <identifiant de l'exécution> -n captures-accueil`. Les artefacts `capture-partielle-*` sont intermédiaires (1 jour). Si la tâche iOS échoue, `captures-accueil` contient quand même les captures Android.
+- **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>` (ajouter `-f ios=true` pour la capture iOS : macOS compte 10 fois sur le quota de minutes, ne la demander que si elle est nécessaire). Il se lance aussi seul, pour Android uniquement, sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles.
+- **Récupérer** : sur la page de l'exécution, section *Artifacts*, archive `captures-accueil` (les deux PNG Android, et le PNG iOS s'il a été demandé), conservée 14 jours. Avec `gh` : `gh run download <identifiant de l'exécution> -n captures-accueil`. Les artefacts `capture-partielle-*` sont intermédiaires (1 jour). Si la tâche iOS échoue, `captures-accueil` contient quand même les captures Android.
 - **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
 - La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
 
@@ -235,7 +244,7 @@ Le contrôle de la branche cible lit aussi ses règles de branche (rulesets). Su
 | Action | Ce que fait le workflow | Résultat sur la branche |
 | --- | --- | --- |
 | `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
-| `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+| `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux ; iOS sur macOS seulement avec `-f ios=true`) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
 | `captures-tests` | `scripts/captures-tests.sh` : dans `shared`, `passager` et `chauffeur`, `flutter pub get --enforce-lockfile`, `flutter gen-l10n`, puis `flutter test --dart-define=FIDJU_CAPTURE=true --update-goldens` sur chaque `test/**/*_captures_test.dart` | commit `docs(design): captures des golden tests pour <branche>` : les PNG modifiés ou nouveaux sous `docs/design/captures/` (le dossier est celui écrit par le test) |
 
 Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
@@ -253,10 +262,10 @@ Règles :
 - **Branches acceptées** : `lot*/…` et `tmp/…` seulement. `main`, toute branche protégée ou couverte par une règle de branche, et toute autre forme de nom sont refusées. Pas de poussée forcée : si la branche a avancé pendant l'exécution, la poussée est refusée, relancer.
 - **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
 - **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
-- **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
+- **`captures`** : Android seul par défaut. La tâche macOS (iOS), demandée par `-f ios=true`, est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
 - **`captures-tests`** : pour les écrans réels (golden tests, vraies polices et icônes), sans émulateur ; c'est l'action à utiliser quand l'écran n'est pas l'accueil `/`. Aucun fichier `*_captures_test.dart` : l'action réussit et le dit, sans rien committer. Un test en échec fait échouer l'action sans rien committer. Tout fichier modifié hors de `docs/design/captures/**/*.png` (un test qui écrit ailleurs, par exemple) fait aussi échouer l'étape sans rien committer. Un test de capture écrit donc son PNG sous `docs/design/captures/` (chemin relatif dans le test) et s'exécute sans option (`FIDJU_CAPTURE` absent) comme simple test de rendu dans la CI normale.
 - Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux tâches qui poussent.
-- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>` (qui ne compile pas pour iOS : ajouter `gh workflow run mobile-ios.yml --ref <branche>` au besoin), puis demander `@codex review` sur le nouveau commit de tête.
+- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>` (qui ne vérifie que les paquets touchés par la branche, une seule relance par commit de tête ; il ne compile pas pour iOS : ajouter `gh workflow run mobile-ios.yml --ref <branche>` au besoin), puis demander `@codex review` sur le nouveau commit de tête.
 - Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
 
 ## Client d'API (`mobile/shared/lib/src/api/`)

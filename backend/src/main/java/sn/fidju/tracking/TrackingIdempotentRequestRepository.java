@@ -33,6 +33,20 @@ class TrackingIdempotentRequestRepository {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, lockKey));
     }
 
+    /**
+     * Retire le passager des réponses mémorisées de {@code acknowledgeAlert} d'une alerte {@code SAFETY} détachée de son
+     * compte (L1-ACC-03) : {@code passenger}, et {@code raisedBy.userId} s'il était l'auteur.
+     */
+    void redactPassenger(UUID alertId) {
+        jdbc.update(
+                "UPDATE tracking_idempotent_requests SET response_body = (CASE"
+                        + " WHEN response_body::jsonb #>> '{raisedBy,role}' = 'PASSENGER'"
+                        + " THEN (response_body::jsonb - 'passenger') #- '{raisedBy,userId}'"
+                        + " ELSE response_body::jsonb - 'passenger' END)::text"
+                        + " WHERE operation = 'acknowledgeAlert' AND response_body::jsonb ->> 'id' = ?",
+                alertId.toString());
+    }
+
     Optional<StoredResponse> find(UUID callerId, UUID key) {
         return jdbc.query(
                         "SELECT request_hash, response_status, response_body FROM tracking_idempotent_requests"

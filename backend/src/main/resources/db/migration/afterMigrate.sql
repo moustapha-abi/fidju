@@ -293,10 +293,14 @@ $$;
 -- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V42 (test de
 -- migration arrêté à une version cible). Une migration qui renommerait ratings adapte ces lignes dans la même pull
 -- request.
+--
+-- Exception (L1-ACC-03, effacement à l'échéance d'un compte passager) : UPDATE des seules colonnes qui rattachent la
+-- note au compte et de son commentaire. La note, la course, le rôle de l'auteur et l'horodatage ne se réécrivent pas.
 DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".ratings') IS NOT NULL THEN
         REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ratings FROM fidju_app;
+        GRANT UPDATE (rater_user_id, target_user_id, comment) ON TABLE "${flyway:defaultSchema}".ratings TO fidju_app;
     END IF;
 END
 $$;
@@ -304,10 +308,12 @@ $$;
 -- Signalements après la course (L1-SAF-02, V49). Même règle que ratings : un signalement est écrit une fois et jamais
 -- modifié ; fidju_app garde SELECT, INSERT et DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Le retrait dépend de
 -- l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V49.
+-- Exception (L1-ACC-03) : UPDATE du seul auteur, détaché du compte passager effacé.
 DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".ride_reports') IS NOT NULL THEN
         REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_reports FROM fidju_app;
+        GRANT UPDATE (reporter_user_id) ON TABLE "${flyway:defaultSchema}".ride_reports TO fidju_app;
     END IF;
 END
 $$;

@@ -86,6 +86,7 @@ L'environnement GitHub `recette` existe. Il n'est accessible qu'à la branche `m
 5. **Commits** au format Conventional Commits, message en français : `feat(dispatch): proposition au chauffeur le plus proche`.
 6. **Pas de travail spéculatif** : ne rien construire qui ne soit pas dans une story du lot en cours.
 7. **Revue Codex avant la fusion** : voir la section suivante.
+8. **Minutes GitHub Actions** (issue #908) : avant toute poussée, lancer en local les contrôles du dossier touché (back-end : `./mvnw -q verify` ; back-office : `npm ci`, `npm run lint`, `npm test`, `npm run build` ; apps Flutter, si Flutter est disponible : `mobile/README.md`, « Vérifier avant une pull request »). Une seule poussée par tour de corrections. Au plus une relance manuelle (`workflow_dispatch`) par commit de tête. Quand Actions est en panne, jamais de relance horaire d'essai : vérifier seulement si une exécution démarre.
 
 ## Boucle de revue avec Codex
 

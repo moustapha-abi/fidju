@@ -41,6 +41,15 @@ class RideShareLinkPropertiesTests {
     }
 
     @Test
+    void aMissingZeroOrNegativeErasureIntervalStopsTheStartup() {
+        for (Duration interval : new Duration[] {null, Duration.ZERO, Duration.ofMinutes(-1)}) {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> new RideShareLinkErasureScheduleProperties(interval))
+                    .withMessageContaining("response-erasure-interval");
+        }
+    }
+
+    @Test
     void zeroLimitsAndDurationsStopTheStartup() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> new RideShareLinkProperties(Duration.ZERO, null, null, null, null));

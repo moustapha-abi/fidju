@@ -11,7 +11,13 @@ import {
 } from './payment.models';
 import { Uuid } from './fleet.models';
 import { PaymentMethod } from './ride.models';
-import { Refund, RefundCreate, RefundPage, RefundStatus } from './refund.models';
+import {
+  Refund,
+  RefundCreate,
+  RefundOutcomeRecord,
+  RefundPage,
+  RefundStatus,
+} from './refund.models';
 
 /**
  * Paramètres de `listUnpaidRides` utilisés par le back-office ; les valeurs absentes ne sont pas
@@ -93,6 +99,24 @@ export class PaymentApi {
   createRefund(paymentId: Uuid, body: RefundCreate, idempotencyKey: string): Observable<Refund> {
     return this.http.post<Refund>(
       `${API_BASE}/payments/${encodeURIComponent(paymentId)}/refunds`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
+  }
+
+  /**
+   * `recordRefundOutcome` : note l'issue d'un remboursement resté « à vérifier » après le dernier
+   * renvoi à Wave. SUPPORT seul (`x-roles`). La clé d'idempotence, facultative au contrat, est
+   * toujours envoyée : un renvoi avec la même clé n'enregistre jamais deux fois. Refus : `400`,
+   * `404`, `409 REFUND_OUTCOME_NOT_ALLOWED`, `422 REFUND_PROVIDER_REFERENCE_REQUIRED`.
+   */
+  recordRefundOutcome(
+    refundId: Uuid,
+    body: RefundOutcomeRecord,
+    idempotencyKey: string,
+  ): Observable<Refund> {
+    return this.http.post<Refund>(
+      `${API_BASE}/refunds/${encodeURIComponent(refundId)}/outcome`,
       body,
       { headers: idempotencyHeaders(idempotencyKey) },
     );

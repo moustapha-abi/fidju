@@ -60,6 +60,17 @@ public interface RidePaymentUpdates {
     void applyPaymentStatus(UUID rideId, PaymentMessage payment);
 
     /**
+     * Total des remboursements réussis d'un paiement ({@code Ride.refundedAmountXof}, L1-PAY-04, contrat 3.39.0),
+     * appelé dans la transaction qui fait passer un remboursement à {@code SUCCEEDED}. Appliqué seulement si {@code
+     * paymentId} est le paiement qui a fait passer la course à {@code PAYEE} : {@code revision} avance de 1, sans changer
+     * {@code version} ni le statut, sans ligne dans les événements de course et sans message temps réel. Un total déjà
+     * appliqué ne change rien. La course doit être verrouillée par l'appelant ({@link #lockForPayment}).
+     *
+     * @param refundedAmountXof nouveau total, et non le montant du seul remboursement
+     */
+    void applyRefundedAmount(UUID rideId, UUID paymentId, long refundedAmountXof);
+
+    /**
      * Course vue par le module {@code payment} : ce qu'il faut pour décider d'un encaissement. Aucune position ni donnée
      * personnelle.
      *

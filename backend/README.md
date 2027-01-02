@@ -135,6 +135,8 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V72__ride_share_links.sql` (L1-RID-04, issue #822 ; V71 est prise par une autre pull request) | `ride_share_links` | liens de partage du trajet : condensat SHA-256 du jeton, course (`ON DELETE CASCADE`), création et échéance ; ni jeton, ni numéro du proche ; `fidju_app` sans `UPDATE` ni `TRUNCATE` (`afterMigrate.sql`) |
 | `V75__promo_code_attempts.sql` (L1-PRC-02, partie 4, issue #818) | `promo_code_attempts` | codes promotionnels refusés : compte et heure, pour la limite par compte ; droits réduits par `afterMigrate.sql` |
 | `V76__driver_license_alerts.sql` (L1-DRV-03, issue #823) | `alerts` (colonne ajoutée) | alerte d'expiration du permis : `driver_document_id` et `due_date` obligatoires pour `DRIVER_LICENSE_EXPIRING`, réservés à ce type pour le premier ; une seule alerte non résolue par chauffeur (`alerts_driver_license_unresolved_driver_uk`) |
+| `V77__ride_share_link_token_retention_comments.sql` (L1-RID-04, issue #894 ; V75 (#876) et V76 (#892) sont prises par d'autres pull requests) | aucune (commentaires) | dit où le jeton d'un lien de partage est gardé en clair, et jusqu'à quand |
+| `V78__ride_refunded_amount.sql` (L1-PAY-04, issue #814 ; V76 et V77 sont prises par d'autres pull requests) | `rides` (colonne `refunded_amount_xof`) | total remboursé de la course, non nul seulement pour une course `PAYEE` et au plus égal au prix payé ; reprise des remboursements déjà réussis, révision avancée |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -154,6 +156,7 @@ Les tables `<module>_idempotent_requests` gardent, par appelant et par clé, la 
 
 - **Règle** : une ligne créée avant `maintenant - durée` (horloge du cœur, UTC) est supprimée ; une ligne créée exactement à la limite est gardée. Une durée nulle ou négative empêche le cœur de démarrer, avec un message qui nomme la propriété (format Spring des durées : `30d`, `P30D`, `24h`, `PT24H`).
 - **Effet** : après la suppression, un renvoi avec la même clé est traité comme une nouvelle requête.
+- **Lien de partage** (`createRideShareLink`, issue #894) : la réponse mémorisée porte le jeton et l'`url` en clair jusqu'à `expiresAt`. Ensuite, une passe (`sn.fidju.ride.RideShareLinkResponseErasure`, toutes les minutes par défaut) les remplace par la valeur fixe `jeton-efface-lien-expire` ; un rejeu reçu après l'échéance rend déjà cette valeur. La ligne reste 30 jours : un renvoi avec la même clé ne crée ni second lien ni second SMS.
 - **Mécanisme** : la requête, le calcul de la limite et le journal sont communs (`sn.fidju.shared.IdempotentResponsePurge`, simple classe sans état propre au module) ; chaque module déclare sa table, sa durée et sa tâche, sans que `shared` connaisse une table d'un module. La future table commune de #115 recevra sa propre déclaration.
 - **Journal** : nombre de lignes, table, limite et durée ; jamais une clé, un appelant ni le contenu d'une réponse.
 - **Droits** : suppression sous `fidju_app`, qui a `DELETE` sur ces tables (`roles-coeur.sh` ; `afterMigrate.sql` ne le retire pas).
@@ -839,7 +842,9 @@ Effacement à l'échéance (partie 4, `PassengerErasure`, migration `V73__accoun
 
 **Effets dans `notification`** : à la demande, `PassengerDeletionPushListener` (après validation de la transaction, repris en cas d'échec) supprime les installations push du compte ; un compte désactivé ne reçoit plus ni push ni SMS de course (contrôle à l'envoi) et ne peut plus enregistrer d'installation (`403 ACCOUNT_DISABLED`). À l'échéance, `NotificationPassengerDataEraser` supprime les lignes du compte de `push_devices` et de `notification_idempotent_requests`. Les registres d'envoi (`ride_push_notifications`, `ride_sms_notifications`, `receipt_sms_notifications`) ne portent ni compte, ni numéro, ni nom : ils sont gardés.
 
-**Verrou au démarrage** (`PassengerErasureLock`) : avec `erasure-enabled=true`, le cœur **refuse de démarrer** tant que `ride`, `safety` et `notification` n'ont pas chacun une implémentation de `PassengerDataEraser` (déclarée par `module()`), même si les deux durées sont vides ; le message du journal nomme les modules manquants. Seul `notification` a la sienne à ce jour (`NotificationPassengerDataEraser`) ; `ride` et `safety` manquent : l'interrupteur doit rester à `false` sur tous les environnements. Sans ce verrou, les courses, notes, alertes et jetons de notification resteraient rattachés à l'identifiant du compte effacé alors que la demande passerait `DATA_ERASED`. La pull request qui livre la dernière implémentation retire le verrou. Interrupteur fermé : aucun contrôle.
+**Effets dans `safety` à l'échéance** (`SafetyPassengerDataEraser`) : les notes, signalements et alertes restent pour leur propre durée, détachés du compte. Réponses mémorisées du passager supprimées ; notes données : auteur remplacé par un identifiant aléatoire, commentaire effacé, note gardée (moyenne du chauffeur inchangée) ; notes reçues du chauffeur : personne notée et commentaire effacés ; signalements du passager : auteur remplacé, description gardée ; alertes `SAFETY` (par `tracking`, `AlertRegistry.detachPassenger`) : passager et auteur passager détachés, quel que soit le statut ; dans les réponses mémorisées du chauffeur, passager retiré, commentaire de sa note et `targetUserId` mis à `null` ; dans les réponses mémorisées des accusés de réception, seuls le passager et `raisedBy.userId` (passager auteur) sont retirés, le commentaire d'accusé est gardé.
+
+**Verrou au démarrage** (`PassengerErasureLock`) : avec `erasure-enabled=true`, le cœur **refuse de démarrer** tant que `ride`, `safety` et `notification` n'ont pas chacun une implémentation de `PassengerDataEraser` (déclarée par `module()`), même si les deux durées sont vides ; le message du journal nomme les modules manquants. `notification` (`NotificationPassengerDataEraser`) et `safety` (`SafetyPassengerDataEraser`) ont la leur ; `ride` manque : l'interrupteur doit rester à `false` sur tous les environnements. Sans ce verrou, les courses, notes, alertes et jetons de notification resteraient rattachés à l'identifiant du compte effacé alors que la demande passerait `DATA_ERASED`. La pull request qui livre la dernière implémentation retire le verrou. Interrupteur fermé : aucun contrôle.
 
 | Propriété (`fidju.account.deletion`) | Variable d'environnement | Défaut | Rôle |
 | --- | --- | --- | --- |
@@ -1061,6 +1066,7 @@ Aucune réponse REST destinée à un jeton qui porte le rôle `DRIVER` (même av
 | Variable | Propriété | Valeur par défaut |
 | --- | --- | --- |
 | `FIDJU_RIDE_SHARE_LINK_VALIDITY` | `fidju.ride.share-link.validity` | `2h` (décision du 28 décembre 2026) |
+| `FIDJU_RIDE_SHARE_LINK_RESPONSE_ERASURE_INTERVAL` | `fidju.ride.share-link.response-erasure-interval` | `PT1M` (valeur technique) : pause entre deux retraits du jeton des réponses mémorisées des liens expirés ; nulle ou négative : le cœur refuse de démarrer |
 | `FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE` | `fidju.ride.share-link.url-template` | aucune ; `https://…` avec `{token}` une fois (question 134) |
 | `FIDJU_RIDE_SHARE_LINK_MAX_PER_RIDE` | `fidju.ride.share-link.max-links-per-ride` | aucune (question 130) |
 | `FIDJU_RIDE_SHARE_LINK_MAX_PER_PASSENGER` | `fidju.ride.share-link.max-links-per-passenger` | aucune (question 130) |
@@ -1239,6 +1245,8 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 | Variable | Rôle |
 | --- | --- |
 | `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
+
+Total remboursé de la course (L1-PAY-04, contrat 3.39.0, migration V78) : au passage à `SUCCEEDED`, dans la même transaction, `RidePaymentUpdates.applyRefundedAmount` porte sur la course le total remboursé du paiement qui l'a payée et fait avancer sa `revision`, sans transition ni message WebSocket. `Ride.refundedAmountXof` est servi au passager seulement. Le reçu (`getRideReceipt`) ne compte lui aussi que les remboursements de ce paiement.
 
 Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, alerte `REFUND_UNCONFIRMED`, notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
 

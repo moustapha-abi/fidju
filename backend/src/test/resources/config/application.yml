@@ -44,6 +44,10 @@ fidju:
       # par l'un d'eux traiterait les courses échues d'une autre classe de test (cause de #511). Les tests de
       # l'émission appellent emitDue() eux-mêmes.
       interval: P365D
+    share-link:
+      # Retrait du jeton des réponses mémorisées des liens expirés (issue #894) : la tâche planifiée ne passe pas pendant
+      # les tests (une passe par an), comme ci-dessus (causes de #650 et #511). Les tests appellent erase() eux-mêmes.
+      response-erasure-interval: P365D
   driver:
     license-expiry-check:
       # Vérification quotidienne des permis (L1-DRV-03) : désactivée pendant les tests, pour la même raison que celle des
