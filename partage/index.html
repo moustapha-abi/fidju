@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>{{web.titreDocument}}</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="pw-tete">
+    <img src="images/logo-fidju-entete.webp" srcset="images/logo-fidju-entete-2x.webp 2x" alt="{{web.logo}}" width="133" height="32">
+    <span>{{web.titre}}</span>
+  </header>
+  <main id="contenu">
+    <noscript><p class="pw-message">{{web.sansScript}}</p></noscript>
+  </main>
+  <p id="annonces" class="hors-ecran" role="status"></p>
+  <footer class="pw-pied">
+    <a href="https://fidju.sn/confidentialite.html" rel="noreferrer">{{web.confidentialite}}</a>
+  </footer>
+</body>
+</html>

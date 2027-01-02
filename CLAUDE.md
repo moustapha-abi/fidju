@@ -46,6 +46,7 @@ Une ressource encore attendue est notée dans l'issue concernée avec la personn
 | `docs/design/` | Charte, maquettes détaillées, prototype cliquable | `design` |
 | `tests/e2e/` | Scénarios de bout en bout (à créer) | `qa` |
 | `site/` | Site public `fidju.sn` publié par GitHub Pages (ADR 0029) : pages, feuille de style, police, politique de confidentialité | `design` (pages), `conformite` (texte de la politique), `devops` (publication, `.github/workflows/site.yml`) |
+| `partage/` | Page web du proche, ouverte par le lien de partage du trajet (L1-RID-04, ADR 0097), servie par le serveur OVHcloud sur un sous-domaine de `fidju.sn` | `backoffice` (page), `devops` (image, frontal, publication), `design` (relecture) |
 
 Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande explicitement.
 
