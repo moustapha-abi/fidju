@@ -1,0 +1,49 @@
+name: Page du proche
+
+# Vérifie la page du proche (partage/, ADR 0097) sur chaque pull request qui la touche :
+# installation reproductible, lint et types, tests, construction. Aucun secret, aucun déploiement.
+
+on:
+  pull_request:
+    paths:
+      - 'partage/**'
+      - '.github/workflows/partage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: partage-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    name: Lint, tests et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: partage
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Installer Node.js (LTS, même version majeure que le back-office)
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: partage/package-lock.json
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lint et types
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Construction de la page
+        run: npm run build
