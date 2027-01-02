@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.42.0
+  version: 3.44.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -3990,6 +3990,11 @@ paths:
           depuis 3.38.0) : `SUPPORT` seulement, qui vérifie auprès de Wave et note l'issue
           (`recordRefundOutcome` ; réponse du titulaire à la question 145, point (d), reprise dans
           l'issue #813).
+        - `PAYMENT_RECONCILIATION_REQUIRED` (paiement Wave mis en rapprochement, depuis 3.44.0 ;
+          question 155 de `docs/api/README.md`, tranchée B) : visibilité de `REFUND_UNCONFIRMED`,
+          par une seule règle (question 146, tranchée A le 2 janvier 2027) : `SUPPORT` seulement. L'administrateur
+          lit les paiements à rapprocher par `listPaymentsRequiringReconciliation` (question 152,
+          tranchée A), sans l'alerte.
 
         L'alerte `HELD_SAFETY_ALERT` (alerte de sécurité gardée sur le téléphone, depuis 3.29.0,
         ADR 0093 acceptée, question 107, option A) a la visibilité de `SAFETY`, par une seule
@@ -4053,7 +4058,8 @@ paths:
         des rôles `FLEET_MANAGER` et `ADMIN` ; une alerte `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` ou
         `HELD_DRIVER_ACTIONS` n'est visible que du rôle `FLEET_MANAGER` (ADR 0011 ; ADR 0014,
         arbitrage 3) ; une alerte `REFUND_UNCONFIRMED` n'est visible que du rôle `SUPPORT`
-        (depuis 3.38.0). Pour les autres rôles :
+        (depuis 3.38.0), comme une alerte `PAYMENT_RECONCILIATION_REQUIRED` (depuis 3.44.0, même
+        règle). Pour les autres rôles :
         `404 RESOURCE_NOT_FOUND`, pour ne pas révéler son existence.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
@@ -4083,9 +4089,17 @@ paths:
         par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et
         `HELD_DRIVER_ACTIONS` que par `FLEET_MANAGER` ; pour les autres rôles,
         `404 RESOURCE_NOT_FOUND` (comme `getAlert`). Une alerte `REFUND_UNCONFIRMED` (depuis
-        3.38.0), visible de `SUPPORT` seul, n'est accusée par personne : `404
-        RESOURCE_NOT_FOUND` pour tous les rôles de cette opération ; elle se ferme
-        d'elle-même quand le remboursement sort de `UNCONFIRMED`.
+        3.38.0), visible de `SUPPORT` seul, n'est accusée par personne : `403 FORBIDDEN` pour
+        `SUPPORT` (règle ci-dessous), `404 RESOURCE_NOT_FOUND` pour les autres rôles de cette
+        opération ; elle se ferme d'elle-même quand le remboursement sort de `UNCONFIRMED`.
+
+        **`SUPPORT`, pour la seule alerte `PAYMENT_RECONCILIATION_REQUIRED`** (depuis 3.44.0 ;
+        question 159 de `docs/api/README.md`, tranchée A le 2 janvier 2027) : `SUPPORT` entre
+        dans les rôles de cette opération pour accuser cette alerte, et seulement elle. Une alerte
+        d'un autre type que `SUPPORT` voit (`getAlert`) : `403 FORBIDDEN`, comme avant 3.44.0 (il
+        n'accuse aucune autre alerte) ; une alerte qu'il ne voit pas : `404 RESOURCE_NOT_FOUND`,
+        comme `getAlert`. Les autres rôles ne voient pas l'alerte
+        `PAYMENT_RECONCILIATION_REQUIRED` : `404 RESOURCE_NOT_FOUND`.
 
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
@@ -4096,7 +4110,8 @@ paths:
         `HELD_SAFETY_ALERT` (depuis 3.29.0) à l'arrivée de l'alerte `SAFETY` réelle seulement, que
         l'alerte soit accusée ou non (voir `AlertType`) ; `REFUND_UNCONFIRMED` (depuis 3.38.0)
         à la sortie du remboursement de `UNCONFIRMED`. Aucune escalade par SMS ne suit une alerte
-        `HELD_SAFETY_ALERT`.
+        `HELD_SAFETY_ALERT` ni `PAYMENT_RECONCILIATION_REQUIRED`. Cette dernière n'est jamais
+        fermée automatiquement (exception ci-dessous).
 
         **Exception, `HELD_DRIVER_ACTIONS`** (question 101 de `docs/api/README.md`, option B) :
         l'accusé de réception d'une alerte `OPEN` dont au moins une action a été supprimée à
@@ -4111,10 +4126,21 @@ paths:
         `null`) la passe à `ACKNOWLEDGED`, sans être exigé pour sa fermeture par l'alerte réelle.
         Accusée par `OPERATOR`, `FLEET_MANAGER` ou `ADMIN` ; `SUPPORT` la lit sans l'accuser.
 
+        **Exception, `PAYMENT_RECONCILIATION_REQUIRED`** (depuis 3.44.0 ; question 159 de
+        `docs/api/README.md`, tranchée A le 2 janvier 2027) : l'accusé du support passe
+        l'alerte `OPEN` directement à `RESOLVED` (`acknowledgedAt`, `acknowledgedBy`,
+        `acknowledgementComment` facultatif et `resolvedAt` renseignés, `ALERT_UPDATED` sur
+        `/topic/alerts/refunds`) : c'est la seule façon de la fermer. Le support l'accuse quand il a
+        traité le paiement (remboursé, ou rien à rembourser après rapprochement avec le relevé
+        Wave). Alerte déjà `RESOLVED` : `409 ALERT_ALREADY_ACKNOWLEDGED`. Aucune fermeture
+        automatique, ni par un remboursement réussi du paiement, ni par le temps. Fermer l'alerte
+        ne retire pas le paiement de `listPaymentsRequiringReconciliation` (registre sans sortie,
+        question 153, tranchée A).
+
         `OUT_OF_ZONE` n'est jamais
         fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
         alerte à la prochaine sortie du service (ADR 0063, décisions 2 et 4 ; voir `AlertType`).
-      x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
       requestBody:
@@ -6296,7 +6322,16 @@ paths:
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
         Un succès reçu pour un paiement déjà annulé (passage en espèces, ou déclaration par le QR
         fixe du marchand depuis 3.21.0, ADR 0082) ou expiré n'est jamais ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
-        rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
+        rapprochement par le support. Ce succès est appliqué à la course comme un succès reçu à
+        l'heure : une course encore `TERMINEE` (paiement expiré que rien n'a remplacé) passe
+        `PAYEE` par ce paiement, qui n'est alors pas à rembourser ; une course déjà `PAYEE` par un
+        autre règlement ne change pas, et ce double paiement présumé peut être remboursé
+        (`createRefund` ; voir `Payment.reconciliationRequiredAt`). Un succès annoncé
+        pour un autre montant ou une autre devise que le paiement n'est pas appliqué, mais le
+        paiement est aussi mis en rapprochement (un débit est possible). La mise en rapprochement
+        se lit dans `Payment.reconciliationRequiredAt` et la liste
+        `listPaymentsRequiringReconciliation` (depuis 3.44.0) ; la première ouvre l'alerte
+        `PAYMENT_RECONCILIATION_REQUIRED` du support (`AlertType`). Si l'API marchande
         Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
         remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.37.0) passe `SUCCEEDED` et
         son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
@@ -6432,6 +6467,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UnpaidRidePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/payments/reconciliation-required:
+    get:
+      tags: [payment]
+      operationId: listPaymentsRequiringReconciliation
+      summary: Paiements à rapprocher
+      description: |
+        Liste des paiements mis en rapprochement par le cœur (`Payment.reconciliationRequiredAt`
+        renseigné ; L1-PAY-02, depuis 3.44.0), pour le rapprochement avec le relevé Wave du
+        compte marchand et, s'il y a lieu, le remboursement (`createRefund`, L1-PAY-03). C'est le
+        signalement au back-office de L1-PAY-02 : « Étant donné une course déjà payée en espèces,
+        quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est
+        enregistré et la course est signalée au back-office pour remboursement ; elle n'est jamais
+        ignorée. » Les cas mis en rapprochement sont décrits dans
+        `Payment.reconciliationRequiredAt`. Tous ne sont pas à rembourser : un succès tardif qui a
+        trouvé la course encore `TERMINEE` (par exemple après une expiration) l'a payée et en est
+        l'unique règlement ; seul un double paiement présumé, sur une course déjà payée par un
+        autre règlement, relève du remboursement (ADR 0009).
+
+        **Contenu.** Chaque élément est l'objet `Payment` dans la vue de l'appelant, avec
+        `reconciliationRequiredAt`, `rideId`, `status`, `amountXof`, `providerReference`,
+        `refundedAmountXof` et `pendingRefundAmountXof`. Les autres paiements de la course (par
+        exemple l'encaissement en espèces qui l'a payée) se lisent par `listRidePayments`, la
+        course par `getRide`. Aucune donnée du compte Wave du passager (numéro, nom, solde) : le
+        cœur n'en conserve aucune.
+
+        **Tri** : `reconciliationRequiredAt` croissante (les plus anciens d'abord), puis `id`
+        croissant ; pagination par curseur sur ce couple. L'heure est celle de la première mise en
+        rapprochement et ne change plus (question 154 de `docs/api/README.md`, tranchée A) : un paiement ne
+        change pas de place d'une page à l'autre.
+
+        **Durée dans la liste** (question 153 de `docs/api/README.md`, tranchée A le
+        29 décembre 2026) : un paiement mis en rapprochement y reste, remboursé ou non. La liste
+        est un registre, sans état « rapproché » ni opération pour en sortir. Le support distingue
+        un paiement déjà remboursé (`refundedAmountXof` supérieur à 0) ou en cours de
+        remboursement (`pendingRefundAmountXof` supérieur à 0) d'un paiement encore à traiter.
+        Qui rapproche et à quelle fréquence (ADR 0081, question 3), et le sort d'un double
+        paiement présumé que le relevé ne confirme pas (question 80) ne sont pas fixés.
+
+        **Filtres** : `from` et `to` bornent `reconciliationRequiredAt` (borne basse incluse,
+        borne haute exclue), comme les autres listes du contrat.
+
+        **Signalement en direct** (question 155 de `docs/api/README.md`, tranchée B le
+        29 décembre 2026) : la première mise en rapprochement d'un paiement ouvre une alerte
+        `PAYMENT_RECONCILIATION_REQUIRED` pour le support, publiée sur `/topic/alerts/refunds`
+        (`docs/api/websocket.md`, section 3.9) et lue par `listAlerts` ; elle porte `paymentId`
+        et `rideId` seulement (voir `AlertType`). Elle se ferme par l'accusé du support
+        (`acknowledgeAlert` ; question 159, tranchée A le 2 janvier 2027), sans retirer le
+        paiement de cette liste. Aucun autre message WebSocket n'annonce une mise en
+        rapprochement.
+
+        **Rôles** (question 152, tranchée A le 29 décembre 2026) : `SUPPORT` et `ADMIN`,
+        les rôles qui remboursent (`createRefund`). Tout autre rôle : `403 FORBIDDEN`.
+
+        Hors de cette liste : les déclarations par le QR fixe du marchand, que le cœur ne met
+        jamais en rapprochement (liste de rapprochement des déclarations : question 85), et les
+        notifications de Wave qui ne désignent aucun paiement connu (question 158).
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de paiements à rapprocher.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6882,10 +6992,10 @@ paths:
         saisie ; l'écran du back-office envoie toujours la clé. Sans clé, une seconde saisie sur
         le même remboursement reçoit `409 REFUND_OUTCOME_NOT_ALLOWED`.
 
-        **Rôle** : `SUPPORT` seul, celui que nomme la réponse du titulaire ; ouverture à `ADMIN`,
-        double validation et délai maximal de saisie : non fixés, questions 146 et 147 de
-        `docs/api/README.md` (le contrat applique l'option la plus restreinte : un seul rôle,
-        une seule saisie, sans délai).
+        **Rôle** : `SUPPORT` seul, celui que nomme la réponse du titulaire ; pas d'ouverture à
+        `ADMIN` (question 146 de `docs/api/README.md`, tranchée A le 2 janvier 2027) ; double
+        validation et délai maximal de saisie : non fixés, question 147 (le contrat applique
+        l'option la plus restreinte : une seule saisie, sans délai).
       x-roles: [SUPPORT]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -10159,8 +10269,9 @@ components:
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement. Tolérance jamais saisie (`404 DRIVER_SETTINGS_NOT_SET`) : effet non décidé, question ouverte 120 du README du contrat (`openShift`) | `driver` |
         | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Une `SAFETY_ALERT` comptée dans `heldActions` ouvre en plus une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) ; la règle de fermeture de l'une ne change pas celle de l'autre | `tracking` |
         | `HELD_SAFETY_ALERT` | Alerte de sécurité gardée sur le téléphone d'un tricycle pour un chauffeur déconnecté (depuis 3.29.0 ; ADR 0093, acceptée le 27 décembre 2026 ; issue #783), signalée par `reportHeldDriverActions` ; visibilité de `SAFETY`, par une seule règle (question 107, option A) : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN`, diffusée sur `/topic/alerts`. Une alerte est **en cours** tant qu'elle n'est pas résolue et que `heldSafetyOutcome` vaut `null` ; elle est **en attente d'accusé** quand elle a l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` sans être résolue. Au plus une alerte en cours par téléphone et par chauffeur (les alertes en attente d'accusé n'entrent pas dans cette limite) : créée (`OPEN`) par le premier signalement appliqué dont `heldActions` compte au moins une `SAFETY_ALERT` pour ce chauffeur, quand aucune alerte en cours n'existe pour ce couple ; mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ce nombre ou `oldestHeldSafetyAlertAt`. Un signalement plus ancien que le dernier appliqué pour ce téléphone ne l'ouvre ni ne la change. Porte `driver`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions` réduit à l'entrée `SAFETY_ALERT`, `heldSince` (d'après `oldestHeldSafetyAlertAt`, `null` si le téléphone ne l'a pas envoyé), `heldExpiresAt` (`heldSince` plus 72 heures, ou `null`) et, une fois son issue connue, `heldSafetyOutcome` et `safetyAlertId` ; `tabletId`, `shiftId`, `rideId`, `position`, `positionRecordedAt`, `passenger`, `raisedBy`, `expiredActions` et `escalatedBySmsAt` valent `null`. Jamais de contenu, de course, de position, de donnée du passager ni d'autre type d'action. À l'ouverture, le cœur ne cherche pas si une `SAFETY_ALERT` comptée correspond à une alerte `SAFETY` déjà reçue (le signalement ne porte rien qui les relie) : une alerte gardée qui double une alerte déjà reçue, après une réponse perdue, est ouverte puis fermée par le rejeu (cas 2). **Issue d'une alerte en cours**, au premier des cas suivants. **Alerte réelle arrivée, fermeture automatique** (`RESOLVED`, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; seule issue qui ferme d'elle-même) : (1) création d'une alerte `SAFETY` déclenchée par ce chauffeur (`raisedBy.role` `DRIVER`) depuis ce téléphone (règle « Tablette appelante »), après l'ouverture de l'alerte gardée : issue `SAFETY_ALERT_RECEIVED`, `safetyAlertId` renseigné, `ALERT_RAISED` de l'alerte `SAFETY` publié avant l'`ALERT_UPDATED` de la fermeture ; (2) rejeu idempotent de `triggerSafetyAlert` par ce chauffeur depuis ce téléphone, dont la clé a déjà reçu un succès (`201`) : aucune alerte `SAFETY` n'est créée, l'alerte gardée en cours pour ce couple est fermée avant l'envoi de la réponse rejouée, quelle que soit l'heure de création de l'alerte rendue, avec l'issue `SAFETY_ALERT_RECEIVED` et `safetyAlertId` de l'alerte rendue (réponse perdue : le téléphone la comptait encore comme gardée) ; le rejeu d'un refus mémorisé ne ferme rien. **Alerte perdue, accusé exigé** (question 104 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B ; même mécanique que l'option B de la question 101 pour `HELD_DRIVER_ACTIONS`) : (3) signalement appliqué qui ne compte plus de `SAFETY_ALERT` gardée pour ce chauffeur (chauffeur absent ou sans cette entrée) : issue `EXPIRED_ON_PHONE` si ce signalement compte une suppression nouvelle de `SAFETY_ALERT` (excédent de `expiredActionTotals`), `NO_LONGER_HELD` sinon. L'alerte ne se ferme pas : elle passe en attente d'accusé (`ALERT_UPDATED`), et `heldActions`, `heldSince` et `heldExpiresAt` gardent leurs dernières valeurs (ce qui a été perdu). Alerte `OPEN` : elle reste `OPEN`, et l'accusé de réception (`acknowledgeAlert`) la passe directement à `RESOLVED`. Alerte déjà `ACKNOWLEDGED` (accusée pendant qu'elle était gardée, donc sans que la perte ait été vue) : elle passe à `RESOLVED` avec cette issue, et le cœur crée une nouvelle alerte `OPEN` en attente d'accusé, avec le même chauffeur, le même véhicule, les mêmes `heldActions`, `heldSince` et `heldExpiresAt` et la même issue ; l'`ALERT_RAISED` de la nouvelle part avant l'`ALERT_UPDATED` de l'ancienne, et l'accusé de la nouvelle la passe directement à `RESOLVED`. Le téléphone ne retire une action qu'après la réponse du cœur : après un rejeu, le signalement qui ne compte plus l'alerte ne trouve aucune alerte gardée en cours, et l'issue reste `SAFETY_ALERT_RECEIVED`. **Alerte en attente d'accusé** : son issue est acquise, seul l'accusé la change. L'arrivée ensuite d'une alerte `SAFETY` réelle de ce chauffeur depuis ce téléphone (création ou rejeu réussi) ne la ferme pas et ne change pas son issue : rien ne relie l'alerte réelle à l'alerte perdue, qui peut en être une autre ; elle n'agit que sur l'alerte en cours du couple, s'il y en a une. Un signalement qui compte de nouveau une `SAFETY_ALERT` gardée ouvre une nouvelle alerte en cours et ne touche pas à l'alerte en attente : plusieurs alertes en attente d'accusé peuvent exister pour un même couple, chacune à accuser. Chaque issue et chaque fermeture sont journalisées, avec le cœur, le téléphone ou l'auteur de l'accusé. L'accusé d'une alerte en cours la passe à `ACKNOWLEDGED` et n'est pas exigé pour sa fermeture par l'alerte réelle ; aucune escalade par SMS. Une alerte `RESOLVED` n'est jamais rouverte : un signalement qui compte de nouveau une `SAFETY_ALERT` gardée crée une nouvelle alerte (par exemple, deux alertes gardées dont une seule est arrivée). Ni la fermeture du service, ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Renvoi refusé après la course, escalade, téléphone révoqué et doublure d'une alerte déjà reçue : questions 105, 106, 108 et 109 de `docs/api/README.md` | `tracking` |
-        | `REFUND_UNCONFIRMED` | Remboursement Wave resté « à vérifier » (`UNCONFIRMED`) après le dernier renvoi par le cœur (L1-PAY-03 ; réponse du product owner titulaire à la question 145, point (d), 29 décembre 2026, reprise dans l'issue #813 ; depuis 3.38.0). Visible de `SUPPORT` seulement (question 146), diffusée sur `/topic/alerts/refunds` seulement (`websocket.md`, section 3.9), jamais sur `/topic/alerts`. Une alerte par remboursement, créée (`OPEN`) quand le cœur renseigne `Refund.supportCheckRequiredAt`. Porte `refundId` et `rideId` ; `vehicle`, `driver`, `shiftId`, `position`, `positionRecordedAt`, `raisedBy`, `passenger` et tous les champs propres aux autres types valent `null`. Jamais le numéro du passager, ni une donnée de son compte Wave, ni un montant, ni le motif du remboursement. **Fermeture automatique** (`RESOLVED`, `ALERT_UPDATED`) dès que le remboursement sort de `UNCONFIRMED` : issue notée par le support (`recordRefundOutcome`), ou réponse tardive de Wave ; journalisée avec son auteur (agent du support ou cœur). Jamais rouverte. Aucun accusé de réception : `acknowledgeAlert` n'est pas ouvert à `SUPPORT`, et les rôles qui l'appellent ne voient pas cette alerte (`404 RESOURCE_NOT_FOUND`). Aucune escalade par SMS | `payment` |
-      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS, HELD_SAFETY_ALERT, REFUND_UNCONFIRMED]
+        | `REFUND_UNCONFIRMED` | Remboursement Wave resté « à vérifier » (`UNCONFIRMED`) après le dernier renvoi par le cœur (L1-PAY-03 ; réponse du product owner titulaire à la question 145, point (d), 29 décembre 2026, reprise dans l'issue #813 ; depuis 3.38.0). Visible de `SUPPORT` seulement (question 146), diffusée sur `/topic/alerts/refunds` seulement (`websocket.md`, section 3.9), jamais sur `/topic/alerts`. Une alerte par remboursement, créée (`OPEN`) quand le cœur renseigne `Refund.supportCheckRequiredAt`. Porte `refundId` et `rideId` ; `vehicle`, `driver`, `shiftId`, `position`, `positionRecordedAt`, `raisedBy`, `passenger` et tous les champs propres aux autres types valent `null`. Jamais le numéro du passager, ni une donnée de son compte Wave, ni un montant, ni le motif du remboursement. **Fermeture automatique** (`RESOLVED`, `ALERT_UPDATED`) dès que le remboursement sort de `UNCONFIRMED` : issue notée par le support (`recordRefundOutcome`), ou réponse tardive de Wave ; journalisée avec son auteur (agent du support ou cœur). Jamais rouverte. Aucun accusé de réception : `SUPPORT` reçoit `403 FORBIDDEN` de `acknowledgeAlert` pour ce type, et les autres rôles qui l'appellent ne voient pas cette alerte (`404 RESOURCE_NOT_FOUND`). Aucune escalade par SMS | `payment` |
+        | `PAYMENT_RECONCILIATION_REQUIRED` | Paiement Wave mis en rapprochement par le cœur (L1-PAY-02 ; question 155 de `docs/api/README.md`, tranchée B le 29 décembre 2026 ; depuis 3.44.0) : signalement en direct au support de ce que liste `listPaymentsRequiringReconciliation`. Visibilité et destination de `REFUND_UNCONFIRMED`, par une seule règle (question 146, tranchée A le 2 janvier 2027) : `SUPPORT` seulement, diffusée sur `/topic/alerts/refunds` seulement (`websocket.md`, section 3.9), jamais sur `/topic/alerts` ; tout changement de la visibilité de `REFUND_UNCONFIRMED` s'applique à elle. **Création** : une alerte par paiement, créée (`OPEN`) dans la transaction où le cœur pose `Payment.reconciliationRequiredAt` pour la première fois (question 154, tranchée A), publiée après sa validation ; une mise en rapprochement suivante du même paiement n'en crée pas d'autre et ne la change pas. Créée pour tout paiement marqué, qu'il soit à rembourser ou non (cas décrits dans `Payment.reconciliationRequiredAt`). Porte `paymentId` et `rideId` ; `refundId`, `vehicle`, `driver`, `shiftId`, `position`, `positionRecordedAt`, `raisedBy`, `passenger` et tous les champs propres aux autres types valent `null`. Jamais le numéro du passager, ni une donnée de son compte Wave, ni un montant, ni la cause de la mise en rapprochement (question 156) : le support relit le paiement par `getPayment` et les autres paiements de la course par `listRidePayments`. **Fermeture** (question 159 de `docs/api/README.md`, tranchée A le 2 janvier 2027) : par l'accusé du support seulement (`acknowledgeAlert`), qui la passe directement de `OPEN` à `RESOLVED`, avec son auteur et son commentaire facultatif ; jamais automatique, ni au remboursement du paiement ; jamais rouverte. Fermer l'alerte ne retire pas le paiement de la liste à rapprocher (question 153, tranchée A). Aucune escalade par SMS | `payment` |
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS, HELD_SAFETY_ALERT, REFUND_UNCONFIRMED, PAYMENT_RECONCILIATION_REQUIRED]
     HeldSafetyAlertOutcome:
       type: string
       description: |
@@ -10178,7 +10289,7 @@ components:
       enum: [SAFETY_ALERT_RECEIVED, EXPIRED_ON_PHONE, NO_LONGER_HELD]
     AlertStatus:
       type: string
-      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` (depuis 3.28.0, question 101, option B) et `HELD_SAFETY_ALERT` (depuis 3.29.0, question 104, option B) seulement, par l''accusé de réception ; voir `acknowledgeAlert` pour les cas de fermeture.'
+      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` (depuis 3.28.0, question 101, option B), `HELD_SAFETY_ALERT` (depuis 3.29.0, question 104, option B) et `PAYMENT_RECONCILIATION_REQUIRED` (depuis 3.44.0, question 159, tranchée A le 2 janvier 2027) seulement, par l''accusé de réception ; voir `acknowledgeAlert` pour les cas de fermeture.'
       enum: [OPEN, ACKNOWLEDGED, RESOLVED]
     Alert:
       type: object
@@ -10206,6 +10317,10 @@ components:
           type: [string, 'null']
           format: uuid
           description: Remboursement à vérifier, pour une alerte `REFUND_UNCONFIRMED` (`getRefund`) ; `null` pour les autres types (depuis 3.38.0).
+        paymentId:
+          type: [string, 'null']
+          format: uuid
+          description: Paiement mis en rapprochement, pour une alerte `PAYMENT_RECONCILIATION_REQUIRED` (`getPayment`) ; `null` pour les autres types (depuis 3.44.0).
         shiftId:
           type: [string, 'null']
           format: uuid
@@ -10240,6 +10355,12 @@ components:
             - type: 'null'
         acknowledgementComment:
           type: [string, 'null']
+          description: |
+            Commentaire saisi avec l'accusé (`AlertAcknowledgement.comment`) ; `null` sans
+            commentaire. Pour une alerte `PAYMENT_RECONCILIATION_REQUIRED` (depuis 3.44.0) : lu par
+            le support seulement, comme l'alerte elle-même. Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money (numéro,
+            nom, solde), ni information sur sa vie privée ; seule la référence de la transaction
+            chez Wave est admise comme identifiant.
         resolvedAt:
           type: [string, 'null']
           format: date-time
@@ -10330,6 +10451,12 @@ components:
         comment:
           type: string
           maxLength: 1000
+          description: |
+            Commentaire facultatif de l'accusé, rendu par `Alert.acknowledgementComment`. Pour une
+            alerte `PAYMENT_RECONCILIATION_REQUIRED` (depuis 3.44.0) : lu par le support seulement.
+            Ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money (numéro,
+            nom, solde), ni information sur sa vie privée ; seule la référence de la transaction
+            chez Wave est admise comme identifiant.
     AlertPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -11515,7 +11642,10 @@ components:
 
         Un paiement passe de `PENDING` à l'un des autres statuts. Ensuite, seule une confirmation
         tardive du fournisseur fait passer un paiement mobile `CANCELLED` ou `EXPIRED` à
-        `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser.
+        `SUCCEEDED` ; il est alors mis en rapprochement pour le support
+        (`Payment.reconciliationRequiredAt`, `listPaymentsRequiringReconciliation`, depuis 3.44.0).
+        Il paie la course si elle est encore `TERMINEE` ; il n'est à rembourser que si un autre
+        règlement l'a déjà payée.
         Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`,
         `pendingRefundAmountXof`).
         Chaque modification fait avancer `Payment.revision`. Une nouvelle tentative crée un
@@ -11558,7 +11688,9 @@ components:
             à sa création : jamais une séquence globale. Il augmente strictement à chaque
             modification enregistrée du paiement, quel que soit son statut : changement de statut,
             y compris la confirmation tardive par le fournisseur d'un paiement déjà `CANCELLED` ou
-            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), remboursement demandé, réussi
+            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), première mise en
+            rapprochement sans changement de statut (`reconciliationRequiredAt`, depuis 3.44.0),
+            remboursement demandé, réussi
             ou refusé qui modifie `pendingRefundAmountXof` ou `refundedAmountXof`. Il est
             indépendant de `Ride.revision`.
             Le client ne compare que l'ordre : un état de paiement remplace l'état connu du même
@@ -11671,6 +11803,85 @@ components:
         failureReason:
           type: [string, 'null']
           description: Motif lisible d'échec, sans donnée sensible.
+        reconciliationRequiredAt:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: |
+            Heure (UTC, horloge du serveur) à laquelle le cœur a mis ce paiement en rapprochement
+            pour le support (L1-PAY-02 ; ADR 0009 ; ADR 0082, décision 2 ; depuis 3.44.0) ; `null`
+            pour un paiement jamais mis en rapprochement. En lecture seule : aucune opération du
+            contrat ne la pose, ne la change ni ne l'efface.
+
+            **Quand le cœur la pose**, sur la notification serveur de Wave (`receiveWaveWebhook`),
+            pour un paiement Wave en ligne (`channel` à `ONLINE_CHECKOUT`) :
+            - succès confirmé pour un paiement sorti de l'attente (`CANCELLED`, `EXPIRED`) : le
+              paiement passe `SUCCEEDED` et est marqué, que ce succès paie la course ou non. Le
+              cœur le traite comme un succès reçu à l'heure : les autres paiements Wave encore
+              `PENDING` de la course passent `CANCELLED` ; si la course est encore `TERMINEE`, elle
+              passe `PAYEE` par ce paiement, avec `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED`
+              (`docs/api/websocket.md`, section 3.4) ; si elle est déjà `PAYEE` par un autre
+              règlement, elle ne change pas. Un paiement `CANCELLED` l'a été
+              par l'encaissement en espèces ou la déclaration par le QR fixe du marchand qui a payé
+              la course, ou par le succès d'une autre session Wave de la même course : sa
+              confirmation trouve donc la course déjà `PAYEE` ; c'est le cas « course déjà payée
+              en espèces » de L1-PAY-02. Un paiement `EXPIRED` trouve la course encore `TERMINEE`
+              si rien ne l'a réglée depuis l'expiration (sa confirmation la paie alors), ou déjà
+              `PAYEE` si un encaissement en espèces, une déclaration par le QR fixe ou une
+              nouvelle session Wave l'a réglée entre-temps. Le cœur marque aussi un paiement
+              `FAILED` confirmé ensuite, avec le même effet sur la course (toute confirmation d'un
+              paiement qui n'est plus `PENDING`), passage que `PaymentStatus` ne prévoit pas
+              encore (question 157 de `docs/api/README.md`) ;
+            - succès confirmé pour un paiement encore `PENDING` dont la course n'a pas pu passer
+              `PAYEE` (course déjà payée par un autre paiement) : le paiement passe `SUCCEEDED` ;
+            - succès annoncé pour un autre montant ou une autre devise que le paiement : rien n'est
+              appliqué (statut, course et montant inchangés), mais un débit est possible.
+
+            Un paiement `SUCCEEDED` qui porte cette heure n'est donc pas toujours à rembourser. La
+            marque ne dit pas lequel des cas suivants s'applique (question 156 de
+            `docs/api/README.md`) ; les autres paiements de la course se lisent par
+            `listRidePayments` :
+            - **succès tardif qui a payé la course** (course encore `TERMINEE` à sa confirmation) :
+              c'est l'unique règlement de la course, pas un double paiement ; la marque signale
+              seulement une confirmation reçue hors de l'attente, à vérifier dans le relevé Wave
+              du compte marchand. Le rembourser laisserait la course sans règlement ;
+            - **double paiement présumé** (course déjà `PAYEE` par un autre règlement à sa
+              confirmation) : son remboursement dépend de ce qui a payé la course :
+              - après une déclaration par le QR fixe du marchand, il n'intervient qu'après un
+                rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction
+                par le QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`) ;
+                il est fait hors plateforme et consigné par `createRefund` en `mode: MANUAL`
+                (ADR 0082, décision 2) ;
+              - après un encaissement en espèces ou un autre paiement Wave, il suit L1-PAY-03
+                (`createRefund` ; ADR 0009) ;
+            - **paiement réglé à l'heure puis visé par une notification à un autre montant** : pas
+              un double paiement non plus (question 156).
+
+            Un paiement d'un autre statut qui la porte est
+            un succès annoncé à un autre montant, qui ne se rembourse pas par `createRefund`
+            (`409 REFUND_NOT_ALLOWED`). Le sort d'un double paiement présumé que le relevé ne
+            confirme pas n'est pas fixé (question 80 de `docs/api/README.md`).
+
+            **Première mise en rapprochement** (question 154 de `docs/api/README.md`, tranchée A
+            le 29 décembre 2026) : l'heure est celle de la première mise en rapprochement ; une
+            cause suivante sur le même paiement (par exemple un succès au bon montant après un
+            succès annoncé à un autre montant) ne la change pas. Sa pose fait avancer `revision`,
+            comme toute modification enregistrée du paiement ; elle n'émet aucun message sur le
+            sujet de la course (`docs/api/websocket.md`, section 3.4). Elle ouvre, dans la même
+            transaction, l'alerte `PAYMENT_RECONCILIATION_REQUIRED` du support (question 155,
+            tranchée B ; `AlertType`), publiée sur `/topic/alerts/refunds` après validation ; une
+            cause suivante n'ouvre pas d'autre alerte.
+
+            **Rôles** (question 152 de `docs/api/README.md`, tranchée A le 29 décembre 2026) :
+            rendu seulement au support (`SUPPORT`) et à l'administrateur (`ADMIN`), les
+            rôles qui remboursent (`createRefund`), quelle que soit l'opération qui rend le
+            paiement (`getPayment`, `listRidePayments`, `lastPayment` de `listUnpaidRides`,
+            `listPaymentsRequiringReconciliation`). Absent pour le passager (`PASSENGER`), le
+            chauffeur (`DRIVER`), l'opérateur (`OPERATOR`) et le gestionnaire de flotte
+            (`FLEET_MANAGER`), et de l'objet `data.payment` de tout message WebSocket, quel que soit
+            l'abonné. Le client traite un champ absent comme `null` ; son absence dans un message
+            n'efface pas la valeur reçue par REST pour le même paiement. Le champ ne porte aucune
+            donnée du compte Wave du passager.
         recordedBy:
           oneOf:
             - $ref: '#/components/schemas/Actor'
