@@ -1079,7 +1079,7 @@ Aucune réponse REST destinée à un jeton qui porte le rôle `DRIVER` (même av
 - Après `TERMINEE` ou `ANNULEE` : statut seul pendant `fidju.ride.share-link.after-ride-end` (`FIDJU_RIDE_SHARE_LINK_AFTER_RIDE_END`, `15m`), dans la limite de `expiresAt`. Le passage à `PAYEE` ne relance pas ce délai.
 - Lien inconnu, expiré, arrêté, ou passager qui a demandé la suppression de son compte : même `404 SHARE_LINK_NOT_FOUND`. Un jeton d'accès valide présenté : `403`. Toute autre méthode sur ce chemin : refusée.
 - Limite par adresse IP, **valeurs non décidées** : `FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_LIMIT` et `FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_WINDOW`, valeurs d'essai dans le seul profil `dev`. Sans les deux, la route est **fermée** (`429 RATE_LIMITED` sans `Retry-After`).
-- Journaux : `SharedRideTokenMaskingFilter`, premier filtre, remplace le jeton par `masque` dans le chemin ; la sécurité, Spring MVC et les réponses d'erreur ne voient que ce chemin. Le masquage au frontal reste à faire côté `infra` (ADR 0097). Ne pas activer le journal d'accès de Tomcat sans le masquer : il lit la requête d'origine.
+- Journaux : `SharedRideTokenMaskingFilter`, premier filtre, remplace le jeton par `masque` dans le chemin, y compris quand le préfixe est écrit autrement (encodé ; règle commune `sn.fidju.shared.SharedRidePath`) ; la sécurité, Spring MVC et les réponses d'erreur ne voient que ce chemin. Le masquage au frontal reste à faire côté `infra` (ADR 0097). Ne pas activer le journal d'accès de Tomcat sans le masquer : il lit la requête d'origine.
 
 ## Module Sécurité (`sn.fidju.safety`)
 

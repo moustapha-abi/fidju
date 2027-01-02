@@ -11,6 +11,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -261,20 +262,12 @@ class SharedRideApiIntegrationTests {
     void theTokenNeverReachesTheLogs(CapturedOutput output) throws Exception {
         String token = link(insertRide("EN_COURSE", true, UUID.randomUUID()), now.plus(Duration.ofHours(1)));
         String unknown = newToken();
-        Logger web = (Logger) LoggerFactory.getLogger("org.springframework.web");
-        Logger security = (Logger) LoggerFactory.getLogger("org.springframework.security");
-        Level webLevel = web.getLevel();
-        Level securityLevel = security.getLevel();
-        try {
-            web.setLevel(Level.TRACE);
-            security.setLevel(Level.TRACE);
+
+        traced(() -> {
             read(token).andExpect(status().isOk());
             read(unknown).andExpect(status().isNotFound());
             mvc.perform(request(HttpMethod.POST, path(token))).andExpect(status().isUnauthorized());
-        } finally {
-            web.setLevel(webLevel);
-            security.setLevel(securityLevel);
-        }
+        });
 
         assertThat(output.getAll())
                 .contains("/api/v1/shared-rides/masque")
@@ -282,7 +275,57 @@ class SharedRideApiIntegrationTests {
                 .doesNotContain(unknown);
     }
 
+    /** Un préfixe encodé désigne la même route pour la sécurité : le jeton y est masqué de la même façon. */
+    @Test
+    void anEncodedPrefixIsMaskedToo(CapturedOutput output) throws Exception {
+        String token = link(insertRide("RECHERCHE", false, UUID.randomUUID()), now.plus(Duration.ofHours(1)));
+        String unknown = newToken();
+        String encoded = "/api/v1/shared-r%69des/";
+
+        traced(() -> {
+            mvc.perform(get(URI.create(encoded + token))).andExpect(status().isOk());
+            mvc.perform(get(URI.create(encoded + unknown)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.instance").value(encoded + "masque"));
+            mvc.perform(request(HttpMethod.POST, URI.create(encoded + token)))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.instance").value(encoded + "masque"));
+        });
+
+        assertThat(output.getAll())
+                .contains(encoded + "masque")
+                .doesNotContain(token)
+                .doesNotContain(unknown);
+    }
+
     // ---------------------------------------------------------------- outils
+
+    /**
+     * Appels faits avec les journaux du web et de la sécurité au niveau {@code TRACE}, rétabli ensuite. Avec MockMvc, la
+     * servlet de Spring journalise sous sa propre classe ({@code TestDispatcherServlet}), qui écrit le chemin demandé.
+     */
+    private static void traced(Calls calls) throws Exception {
+        Logger web = (Logger) LoggerFactory.getLogger("org.springframework.web");
+        Logger security = (Logger) LoggerFactory.getLogger("org.springframework.security");
+        Logger servlet = (Logger) LoggerFactory.getLogger("org.springframework.test.web.servlet");
+        Level servletLevel = servlet.getLevel();
+        Level webLevel = web.getLevel();
+        Level securityLevel = security.getLevel();
+        try {
+            web.setLevel(Level.TRACE);
+            security.setLevel(Level.TRACE);
+            servlet.setLevel(Level.TRACE);
+            calls.run();
+        } finally {
+            web.setLevel(webLevel);
+            security.setLevel(securityLevel);
+            servlet.setLevel(servletLevel);
+        }
+    }
+
+    private interface Calls {
+        void run() throws Exception;
+    }
 
     private ResultActions read(String token) throws Exception {
         return mvc.perform(get(path(token)));

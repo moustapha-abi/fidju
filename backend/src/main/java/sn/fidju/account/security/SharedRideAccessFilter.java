@@ -14,13 +14,15 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import sn.fidju.shared.SharedRidePath;
 
 /**
  * Admission des appels à {@code getSharedRide} (route publique, {@code GET /api/v1/shared-rides/{shareToken}}) : limite
  * par adresse IP, en mémoire, avant toute lecture en base. Jeton d'accès valide présenté : {@code 403 FORBIDDEN}
  * ({@code x-roles} vide). Limite non configurée : {@code 429 RATE_LIMITED} sans {@code Retry-After}. Seuil dépassé :
  * {@code 429 RATE_LIMITED} avec {@code Retry-After}. L'adresse est celle que voit le proxy inverse de confiance ; elle
- * n'est ni journalisée ni gardée au-delà de la fenêtre. Le chemin reçu ici ne porte plus le jeton de partage.
+ * n'est ni journalisée ni gardée au-delà de la fenêtre. Le chemin reçu ici ne porte plus le jeton de partage. Le chemin
+ * est reconnu par la même règle que le masquage ({@link SharedRidePath}), encodé compris : compté et admis de même.
  */
 final class SharedRideAccessFilter extends OncePerRequestFilter {
 
@@ -28,8 +30,6 @@ final class SharedRideAccessFilter extends OncePerRequestFilter {
 
     /** Motif de la règle d'autorisation : un seul segment après le préfixe. */
     static final String PATH = "/api/v1/shared-rides/*";
-
-    private static final String PREFIX = "/api/v1/shared-rides/";
 
     /** Attribut posé quand l'appel a passé ce filtre ; exigé par la règle d'autorisation du chemin. */
     static final String ADMITTED = SharedRideAccessFilter.class.getName() + ".ADMITTED";
@@ -77,7 +77,7 @@ final class SharedRideAccessFilter extends OncePerRequestFilter {
 
     private static boolean isSharedRide(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        String start = request.getContextPath() + PREFIX;
-        return uri.startsWith(start) && uri.length() > start.length() && uri.indexOf('/', start.length()) < 0;
+        int start = SharedRidePath.tokenStart(uri, request.getContextPath());
+        return start >= 0 && uri.indexOf('/', start) < 0;
     }
 }
