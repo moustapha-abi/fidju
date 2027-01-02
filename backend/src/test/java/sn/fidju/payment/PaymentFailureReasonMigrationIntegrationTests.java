@@ -50,6 +50,7 @@ class PaymentFailureReasonMigrationIntegrationTests {
             UUID refused;
             UUID notSent;
             UUID reported;
+            UUID unknownText;
             try {
                 JdbcTemplate seed = new JdbcTemplate(seeding);
                 // Sans courses ni services : clés étrangères ignorées, contraintes CHECK maintenues.
@@ -62,6 +63,7 @@ class PaymentFailureReasonMigrationIntegrationTests {
                 refused = refund(seed, succeeded, "Remboursement refusé par Wave.", false);
                 notSent = refund(seed, succeeded, "La demande n'est pas partie chez Wave.", false);
                 reported = refund(seed, succeeded, "SUPPORT_REPORTED", true);
+                unknownText = refund(seed, succeeded, "Texte inconnu fictif.", false);
             } finally {
                 seeding.destroy();
             }
@@ -75,9 +77,16 @@ class PaymentFailureReasonMigrationIntegrationTests {
             assertThat(cause(migration, "payments", unknown)).isEqualTo("PROVIDER_ERROR");
             assertThat(cause(migration, "payments", without)).isEqualTo("PROVIDER_ERROR");
             assertThat(cause(migration, "payments", succeeded)).isNull();
+            // Révision avancée de un sur les seuls paiements dont la cause change (semés à 2).
+            assertThat(revision(migration, named)).isEqualTo(3);
+            assertThat(revision(migration, generic)).isEqualTo(3);
+            assertThat(revision(migration, unknown)).isEqualTo(3);
+            assertThat(revision(migration, without)).isEqualTo(3);
+            assertThat(revision(migration, succeeded)).isEqualTo(2);
             assertThat(cause(migration, "payment_refunds", refused)).isEqualTo("PROVIDER_DECLINED");
             assertThat(cause(migration, "payment_refunds", notSent)).isEqualTo("NOT_SENT");
             assertThat(cause(migration, "payment_refunds", reported)).isEqualTo("SUPPORT_REPORTED");
+            assertThat(cause(migration, "payment_refunds", unknownText)).isEqualTo("PROVIDER_DECLINED");
 
             assertViolates(migration, "UPDATE fidju.payments SET failure_reason = 'insufficient-funds' WHERE id = ?",
                     named, "payments_failure_reason_value_ck");
@@ -134,6 +143,10 @@ class PaymentFailureReasonMigrationIntegrationTests {
 
     private static String cause(JdbcTemplate jdbc, String table, UUID id) {
         return jdbc.queryForObject("SELECT failure_reason FROM fidju." + table + " WHERE id = ?", String.class, id);
+    }
+
+    private static Long revision(JdbcTemplate jdbc, UUID payment) {
+        return jdbc.queryForObject("SELECT revision FROM fidju.payments WHERE id = ?", Long.class, payment);
     }
 
     private static void assertViolates(JdbcTemplate jdbc, String sql, UUID id, String constraint) {

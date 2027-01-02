@@ -5,22 +5,29 @@
 --
 -- 1. Table payments : le code brut de Wave gardé jusqu'ici est remplacé par la cause normalisée. Un refus que Wave nomme
 --    donne PROVIDER_DECLINED ; tout autre paiement FAILED, sans cause comprise, donne PROVIDER_ERROR ; hors FAILED, la
---    cause est effacée. La révision du paiement ne change pas : aucun client ne lit ce champ.
+--    cause est effacée. La révision avance de un sur les seuls paiements dont la cause change : le contrat veut que
+--    Payment.revision augmente strictement à chaque modification enregistrée du paiement.
 -- 2. Table payment_refunds : les textes fixés par le cœur deviennent des codes.
 -- 3. La base n'admet plus que ces codes, et exige la cause d'un paiement FAILED (celle d'un remboursement l'est depuis
 --    V74).
 --
 -- La table payment_wave_webhook_events n'a jamais eu de colonne pour ce code. Le journal d'audit des remboursements
--- (payment_refund_journal) n'est pas réécrit.
+-- (payment_refund_journal) n'est pas réécrit : seul le commentaire de sa colonne cause est posé.
 
-UPDATE payments
-SET failure_reason = CASE
-        WHEN status <> 'FAILED' THEN NULL
-        WHEN failure_reason IN ('blocked-account', 'cross-border-payment-not-allowed', 'customer-age-restricted',
-            'insufficient-funds', 'kyb-limits-exceeded', 'payer-mobile-mismatch') THEN 'PROVIDER_DECLINED'
-        ELSE 'PROVIDER_ERROR'
-    END
-WHERE status = 'FAILED' OR failure_reason IS NOT NULL;
+UPDATE payments AS payment
+SET failure_reason = normalised.failure_reason,
+    revision = payment.revision + 1
+FROM (
+    SELECT id,
+        CASE
+            WHEN status <> 'FAILED' THEN NULL
+            WHEN failure_reason IN ('blocked-account', 'cross-border-payment-not-allowed', 'customer-age-restricted',
+                'insufficient-funds', 'kyb-limits-exceeded', 'payer-mobile-mismatch') THEN 'PROVIDER_DECLINED'
+            ELSE 'PROVIDER_ERROR'
+        END AS failure_reason
+    FROM payments
+) AS normalised
+WHERE payment.id = normalised.id AND payment.failure_reason IS DISTINCT FROM normalised.failure_reason;
 
 UPDATE payment_refunds
 SET failure_reason = CASE
@@ -44,3 +51,6 @@ COMMENT ON COLUMN payments.failure_reason IS
     'Cause normalisée de l''échec (PaymentFailureReason) : jamais le code du fournisseur.';
 COMMENT ON COLUMN payment_refunds.failure_reason IS
     'Cause normalisée de l''échec (RefundFailureReason) : jamais la réponse du fournisseur.';
+COMMENT ON COLUMN payment_refund_journal.cause IS
+    'Avant V83 : texte français fixé par le cœur (SUPPORT_REPORTED pour une issue notée par le support) ; depuis V83 :'
+    ' code RefundFailureReason. Ligne « à vérifier », avant comme depuis : nom RefundUnconfirmedReason.';
