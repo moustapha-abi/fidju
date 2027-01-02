@@ -18,6 +18,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxLinksPerRide nombre maximal de liens créés pour une course pendant {@code limitWindow}
  * @param maxLinksPerPassenger nombre maximal de liens créés par un passager pendant {@code limitWindow}
  * @param limitWindow fenêtre glissante des deux plafonds
+ * @param afterRideEnd durée pendant laquelle un lien rend encore le statut après le passage de la course à
+ *     {@code TERMINEE} ou à {@code ANNULEE} (15 minutes, décidées)
  */
 @ConfigurationProperties("fidju.ride.share-link")
 record RideShareLinkProperties(
@@ -25,7 +27,8 @@ record RideShareLinkProperties(
         String urlTemplate,
         Integer maxLinksPerRide,
         Integer maxLinksPerPassenger,
-        Duration limitWindow) {
+        Duration limitWindow,
+        @DefaultValue("15m") Duration afterRideEnd) {
 
     static final String TOKEN_PLACEHOLDER = "{token}";
 
@@ -33,6 +36,7 @@ record RideShareLinkProperties(
 
     RideShareLinkProperties {
         requirePositive(validity, "validity");
+        requirePositive(afterRideEnd, "after-ride-end");
         urlTemplate = urlTemplate == null || urlTemplate.isBlank() ? null : urlTemplate.strip();
         if (urlTemplate != null) {
             int first = urlTemplate.indexOf(TOKEN_PLACEHOLDER);

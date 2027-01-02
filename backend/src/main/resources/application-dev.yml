@@ -24,6 +24,10 @@ fidju:
       per-ip-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_PER_IP_WINDOW:1m}
       global-limit: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_LIMIT:300}
       global-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_WINDOW:1m}
+    # Suivi d'une course partagée (getSharedRide) : valeurs d'essai, non décidées.
+    shared-ride:
+      per-ip-limit: ${FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_LIMIT:30}
+      per-ip-window: ${FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_WINDOW:1m}
     landmarks:
       per-ip-limit: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_LIMIT:30}
       per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:1m}

@@ -72,6 +72,12 @@ final class ProblemResponses implements AuthenticationEntryPoint, AccessDeniedHa
                 "Trop de requêtes sans compte : réessayer après le délai indiqué par Retry-After.");
     }
 
+    /** {@code 429 RATE_LIMITED} sans {@code Retry-After} : {@code getSharedRide} sans limite configurée. */
+    void sharedRideClosed(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(request, response, HttpStatus.TOO_MANY_REQUESTS, "rate-limited", "Trop de requêtes", "RATE_LIMITED",
+                "Le suivi partagé n'est pas encore ouvert.");
+    }
+
     /** Refus {@code 403 ACCOUNT_DISABLED} du jeton d'un compte désactivé ({@link DisabledAccountFilter}). */
     void accountDisabled(HttpServletRequest request, HttpServletResponse response) throws IOException {
         write(request, response, HttpStatus.FORBIDDEN, "account-disabled", "Compte désactivé", "ACCOUNT_DISABLED",

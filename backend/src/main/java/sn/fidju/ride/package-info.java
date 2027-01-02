@@ -100,8 +100,11 @@
  *
  * <p>Partage du trajet (L1-RID-04, partie 1 ; issue #822) : {@code POST /api/v1/rides/{rideId}/share-links}
  * ({@code createRideShareLink}, table {@code ride_share_links}, V72). Le SMS au proche passe par la SPI
- * {@link sn.fidju.ride.RideShareLinkSms}, que {@code notification} implémente. Pas encore : {@code getSharedRide}, arrêt
- * 15 minutes après la fin de la course, arrêt à la suppression du compte.
+ * {@link sn.fidju.ride.RideShareLinkSms}, que {@code notification} implémente. Suivi public par le lien :
+ * {@code GET /api/v1/shared-rides/{shareToken}} ({@code getSharedRide}), sans jeton d'accès ; arrêt à {@code expiresAt},
+ * 15 minutes après {@code TERMINEE} ou {@code ANNULEE}, et dès la demande de suppression du compte du passager
+ * ({@link sn.fidju.account.PassengerDeletionRequests}) ; position du service de la course lue par
+ * {@link sn.fidju.tracking.PositionQueries} ; jeton retiré du chemin avant tout journal.
  *
  * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur

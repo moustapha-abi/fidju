@@ -80,6 +80,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       chemin exact, sous sa propre limite par adresse IP ({@link PassengerLoginAccessFilter}, indépendante de celle de
  *       {@code requestOtp}) ; fermée ({@code 401}, code non consommé) tant que cette limite n'est pas configurée ou
  *       qu'aucune clé de signature du ticket n'est réglée (aucun émetteur de jetons du passager) ;
+ *   <li>{@code GET /api/v1/shared-rides/{shareToken}} ({@code getSharedRide}, route publique, L1-RID-04) : ouverte sans
+ *       jeton, en {@code GET} sur un seul segment, sous la limite par adresse IP de {@link SharedRideAccessFilter} ;
+ *       fermée ({@code 429}) tant que cette limite n'est pas configurée ; toute autre méthode sur ce chemin est refusée ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -199,7 +202,8 @@ import sn.fidju.fleet.TabletDirectory;
     FidjuSecurityProperties.class,
     AnonymousAccessProperties.class,
     OtpRequestAccessProperties.class,
-    PassengerLoginAccessProperties.class
+    PassengerLoginAccessProperties.class,
+    SharedRideAccessProperties.class
 })
 class SecurityConfiguration {
 
@@ -602,7 +606,9 @@ class SecurityConfiguration {
             DeletionReplayAccess deletionReplays,
             AnonymousAccess anonymousAccess,
             OtpRequestAccess otpRequestAccess,
-            PassengerLoginAccess passengerLoginAccess)
+            PassengerLoginAccess passengerLoginAccess,
+            SharedRideAccessProperties sharedRideAccess,
+            Clock clock)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -637,6 +643,12 @@ class SecurityConfiguration {
                         // valeur configurée, et sans clé de signature du ticket).
                         .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
                         .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
+                        // getSharedRide (x-roles [], security [] : route publique, tag ride) : en GET, un seul segment,
+                        // sous la limite par adresse de SharedRideAccessFilter ; toute autre méthode est refusée.
+                        .requestMatchers(HttpMethod.GET, SharedRideAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(SharedRideAccessFilter.ADMITTED))
+                        .requestMatchers(SharedRideAccessFilter.PATH)
+                        .denyAll()
                         // Notification de Wave : Wave n'a pas de jeton, la signature HMAC fait foi.
                         .requestMatchers(HttpMethod.POST, WAVE_WEBHOOK_PATH).access(withoutTokenOnly())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
@@ -808,6 +820,10 @@ class SecurityConfiguration {
                 .addFilterAfter(
                         new PassengerLoginAccessFilter(passengerLoginAccess, problemResponses),
                         OtpRequestAccessFilter.class)
+                // getSharedRide : limite par adresse IP propre, route fermée tant qu'elle n'est pas configurée.
+                .addFilterAfter(
+                        new SharedRideAccessFilter(sharedRideAccess, clock, problemResponses),
+                        PassengerLoginAccessFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)

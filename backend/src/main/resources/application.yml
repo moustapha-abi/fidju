@@ -392,6 +392,11 @@ fidju:
     request-otp:
       per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:}
       per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:}
+    # getSharedRide (route publique, suivi d'une course partagée) : limite par adresse IP. AUCUNE VALEUR DÉCIDÉE. Sans les
+    # deux valeurs, la route reste FERMÉE : 429 RATE_LIMITED sans Retry-After. Valeurs d'essai dans le seul profil dev.
+    shared-ride:
+      per-ip-limit: ${FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_SHARED_RIDE_PER_IP_WINDOW:}
     # verifyOtp (route publique) : limite par adresse IP seulement, refus compris, avec son propre compteur (aucun lien
     # avec celui de requestOtp). AUCUNE VALEUR DÉCIDÉE : question ouverte au product owner (issue #671 ; l'ADR 0078 ne fixe
     # que requestOtp). Aucune valeur dans ce dépôt, profil dev compris. Sans les deux
@@ -441,6 +446,8 @@ fidju:
     # décidés, aucune valeur ; tant qu'un seul manque, createRideShareLink répond 429 RATE_LIMITED.
     share-link:
       validity: ${FIDJU_RIDE_SHARE_LINK_VALIDITY:2h}
+      # Après TERMINEE ou ANNULEE, le lien ne rend plus que le statut pendant cette durée (décidée), puis s'arrête.
+      after-ride-end: ${FIDJU_RIDE_SHARE_LINK_AFTER_RIDE_END:15m}
       # Pause entre deux retraits du jeton des réponses mémorisées des liens expirés (issue #894). Valeur technique.
       response-erasure-interval: ${FIDJU_RIDE_SHARE_LINK_RESPONSE_ERASURE_INTERVAL:PT1M}
       url-template: ${FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE:}
