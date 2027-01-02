@@ -3,8 +3,9 @@ name: APK recette
 # Publication des APK de recette sur https://recette.fidju.sn/apk/ (issue #433, partie 2 ;
 # canal A retenu par l'ADR 0072, décision 4 ; documentation : infra/docs/diffusion-apk-recette.md).
 #
-# Déclenchement : à la fin du workflow « Mobile » sur main (push, jamais une pull request), s'il a
-# réussi. Les APK sont ceux de l'exécution qui vient de finir : artefacts fidju-passager-recette.apk
+# Déclenchement : à la fin du workflow « Mobile » sur main (exécution de nuit ou workflow_dispatch,
+# jamais une pull request ; issue #908), s'il a réussi. Une nuit sans changement ne compile rien : le
+# job « disponible » ne trouve pas d'APK et rien n'est publié. Les APK sont ceux de l'exécution qui vient de finir : artefacts fidju-passager-recette.apk
 # et fidju-chauffeur-recette.apk du job apk-recette (compilation de débogage, aucun secret dedans).
 # Rien n'est compilé ici, et rien ne vient d'ailleurs que de cette exécution sur main.
 #
@@ -59,16 +60,50 @@ env:
   FIDJU_BUILD_TOOLS_VERSION: "35.0.0"
 
 jobs:
+  # L'exécution « Mobile » a-t-elle compilé des APK ? La nuit, elle réussit sans rien compiler quand
+  # main n'a pas changé. Aucun APK : rien à signer ni à publier. Un seul des deux : « publier »
+  # échoue, comme avant. Lecture impossible : échec.
+  disponible:
+    name: APK de l'exécution Mobile
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # liste des artefacts de l'exécution « Mobile »
+    outputs:
+      apk: ${{ steps.liste.outputs.apk }}
+    steps:
+      - name: Chercher les APK
+        id: liste
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          noms="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?per_page=100" --jq '.artifacts[].name')"
+          if grep -Eq '^fidju-(passager|chauffeur)-recette\.apk$' <<<"$noms"; then
+            echo "apk=oui" >>"$GITHUB_OUTPUT"
+          else
+            echo "apk=non" >>"$GITHUB_OUTPUT"
+            echo "Aucun APK dans cette exécution « Mobile » (main inchangé) : rien à publier." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   # Re-signature de l'APK chauffeur par la clé stable de recette. Les secrets ne sont lus que par
   # l'étape de signature ; le job ne publie rien : il dépose l'APK signé en artefact intermédiaire
   # (nom hors du motif fidju-*-recette.apk, conservé un jour), que « publier » contrôle de nouveau.
   signature:
     name: Signer l'APK chauffeur (clé de recette)
+    needs: [disponible]
     # Mêmes gardes que « publier », plus l'interrupteur : variable de dépôt non vide.
     if: >-
+      needs.disponible.outputs.apk == 'oui' &&
       vars.SIGNATURE_RECETTE_CERT_SHA256 != '' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
@@ -138,15 +173,17 @@ jobs:
 
   publier:
     name: Publier les APK sur /apk/
-    needs: [signature]
+    needs: [disponible, signature]
     # « signature » est sautée tant que la variable n'est pas renseignée : « publier » tourne alors
     # (comportement d'avant). Elle ne tourne jamais si la signature a échoué ou a été annulée.
-    # Exécution de main seulement, après un push (pas une pull request), du dépôt lui-même, réussie.
+    # Exécution de main seulement, de nuit ou à la main (pas une pull request), du dépôt lui-même,
+    # réussie, avec des APK.
     if: >-
       !cancelled() &&
+      needs.disponible.outputs.apk == 'oui' &&
       (needs.signature.result == 'success' || needs.signature.result == 'skipped') &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04

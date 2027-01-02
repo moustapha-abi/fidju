@@ -2,24 +2,25 @@ name: Back-end
 
 # Compile et teste le cœur Spring Boot (backend/) sur chaque pull request
 # qui touche le back-end ou ce workflow (story L0-04, issue #40).
+# Fusion sur main : rien (issue #908). La nuit (schedule), une vérification de
+# main, sautée si backend/ et ce workflow n'ont pas changé depuis la dernière
+# exécution planifiée réussie. workflow_dispatch : toujours.
 
 on:
   pull_request:
     paths:
       - 'backend/**'
       - '.github/workflows/backend.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - '.github/workflows/backend.yml'
+  # Nuit, hors de l'heure pleine. GitHub exécute la version de main.
+  schedule:
+    - cron: '19 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: backend-${{ github.ref }}
+  group: backend-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,6 +28,9 @@ jobs:
     name: Compilation et tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # nuit : commit de la dernière exécution planifiée réussie
     defaults:
       run:
         working-directory: backend
@@ -35,8 +39,28 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # La nuit : tout l'historique, pour comparer avec la nuit précédente.
+          fetch-depth: ${{ github.event_name != 'schedule' && 1 || 0 }}
+
+      # Nuit seulement. Les étapes suivantes sont sautées si la sortie vaut « non ».
+      # Toute erreur (API, git) fait échouer l'exécution : rien n'est sauté en silence.
+      - name: main a-t-il changé depuis la dernière nuit réussie ?
+        id: nuit
+        if: github.event_name == 'schedule'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dernier="$(gh api "repos/${REPO}/actions/workflows/backend.yml/runs?branch=main&event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          changement="$(infra/scripts/main-a-change.sh "$dernier" backend .github/workflows/backend.yml)"
+          echo "Dernière nuit réussie : ${dernier:-aucune} ; $changement" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$changement" >>"$GITHUB_OUTPUT"
 
       - name: Installer le JDK 21 (Temurin) avec cache Maven
+        if: steps.nuit.outputs.changement != 'non'
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
@@ -47,10 +71,11 @@ jobs:
             backend/.mvn/wrapper/maven-wrapper.properties
 
       - name: Compiler et lancer les tests
+        if: steps.nuit.outputs.changement != 'non'
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
       - name: Conserver les rapports de tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.nuit.outputs.changement != 'non' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rapports-tests-backend
