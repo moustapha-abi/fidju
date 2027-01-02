@@ -1061,6 +1061,7 @@ void main() {
 
     testWidgets('positions allumées et service ouvert : l\'alerte reçoit la position du suivi', (
       WidgetTester tester,
+      final Directory dir = Directory(p.join(tmp.path, 'fidju_db'));
     ) async {
       final LocalDatabases? databases = await tester.runAsync(
         () => LocalDatabases.open(directory: dir, keyStore: FakeSecureStore()),
