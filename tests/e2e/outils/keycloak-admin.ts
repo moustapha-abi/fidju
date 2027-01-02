@@ -303,11 +303,16 @@ export class AdminKeycloak {
   private constructor(
     private readonly config: Config,
     private jeton: string,
+    private readonly lireFichier?: () => string | undefined,
   ) {}
 
   /** Ouvre une session administrateur sur le royaume `master` (client `admin-cli`). */
   static async ouvrir(config: Config, lireFichier?: () => string | undefined): Promise<AdminKeycloak> {
     exigerKeycloakDeDeveloppement(config.keycloakUrl);
+    return new AdminKeycloak(config, await AdminKeycloak.obtenirJeton(config, lireFichier), lireFichier);
+  }
+
+  private static async obtenirJeton(config: Config, lireFichier?: () => string | undefined): Promise<string> {
     const reponse = await fetch(`${config.keycloakUrl}/realms/master/protocol/openid-connect/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -329,28 +334,41 @@ export class AdminKeycloak {
     if (!corps.access_token) {
       throw new Error('Réponse Keycloak sans access_token pour le compte administrateur.');
     }
-    return new AdminKeycloak(config, corps.access_token);
+    return corps.access_token;
   }
 
   private url(chemin: string): string {
     return `${this.config.keycloakUrl}/admin/realms/${this.config.realm}${chemin}`;
   }
 
+  /**
+   * Appel à l'API d'administration. Le jeton du royaume `master` ne dure que 60 s (valeur par défaut de Keycloak) :
+   * sur un `401`, la session est rouverte et la requête rejouée une seule fois. Un `401` n'a rien exécuté, le rejeu est
+   * donc sûr aussi pour une écriture.
+   */
   private async appeler(
     methode: string,
     chemin: string,
     corps?: unknown,
     attendus: number[] = [200, 201, 204],
   ): Promise<{ statut: number; corps: unknown }> {
-    const reponse = await fetch(this.url(chemin), {
-      method: methode,
-      headers: {
-        Authorization: `Bearer ${this.jeton}`,
-        Accept: 'application/json',
-        ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      body: corps === undefined ? undefined : JSON.stringify(corps),
-    });
+    const envoyer = (): Promise<Response> =>
+      fetch(this.url(chemin), {
+        method: methode,
+        headers: {
+          Authorization: `Bearer ${this.jeton}`,
+          Accept: 'application/json',
+          ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: corps === undefined ? undefined : JSON.stringify(corps),
+      });
+    let reponse = await envoyer();
+    if (reponse.status === 401) {
+      await reponse.text();
+      this.jeton = await AdminKeycloak.obtenirJeton(this.config, this.lireFichier);
+      this.traces.push('session administrateur rouverte (jeton refusé)');
+      reponse = await envoyer();
+    }
     const texte = await reponse.text();
     let contenu: unknown = undefined;
     if (texte.length > 0) {
@@ -427,7 +445,8 @@ export class AdminKeycloak {
 
   /**
    * Raccourcit la durée du jeton d'accès d'un client (attribut `access.token.lifespan`, en secondes). Réservé à un
-   * client de tablette jetable (`outils/refus-jetons.ts`) : les clients partagés par les scénarios ne sont pas modifiés.
+   * client de tablette jetable
+   * (`scenarios/l1-sec-01-jetons-refuses.spec.ts`) : les clients partagés par les scénarios ne sont pas modifiés.
    */
   async raccourcirJetonDAcces(clientId: string, secondes: number): Promise<void> {
     const client = await this.trouverClient(clientId);

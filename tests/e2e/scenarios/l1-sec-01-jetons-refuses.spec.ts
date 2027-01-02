@@ -14,7 +14,7 @@ import { lireConfig } from '../outils/config';
 import { expect, test } from '../outils/fixtures';
 import { jetonDe, jetonParMotDePasse, viderCacheJetons } from '../outils/jetons';
 import { AdminKeycloak, exigerPileDeDeveloppement, motDePasseAdminKeycloak } from '../outils/keycloak-admin';
-import { ecartsDuRefus, imeiJetable, jetonAltere, jetonSansSignature, jetonSigneParUneAutreCle } from '../outils/refus';
+import { avecNettoyage, ecartsDuRefus, imeiJetable, jetonAltere, jetonSansSignature, jetonSigneParUneAutreCle } from '../outils/refus';
 
 /**
  * L1-SEC-01, partie 3 : jetons refusés par le cœur avec le vrai Keycloak de développement (contrat, « Sécurité et
@@ -58,7 +58,13 @@ async function creerTabletteJetable(gestionnaire: ClientApi): Promise<{ tabletId
   expect(creation.statut, `createTablet : ${JSON.stringify(creation.corps)}`).toBe(201);
   const clientId = identifiantClientTablette(creation.corps.id);
   const admin = await AdminKeycloak.ouvrir(config);
-  await admin.garantirClientTablette(clientId);
+  try {
+    await admin.garantirClientTablette(clientId);
+  } catch (echec) {
+    // Le client a pu être créé avant l'échec (remise en état, mappeur, rôles) : il ne doit pas rester.
+    await admin.supprimerClient(clientId).catch((erreur: unknown) => console.warn(`Client jetable non supprimé : ${String(erreur)}`));
+    throw echec;
+  }
   return { tabletId: creation.corps.id, clientId, admin };
 }
 
@@ -112,22 +118,23 @@ test.describe('L1-SEC-01 — jetons refusés', () => {
     const gestionnaire = scene.client('gestionnaire-test');
     const identite = await secondChauffeur();
     const { clientId, admin } = await creerTabletteJetable(gestionnaire);
-    try {
-      await admin.raccourcirJetonDAcces(clientId, DUREE_COURTE_SECONDES);
-      const jeton = await jetonParMotDePasse(identite.username, clientId, config);
-      const client = avecJeton('jeton court', jeton);
-      const { exp, iat } = revendicationsDuJeton(jeton) as { exp: number; iat: number };
-      expect(exp - iat, 'durée du jeton raccourcie').toBeLessThanOrEqual(DUREE_COURTE_SECONDES + 1);
-      const avant = await client.get('/api/v1/rides');
-      expect(avant.statut, `témoin : jeton accepté avant l'échéance ${JSON.stringify(avant.code)}`).toBe(200);
+    await avecNettoyage(
+      async () => {
+        await admin.raccourcirJetonDAcces(clientId, DUREE_COURTE_SECONDES);
+        const jeton = await jetonParMotDePasse(identite.username, clientId, config);
+        const client = avecJeton('jeton court', jeton);
+        const { exp, iat } = revendicationsDuJeton(jeton) as { exp: number; iat: number };
+        expect(exp - iat, 'durée du jeton raccourcie').toBeLessThanOrEqual(DUREE_COURTE_SECONDES + 1);
+        const avant = await client.get('/api/v1/rides');
+        expect(avant.statut, `témoin : jeton accepté avant l'échéance ${JSON.stringify(avant.code)}`).toBe(200);
 
-      await pause(Math.max(0, exp * 1000 + TOLERANCE_HORLOGE_MS - Date.now()) + 3_000);
+        await pause(Math.max(0, exp * 1000 + TOLERANCE_HORLOGE_MS - Date.now()) + 3_000);
 
-      exigerRefus(await client.get('/api/v1/rides'), 401, 'UNAUTHENTICATED', 'jeton expiré', [identite.driverId]);
-      await joindre(testInfo, { 'jeton court': client });
-    } finally {
-      await admin.supprimerClient(clientId);
-    }
+        exigerRefus(await client.get('/api/v1/rides'), 401, 'UNAUTHENTICATED', 'jeton expiré', [identite.driverId]);
+        await joindre(testInfo, { 'jeton court': client });
+      },
+      () => admin.supprimerClient(clientId),
+    );
   });
 
   test('téléphone révoqué : le jeton déjà émis et un jeton neuf reçoivent 403 TABLET_REVOKED [revokeTablet]', async ({
@@ -136,22 +143,23 @@ test.describe('L1-SEC-01 — jetons refusés', () => {
     const gestionnaire = scene.client('gestionnaire-test');
     const identite = await secondChauffeur();
     const { tabletId, clientId, admin } = await creerTabletteJetable(gestionnaire);
-    try {
-      const ancien = avecJeton('avant la révocation', await jetonParMotDePasse(identite.username, clientId, config));
-      expect((await ancien.get('/api/v1/rides')).statut, 'témoin : jeton accepté avant la révocation').toBe(200);
+    await avecNettoyage(
+      async () => {
+        const ancien = avecJeton('avant la révocation', await jetonParMotDePasse(identite.username, clientId, config));
+        expect((await ancien.get('/api/v1/rides')).statut, 'témoin : jeton accepté avant la révocation').toBe(200);
 
-      const revocation = await gestionnaire.post(`/api/v1/tablets/${tabletId}/revoke`, undefined);
-      expect(revocation.statut, `revokeTablet : ${JSON.stringify(revocation.corps)}`).toBe(200);
+        const revocation = await gestionnaire.post(`/api/v1/tablets/${tabletId}/revoke`, undefined);
+        expect(revocation.statut, `revokeTablet : ${JSON.stringify(revocation.corps)}`).toBe(200);
 
-      exigerRefus(await ancien.get('/api/v1/rides'), 403, 'TABLET_REVOKED', 'jeton émis avant', [identite.driverId]);
-      exigerRefus(await ancien.ouvrirService(0), 403, 'TABLET_REVOKED', 'écriture refusée', [identite.driverId]);
-      viderCacheJetons();
-      const neuf = avecJeton('après la révocation', await jetonParMotDePasse(identite.username, clientId, config));
-      exigerRefus(await neuf.get('/api/v1/rides'), 403, 'TABLET_REVOKED', 'jeton neuf', [identite.driverId]);
-      await joindre(testInfo, { 'avant la révocation': ancien, 'après la révocation': neuf });
-    } finally {
-      await admin.supprimerClient(clientId);
-    }
+        exigerRefus(await ancien.get('/api/v1/rides'), 403, 'TABLET_REVOKED', 'jeton émis avant', [identite.driverId]);
+        exigerRefus(await ancien.ouvrirService(0), 403, 'TABLET_REVOKED', 'écriture refusée', [identite.driverId]);
+        viderCacheJetons();
+        const neuf = avecJeton('après la révocation', await jetonParMotDePasse(identite.username, clientId, config));
+        exigerRefus(await neuf.get('/api/v1/rides'), 403, 'TABLET_REVOKED', 'jeton neuf', [identite.driverId]);
+        await joindre(testInfo, { 'avant la révocation': ancien, 'après la révocation': neuf });
+      },
+      () => admin.supprimerClient(clientId),
+    );
   });
 
   test('compte désactivé : son jeton encore valable reçoit 403 ACCOUNT_DISABLED, sans donnée [deactivateUser]', async ({

@@ -832,5 +832,6 @@ Section numérotée 6.19 : la 6.17 est prise par la tranche « plusieurs chauffe
 - **Comptes et données.** Les passagers et chauffeurs des sections 6.10 et 6.17. Les cas 2 et 3 créent à chaque exécution une tablette fictive neuve, non associée (IMEI préfixé `99`), et son client Keycloak de développement, supprimé en fin de test : une révocation est définitive, et la durée du jeton n'est raccourcie que sur ce client. La fiche de tablette reste dans la base jetable. Le second chauffeur est désactivé puis réactivé.
 - **Durée.** Le cas du jeton expiré attend l'échéance et la tolérance d'horloge de 60 s : environ 65 s ajoutées à la CI.
 - **Limites.** Un jeton signé par le vrai royaume mais portant un autre émetteur n'est pas fabriqué : le contrôle de l'émetteur seul reste prouvé par le cœur. Non joués en bout en bout : compte passager ou du back-office désactivé, refus des mêmes jetons sur `/ws`, clé reprise sur les autres écritures (remboursement, remise, positions).
+- **En cas d'échec d'un refus** : pas d'analyse dans le dépôt, remise privée à `product-owner` (ADR 0098).
 - **Non encore exécuté contre le cœur** (démon Docker absent de l'environnement de rédaction) : seuls `tsc`, la liste des tests et le projet `unitaires` ont tourné. La CI `e2e.yml` fera foi.
 

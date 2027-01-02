@@ -2,7 +2,7 @@ import { createSign, generateKeyPairSync, randomInt } from 'node:crypto';
 
 /**
  * Aides des scénarios de refus (L1-SEC-01, partie 3) : jetons fabriqués par le test, contrôle d'un corps de refus,
- * identifiants d'une tablette jetable. Rien ici ne parle au réseau.
+ * identifiants d'une tablette jetable, nettoyage de fin de cas. Rien ici ne parle au réseau.
  */
 
 /** Propriétés du schéma `Problem` du contrat, sans `errors` : un refus d'accès n'a aucun champ à nommer. */
@@ -68,4 +68,22 @@ function lire(partie: string): Record<string, unknown> {
 /** IMEI fictif à 15 chiffres, préfixé `99` : une tablette neuve à chaque exécution (une révocation est définitive). */
 export function imeiJetable(): string {
   return `99${Array.from({ length: 13 }, () => randomInt(10)).join('')}`;
+}
+
+/**
+ * Joue `corps` puis `nettoyer`, que le corps réussisse ou non. Si le corps échoue, c'est son échec qui est rendu : une
+ * erreur du nettoyage n'est alors que signalée. Si le corps réussit, une erreur du nettoyage fait échouer le cas.
+ */
+export async function avecNettoyage(corps: () => Promise<void>, nettoyer: () => Promise<void>): Promise<void> {
+  try {
+    await corps();
+  } catch (echec) {
+    try {
+      await nettoyer();
+    } catch (erreur) {
+      console.warn(`Nettoyage en échec après l'échec du cas : ${String(erreur)}`);
+    }
+    throw echec;
+  }
+  await nettoyer();
 }
