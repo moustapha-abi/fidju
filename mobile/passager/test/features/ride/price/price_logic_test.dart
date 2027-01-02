@@ -191,6 +191,45 @@ void main() {
       expect(failure.retryAfter, isNull);
     });
 
+    test('429 RATE_LIMITED avec un code envoyé : trop de codes essayés, avec le délai', () async {
+      final FakePriceClient client = FakePriceClient(
+        (PostedCall call) async =>
+            throw problem(429, code: 'RATE_LIMITED', retryAfter: const Duration(seconds: 840)),
+      );
+
+      await expectLater(
+        PriceApi(client).estimate(
+          PriceRequest(pickup: pickupPoint, dropoff: gare.point, promoCode: 'BIENVENUE'),
+          authenticated: true,
+          idempotencyKey: 'cle-1',
+        ),
+        throwsA(
+          isA<PriceFailure>()
+              .having((PriceFailure f) => f.kind, 'kind', PriceFailureKind.promoTooManyAttempts)
+              .having((PriceFailure f) => f.retryAfter, 'retryAfter', const Duration(seconds: 840)),
+        ),
+      );
+    });
+
+    test('429 avec un code mais sans RATE_LIMITED : limite de débit', () async {
+      final FakePriceClient client = FakePriceClient((PostedCall call) async => throw problem(429));
+
+      await expectLater(
+        PriceApi(client).estimate(
+          PriceRequest(pickup: pickupPoint, dropoff: gare.point, promoCode: 'BIENVENUE'),
+          authenticated: true,
+          idempotencyKey: 'cle-1',
+        ),
+        throwsA(
+          isA<PriceFailure>().having(
+            (PriceFailure f) => f.kind,
+            'kind',
+            PriceFailureKind.rateLimited,
+          ),
+        ),
+      );
+    });
+
     test('erreurs du serveur, 401, 403 et réponse hors contrat : échec général', () async {
       for (final int status in <int>[500, 502, 503, 401, 403, 400, 404]) {
         expect((await failureOf(problem(status))).kind, PriceFailureKind.failed, reason: '$status');

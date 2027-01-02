@@ -134,6 +134,10 @@ enum PriceFailureKind {
   /// Usages permis à ce passager atteints (`422 PROMO_CODE_PASSENGER_LIMIT_REACHED`).
   promoPassengerLimit,
 
+  /// Trop de codes refusés pour ce compte : aucun code n'est vérifié pour le moment
+  /// (`429 RATE_LIMITED` d'une estimation qui porte un code).
+  promoTooManyAttempts,
+
   /// Toute autre cause : délai dépassé, erreur du serveur, réponse hors contrat.
   failed,
 }
