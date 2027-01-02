@@ -8,6 +8,11 @@ on:
     paths:
       - 'partage/**'
       - '.github/workflows/partage.yml'
+      # Logo et icônes du site, que les tests comparent à leurs copies de partage/public/.
+      - 'site/images/logo-fidju-entete.webp'
+      - 'site/images/logo-fidju-entete-2x.webp'
+      - 'site/favicon.svg'
+      - 'site/apple-touch-icon.png'
   workflow_dispatch:
 
 permissions:
@@ -27,10 +32,12 @@ jobs:
         working-directory: partage
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Installer Node.js (LTS, même version majeure que le back-office)
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           cache: npm
