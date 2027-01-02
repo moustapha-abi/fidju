@@ -248,7 +248,7 @@ fidju:
       retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
       # Effacement à l'échéance, irréversible : fermé par défaut. Il faut aussi processing-delay-days et
       # accounting-records-retention-months. Verrou : avec true, le cœur refuse de démarrer tant qu'un de ride, safety et
-      # notification n'a pas son implémentation de PassengerDataEraser. Manque encore : ride.
+      # notification n'a pas son implémentation de PassengerDataEraser. Les trois existent ; préalables à l'ouverture : issue #93.
       erasure-enabled: ${FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED:false}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429

@@ -8167,7 +8167,10 @@ components:
           format: uuid
           description: |
             Absent ou `null` pour une action du système ; le client traite les deux cas à
-            l'identique. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
+            l'identique. Aussi absent ou `null`, dans toutes les vues, pour un passager dont le
+            compte a été supprimé (`role` `PASSENGER`), sur `cancellation.cancelledBy` et
+            `RideEvent.actor` : section « Course détachée d'un compte supprimé » de `Ride`, depuis
+            3.43.0. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
             passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
             identifiant du compte passager masqué » de la description générale).
 
@@ -11013,9 +11016,11 @@ components:
           type: string
           description: |
             Motif d'annulation saisi à l'annulation (`RideCancellation.reason`). Toujours présent,
-            sauf dans deux cas où il est **absent** :
+            sauf dans trois cas où il est **absent** :
             - course anonymisée (ADR 0063, décision 15 ; depuis 3.12.0, `reason` n'est plus dans
               `required`) ;
+            - annulation par un passager dont le compte a été supprimé (section « Course détachée
+              d'un compte supprimé » de `Ride`, depuis 3.43.0) ;
             - vue du passager, quand `cancelledBy.role` n'est pas `PASSENGER` (annulation par le
               chauffeur ou l'opérateur ; ADR 0084, décision 3, depuis 3.25.0 ; messages WebSocket
               compris).
@@ -11071,6 +11076,24 @@ components:
         personnelle jusqu'à sa suppression. Aucune statistique de lieu n'est tirée des courses
         anonymisées (décision 13). Le motif d'écart d'un encaissement (`Payment.discrepancyReason`)
         n'est pas touché par l'anonymisation (décision 19).
+
+        **Course détachée d'un compte supprimé** (L1-ACC-03, issue #93 ; choix 93-1 A et 93-2 B du
+        product owner titulaire, 2 janvier 2027 ; depuis 3.43.0). À l'effacement des données d'un
+        compte passager supprimé, ses courses `origin` `APP` restent, sans lien avec ce compte :
+        - `passenger` : `null`. Une course `APP` dont `passenger` est `null` est donc une course
+          détachée ; le client l'affiche sans erreur, sans nom ni identifiant de passager ;
+        - si le passager avait annulé : `cancellation.cancelledBy.role` reste `PASSENGER`,
+          `cancellation.cancelledBy.userId` est `null` ou absent, et `cancellation.reason` est
+          **absent** (texte libre du passager, effacé). Le motif du chauffeur ou de l'opérateur
+          est gardé ;
+        - événements de course dont il est l'auteur (`listRideEvents`) : `actor.role` reste
+          `PASSENGER`, `actor.userId` est `null` ou absent ; `RideEvent.reason` de son annulation
+          est `null`.
+
+        Tout le reste est gardé, y compris `pickup` et `dropoff` jusqu'à l'anonymisation, qui
+        s'applique ensuite à la même date. `revision` avance une fois ; `version` ne change pas,
+        aucun événement de course n'est écrit et aucun message WebSocket n'est publié. Les
+        réponses mémorisées d'autres appelants sont expurgées de la même façon.
 
         **Suppression** (décision 17) : la course anonymisée est conservée pendant la durée légale
         de conservation des pièces comptables, paramètre du cœur sans valeur fixée dans le contrat
@@ -11430,7 +11453,9 @@ components:
           description: |
             Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15), et dans la
             vue du passager quand `actor.role` n'est pas `PASSENGER` (annulation par le chauffeur ou
-            l'opérateur ; ADR 0084, décision 3, depuis 3.25.0).
+            l'opérateur ; ADR 0084, décision 3, depuis 3.25.0). `null` aussi pour l'annulation d'un
+            passager dont le compte a été supprimé (section « Course détachée d'un compte supprimé »
+            de `Ride`, depuis 3.43.0).
         occurredAt:
           type: string
           format: date-time
