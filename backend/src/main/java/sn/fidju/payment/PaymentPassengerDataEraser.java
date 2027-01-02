@@ -21,12 +21,18 @@ import sn.fidju.account.PassengerDataEraser;
  *       d'un cran, sans message sur le sujet de la course. Le rôle {@code PASSENGER} reste. Les paiements saisis par le
  *       chauffeur et ceux sans auteur (paiement Wave en ligne) ne sont pas touchés : ils ne rejoignaient le compte que
  *       par la course, détachée par le module Courses ;
- *   <li>{@code payment_idempotent_requests} : réponses mémorisées du compte supprimées. Aucune réponse mémorisée d'un
- *       autre appelant ne porte le compte d'un passager ;
+ *   <li>{@code payment_idempotent_requests} : réponses mémorisées du compte supprimées. Celles d'autres appelants ne
+ *       sont pas réécrites : aucune ne porte l'identifiant du compte, mais celle de {@code sendRideReceiptSms}
+ *       (opérateur, support) garde le numéro masqué du passager ({@code recipientPhoneMasked}) au plus 30 jours, jusqu'à
+ *       sa purge ({@link PaymentIdempotentResponsePurge}, ADR 0047) ;
  *   <li>{@code payment_refunds}, {@code payment_refund_journal}, {@code payment_discrepancy_read_traces} et les
  *       paramètres : auteurs du back-office seulement ; {@code payment_receipts},
  *       {@code payment_receipt_sms_dispatches} et {@code payment_wave_webhook_events} : aucun compte.
  * </ul>
+ *
+ * <p>Les textes libres gardés avec les pièces ne sont pas réécrits. Motif d'écart : ADR 0063, décision 19. Textes des
+ * remboursements (motif, détail manuel, commentaire de l'issue, journal) : question 93-8 en attente du product owner
+ * titulaire, à lever avant {@code erasure-enabled: true}.
  *
  * <p>Idempotent. Un échec remonte à l'appelant, dont la transaction est annulée. Aucun journal.
  */

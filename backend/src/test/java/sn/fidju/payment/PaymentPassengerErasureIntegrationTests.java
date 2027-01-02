@@ -170,20 +170,24 @@ class PaymentPassengerErasureIntegrationTests {
     }
 
     @Test
-    void anAuthorIsMissingOnlyForADetachedPassenger() {
+    void theAccountOfAPaymentCanOnlyBeRemoved() {
         String update = "UPDATE fidju.payments SET ";
         String where = " WHERE id = ?";
+        assertThatThrownBy(() -> jdbc.update(update + "recorded_by_user_id = ?" + where, otherPassenger, ownPayment))
+                .hasStackTraceContaining("payments_account_guard");
         assertThatThrownBy(() -> jdbc.update(update + "recorded_by_user_id = NULL" + where, ownPayment))
-                .hasStackTraceContaining("payments_recorded_by_ck");
-        assertThatThrownBy(() -> jdbc.update(
-                        update + "recorded_by_user_id = NULL, passenger_detached_at = now()"
-                                + " WHERE recorded_by_role = 'DRIVER'"))
+                .hasStackTraceContaining("payments_account_guard");
+        // Des espèces saisies par le chauffeur ne se détachent pas : la contrainte garde leur auteur.
+        assertThatThrownBy(() -> jdbc.update(update + "recorded_by_user_id = NULL, passenger_detached_at = now()"
+                        + " WHERE method = 'CASH'"))
                 .hasStackTraceContaining("payments_");
 
         erase(passenger);
 
         assertThatThrownBy(() -> jdbc.update(update + "recorded_by_user_id = ?" + where, passenger, ownPayment))
-                .hasStackTraceContaining("payments_recorded_by_ck");
+                .hasStackTraceContaining("payments_account_guard");
+        assertThatThrownBy(() -> jdbc.update(update + "passenger_detached_at = NULL" + where, ownPayment))
+                .hasStackTraceContaining("payments_account_guard");
     }
 
     // ---------------------------------------------------------------- outils
