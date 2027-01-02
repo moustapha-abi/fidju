@@ -54,6 +54,21 @@ export const RIDE_PAYMENT_REASON_ROLES: readonly BackofficeRole[] = ['FLEET_MANA
 /** Rôles de `createRefund` et de `listRefunds` (`x-roles`). */
 export const RIDE_REFUND_ROLES: readonly BackofficeRole[] = ['SUPPORT', 'ADMIN'];
 
+/** Rôle de `recordRefundOutcome` (`x-roles`) : le support seul (choix 146 A). */
+export const REFUND_OUTCOME_ROLES: readonly BackofficeRole[] = ['SUPPORT'];
+
+/**
+ * Remboursement Wave « à vérifier » dont les renvois par le cœur sont épuisés : son issue peut
+ * être notée. Le cœur reste seul juge (`409 REFUND_OUTCOME_NOT_ALLOWED`).
+ */
+export function isAwaitingSupport(refund: Refund): boolean {
+  return (
+    refund.status === 'UNCONFIRMED' &&
+    refund.mode === 'PROVIDER' &&
+    Boolean(refund.supportCheckRequiredAt)
+  );
+}
+
 /** Ce qui interdit une nouvelle demande de remboursement sur un paiement réussi. */
 export type RefundBlock = 'unconfirmed' | 'pending' | 'unknownStatus' | 'refunded' | 'reserved';
 

@@ -58,6 +58,7 @@ import {
   rideStatusKey,
 } from '../ride-format';
 import { RefundForm } from './refund-form';
+import { RefundOutcomeForm } from './refund-outcome-form';
 import { RideHistory } from './ride-history';
 import { RefundOffer, RidePayments } from './ride-payments';
 import { PaymentChange, paymentFromMessage, RidePaymentsFeed } from './ride-payments-feed';
@@ -120,7 +121,10 @@ const STEPS = [
  * Remboursement (L1-PAY-03), course `PAYEE`, pour le support et l'administrateur : « Rembourser »
  * sous chaque paiement réussi et section « Remboursements » (`RideRefundList`). La saisie
  * (`RefundForm`) prend la place du détail ; au retour, les paiements et les remboursements sont
- * relus, et aucune nouvelle demande n'est offerte avant ces deux lectures.
+ * relus, et aucune nouvelle demande n'est offerte avant ces deux lectures. Pour un remboursement
+ * « à vérifier » dont les renvois sont épuisés, le support note l'issue (`RefundOutcomeForm`), qui
+ * prend de même la place du détail ; au retour, la course, les paiements et les remboursements
+ * sont relus.
  *
  * Sous les étapes, la section « Historique » (`RideHistory`) liste les transitions de la course
  * (`listRideEvents`), lues une fois la course affichée ; son échec reste dans sa section. Elle est
@@ -157,6 +161,7 @@ const STEPS = [
     RidePayments,
     RideHistory,
     RefundForm,
+    RefundOutcomeForm,
     RideRefundList,
   ],
   templateUrl: './ride-detail.html',
@@ -204,6 +209,10 @@ export class RideDetail implements OnInit {
   private readonly paymentsSection = viewChild(RidePayments);
   /** Paiement en cours de remboursement : la saisie remplace alors le détail. */
   protected readonly refunding = signal<Payment | null>(null);
+  /** Remboursement à vérifier dont l'issue est en cours de saisie, à la place du détail. */
+  protected readonly recording = signal<Refund | null>(null);
+  /** `outcome` vient d'une issue notée par le support, et non d'une demande. */
+  protected readonly noted = signal(false);
   /** Remboursement qui vient d'être enregistré, dit en tête du détail jusqu'à la relecture. */
   protected readonly outcome = signal<Refund | null>(null);
   /** Les paiements affichés viennent d'être lus. */
@@ -347,16 +356,42 @@ export class RideDetail implements OnInit {
     this.refunding.set(payment);
   }
 
+  protected startOutcome(refund: Refund): void {
+    this.outcome.set(null);
+    this.outcomeKey.emit(null);
+    this.paymentsRead.set(false);
+    this.recording.set(refund);
+  }
+
+  /** Paiement d'un remboursement, s'il est affiché. */
+  protected paymentOf(refund: Refund): Payment | null {
+    return this.paymentsFeed.items().find((payment) => payment.id === refund.paymentId) ?? null;
+  }
+
+  /**
+   * Retour de la saisie de l'issue : la course est relue, et les sections, recréées, relisent
+   * paiements et remboursements.
+   */
+  protected endOutcome(refund: Refund | null = null): void {
+    this.recording.set(null);
+    this.noted.set(true);
+    this.outcome.set(refund);
+    this.outcomeKey.emit(refund ? refundNotedKey(refund) : null);
+    this.refresh();
+    afterNextRender(() => this.panel().nativeElement.focus(), { injector: this.injector });
+  }
+
   /** Retour au détail : les sections sont recréées et relisent paiements et remboursements. */
   protected endRefund(refund: Refund | null = null): void {
     this.refunding.set(null);
+    this.noted.set(false);
     this.outcome.set(refund);
     this.outcomeKey.emit(refund ? refundOutcomeKey(refund) : null);
     afterNextRender(() => this.panel().nativeElement.focus(), { injector: this.injector });
   }
 
   protected refundOutcome(refund: Refund): string {
-    return refundOutcomeKey(refund);
+    return this.noted() ? refundNotedKey(refund) : refundOutcomeKey(refund);
   }
 
   /** « Actualiser » : relit les paiements et les remboursements, l'annonce précédente retirée. */
@@ -531,6 +566,7 @@ export class RideDetail implements OnInit {
       this.closeLive();
       this.refunds.close();
       this.refunding.set(null);
+      this.recording.set(null);
       this.outcome.set(null);
       this.busy.emit(false);
     }
@@ -620,5 +656,12 @@ function refundOutcomeKey(refund: Refund): string {
   const status: string = refund.status;
   return ['PENDING', 'SUCCEEDED', 'FAILED', 'UNCONFIRMED'].includes(status)
     ? `rides.detail.refunds.outcome.${status}`
+    : 'rides.detail.refunds.outcome.unknown';
+}
+
+/** Phrase qui dit l'issue notée par le support. */
+function refundNotedKey(refund: Refund): string {
+  return refund.status === 'SUCCEEDED' || refund.status === 'FAILED'
+    ? `rides.detail.refunds.issue.noted.${refund.status}`
     : 'rides.detail.refunds.outcome.unknown';
 }
