@@ -121,7 +121,12 @@
  * transaction de la lecture, avec identifiants seuls (lecteur, heure, opération, paiements), jamais le motif ; échec
  * d'écriture : lecture en erreur serveur ; purge à 3 mois ({@code PaymentDiscrepancyReadTracePurge}).
  *
- * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
+ * <p>Effacement à l'échéance des données d'un compte passager ({@code PaymentPassengerDataEraser}, SPI
+ * {@link sn.fidju.account.PassengerDataEraser}, L1-ACC-03, migration V82) : paiements dont le passager est l'auteur
+ * détachés, montants gardés ; réponses mémorisées du compte supprimées.
+ *
+ * <p>Dépend de l'API publique du module {@code account} (SPI {@link sn.fidju.account.PassengerDataEraser}), du module
+ * Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
  * {@link sn.fidju.ride.RideQueries}, {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
  * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers},
  * {@link sn.fidju.driver.ShiftQueries} ;
@@ -129,7 +134,7 @@
  * cycle : {@code driver} ne dépend pas de {@code payment}) et du paquet technique partagé
  * ({@link sn.fidju.shared.CallingTablet}, {@link sn.fidju.shared.IdGenerator}).
  */
-@ApplicationModule(displayName = "Paiement", allowedDependencies = {"shared", "ride", "driver"})
+@ApplicationModule(displayName = "Paiement", allowedDependencies = {"shared", "account", "ride", "driver"})
 package sn.fidju.payment;
 
 import org.springframework.modulith.ApplicationModule;

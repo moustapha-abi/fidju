@@ -34,7 +34,7 @@ class PassengerErasureLockTests {
     void theSwitchAloneIsEnoughToRefuse(Integer days) {
         assertThatThrownBy(() -> lock(true, days).afterSingletonsInstantiated())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification, pricing.");
+                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification, pricing, payment.");
     }
 
     @ParameterizedTest

@@ -12,8 +12,8 @@ import java.util.UUID;
  * journalisé.
  *
  * <p>Chaque implémentation déclare son module ({@link #module()}). Tant que {@code ride}, {@code safety},
- * {@code notification} et {@code pricing} n'ont pas la leur, le cœur refuse de démarrer avec l'effacement ouvert
- * ({@code PassengerErasureLock}).
+ * {@code notification}, {@code pricing} et {@code payment} n'ont pas la leur, le cœur refuse de démarrer avec
+ * l'effacement ouvert ({@code PassengerErasureLock}).
  */
 public interface PassengerDataEraser {
 
@@ -22,7 +22,8 @@ public interface PassengerDataEraser {
         RIDE,
         SAFETY,
         NOTIFICATION,
-        PRICING
+        PRICING,
+        PAYMENT
     }
 
     /** Module dont cette implémentation efface les données. */
