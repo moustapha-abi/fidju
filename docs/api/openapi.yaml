@@ -3214,8 +3214,9 @@ paths:
         conservation). Action journalisée ; le journal ne garde ni le fichier ni son contenu.
         Suppression du permis en vigueur : le chauffeur n'a plus de permis en vigueur, et son alerte
         `DRIVER_LICENSE_EXPIRING` non résolue, accusée ou non, est fermée (`RESOLVED`) dans la même
-        transaction ; aucune alerte ne signale ensuite l'absence de permis (question 162 de
-        `docs/api/README.md`). L'alerte fermée garde `driverDocumentId` et `dueDate`.
+        transaction ; à ce jour, aucune alerte ne signale l'absence de permis ; question 162,
+        point b, de `docs/api/README.md`, ouverte, à trancher avant que le cœur serve cette route.
+        L'alerte fermée garde `driverDocumentId` et `dueDate`.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4097,7 +4098,9 @@ paths:
       description: |
         Passe l'alerte `OPEN` à `ACKNOWLEDGED` et journalise qui et quand. Pour une alerte de
         sécurité, l'accusé de réception arrête l'escalade par SMS. Déjà accusée :
-        `409 ALERT_ALREADY_ACKNOWLEDGED`. Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
+        `409 ALERT_ALREADY_ACKNOWLEDGED`. Une alerte `RESOLVED`, quelle que soit la cause de sa
+        fermeture, ne s'accuse plus : `409 ALERT_ALREADY_ACKNOWLEDGED` (depuis 3.46.0 ; règle déjà
+        appliquée par le cœur à tous les types). Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
         par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et
         `HELD_DRIVER_ACTIONS` que par `FLEET_MANAGER` ; pour les autres rôles,
         `404 RESOURCE_NOT_FOUND` (comme `getAlert`). Une alerte `REFUND_UNCONFIRMED` (depuis
@@ -4156,14 +4159,16 @@ paths:
         `ACKNOWLEDGED` et n'empêche aucune des fermetures suivantes, faites par le cœur, accusée ou
         non : (1) le permis en vigueur sort du préavis (nouveau permis, date corrigée, préavis
         réduit) : `RESOLVED` ; (2) le chauffeur n'a plus de permis en vigueur (suppression du permis
-        en vigueur, `deleteDriverDocument`) : `RESOLVED`, et aucune alerte ne signale ensuite
-        l'absence de permis ; (3) un autre permis ou une autre date d'expiration est en vigueur et
+        en vigueur, `deleteDriverDocument`) : `RESOLVED` ; à ce jour, aucune alerte ne signale
+        l'absence de permis ; question 162, point b, ouverte, à trancher avant que le cœur serve
+        cette route ; (3) un autre permis ou une autre date d'expiration est en vigueur et
         reste à signaler (nouveau permis téléversé, date corrigée par `updateDriverDocument`) :
         l'alerte passe à `RESOLVED` et une nouvelle alerte `OPEN` est créée pour le permis en vigueur,
         à accuser de nouveau (`ALERT_UPDATED` de l'ancienne, puis `ALERT_RAISED` de la nouvelle, sur
         `/topic/alerts/driver-records`). Même permis et même date : l'alerte ne change pas. Le temps
-        qui passe ne ferme jamais l'alerte. Une alerte fermée ne s'accuse plus :
-        `409 ALERT_ALREADY_ACKNOWLEDGED`. Les cas (2) et (3) découlent d'un seul permis en vigueur par
+        qui passe ne ferme jamais l'alerte. Une alerte `RESOLVED`, quelle que soit la cause de sa
+        fermeture, ne s'accuse plus : `409 ALERT_ALREADY_ACKNOWLEDGED` (règle générale ci-dessus) ;
+        après un remplacement, c'est la nouvelle alerte qu'il faut accuser. Les cas (2) et (3) découlent d'un seul permis en vigueur par
         chauffeur, sans décision écrite du product owner titulaire (question 162 de
         `docs/api/README.md`).
 
