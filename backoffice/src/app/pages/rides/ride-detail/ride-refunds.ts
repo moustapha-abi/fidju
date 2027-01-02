@@ -24,6 +24,7 @@ import {
   isRefundablePayment,
   REFUND_OUTCOME_ROLES,
   rideCancelledByKey,
+  rideRefundFailureKey,
   ridePaymentMethodKey,
   ridePaymentRefundBlock,
   rideRefundModeKey,
@@ -85,6 +86,7 @@ export class RideRefundList implements OnInit {
   protected readonly statusClass = rideRefundStatusClass;
   protected readonly modeKey = rideRefundModeKey;
   protected readonly unconfirmedKey = rideRefundUnconfirmedKey;
+  protected readonly failureKey = rideRefundFailureKey;
   protected readonly roleKey = rideCancelledByKey;
   protected readonly xof = exactXof;
 

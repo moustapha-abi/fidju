@@ -29,6 +29,7 @@ import {
   UnpaidRides,
 } from './unpaid-rides';
 import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
+import { discardSupportAlerts } from '../../../../testing/support-banner';
 
 const UNPAID_URL = '/api/v1/payments/unpaid-rides';
 const RIDES_URL = '/api/v1/rides';
@@ -164,7 +165,10 @@ describe('Courses non payées', () => {
     await settle();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    discardSupportAlerts(http);
+    http.verify();
+  });
 
   describe('liste', () => {
     it('lit la première page avec la taille de page, sans filtre', async () => {

@@ -146,7 +146,7 @@
               <div class="recap-item">
                 <dt>{{ 'rides.detail.refunds.failureReason' | translate }}</dt>
                 <dd data-testid="ride-refund-failure">
-                  {{ refund.failureReason || ('rides.detail.refunds.failureUnknown' | translate) }}
+                  {{ failureKey(refund.failureReason) | translate }}
                 </dd>
               </div>
             }

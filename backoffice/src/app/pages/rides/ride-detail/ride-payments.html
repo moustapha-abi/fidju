@@ -182,6 +182,14 @@
                     </div>
                   }
                 </dl>
+                @if (payment.status === 'FAILED') {
+                  <p class="payment-failure" data-testid="ride-payment-failure">
+                    <span class="payment-failure-label">{{
+                      'rides.detail.payments.failureLabel' | translate
+                    }}</span>
+                    &ngsp;<span>{{ failureKey(payment.failureReason) | translate }}</span>
+                  </p>
+                }
                 @if (reasonText) {
                   <div class="payment-reason" data-testid="ride-payment-reason">
                     <p class="payment-reason-label">

@@ -136,3 +136,15 @@
   font-weight: 600;
   line-height: 1.4;
 }
+
+/* Cause d'un paiement refusé : libellé en gris (#5A5D55 sur la carte #F4F5F0, environ 6:1),
+   cause en texte. */
+.payment-failure {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+}
+
+.payment-failure-label {
+  color: var(--fj-text-secondary);
+  font-weight: 700;
+}

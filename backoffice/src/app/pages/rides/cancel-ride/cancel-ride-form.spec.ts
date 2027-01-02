@@ -15,6 +15,7 @@ import { DriverSummary, Ride, RIDE_STATUSES, RideStatus } from '../../../api/rid
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
 import { RIDE_CANCEL_ROLES, Rides } from '../rides';
+import { discardSupportAlerts } from '../../../../testing/support-banner';
 
 const RIDES_URL = '/api/v1/rides';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -178,7 +179,10 @@ describe('Courses : annulation par l’opérateur', () => {
     await confirm();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    discardSupportAlerts(http);
+    http.verify();
+  });
 
   describe('action dans la liste', () => {
     it('propose l’action sur les seuls statuts annulables, avant la prise en charge', async () => {

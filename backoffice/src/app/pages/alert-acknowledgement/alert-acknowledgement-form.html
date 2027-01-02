@@ -58,7 +58,10 @@
       [readOnly]="closedOut()"
     ></textarea>
     <p class="field-help" id="alert-ack-comment-help">
-      {{ 'alertAck.commentHelp' | translate }}
+      {{
+        (reconciliation() ? 'alertAck.reconciliation.commentHelp' : 'alertAck.commentHelp')
+          | translate
+      }}
     </p>
     @if (medical()) {
       <p class="field-help" id="alert-ack-comment-medical" data-testid="alert-ack-medical">

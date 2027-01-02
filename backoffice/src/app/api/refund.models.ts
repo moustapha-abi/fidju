@@ -37,6 +37,15 @@ export const REFUND_UNCONFIRMED_REASONS: readonly RefundUnconfirmedReason[] = [
   'CALL_INTERRUPTED',
 ];
 
+/** `components.schemas.RefundFailureReason` (3.45.0) : cause normalisée d'un remboursement `FAILED`. */
+export type RefundFailureReason = 'PROVIDER_DECLINED' | 'NOT_SENT' | 'SUPPORT_REPORTED';
+
+export const REFUND_FAILURE_REASONS: readonly RefundFailureReason[] = [
+  'PROVIDER_DECLINED',
+  'NOT_SENT',
+  'SUPPORT_REPORTED',
+];
+
 /** `components.schemas.Refund`. */
 export interface Refund {
   id: Uuid;
@@ -50,7 +59,7 @@ export interface Refund {
   manualDetails?: string | null;
   providerReference?: string | null;
   /** Cause d'un `FAILED` seulement. */
-  failureReason?: string | null;
+  failureReason?: RefundFailureReason | null;
   /** Cause d'un `UNCONFIRMED` seulement. */
   unconfirmedReason?: RefundUnconfirmedReason | null;
   /**

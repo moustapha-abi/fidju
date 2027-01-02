@@ -5,9 +5,11 @@ import {
   PAYMENT_STATUSES,
   Payment,
   PaymentChannel,
+  paymentFailureReasonOf,
 } from '../../api/payment.models';
 import {
   Refund,
+  REFUND_FAILURE_REASONS,
   REFUND_MODES,
   REFUND_STATUSES,
   REFUND_UNCONFIRMED_REASONS,
@@ -269,4 +271,16 @@ export function ridePaymentVehicleLabel(vehicle: Payment['vehicle']): string {
   const fleet = vehicle.fleetNumber?.trim() ?? '';
   const plate = vehicle.plateNumber?.trim() ?? '';
   return fleet !== '' && plate !== '' ? `${fleet}\u00a0· ${plate}` : fleet || plate;
+}
+
+/** Libellé de la cause d'un paiement `FAILED` ; cause absente ou inconnue : « non précisée ». */
+export function ridePaymentFailureKey(reason: unknown): string {
+  return `rides.detail.payments.failureReason.${paymentFailureReasonOf(reason)}`;
+}
+
+/** Libellé de la cause d'un remboursement `FAILED` ; cause absente ou inconnue : « non précisée ». */
+export function rideRefundFailureKey(reason: unknown): string {
+  return (REFUND_FAILURE_REASONS as readonly unknown[]).includes(reason)
+    ? `rides.detail.refunds.failureReasons.${reason as string}`
+    : 'rides.detail.refunds.failureUnknown';
 }

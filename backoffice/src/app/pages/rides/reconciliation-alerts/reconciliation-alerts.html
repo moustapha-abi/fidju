@@ -1,0 +1,116 @@
+@if (allowed()) {
+  <!-- Annonces : nombre de paiements et accusé, jamais de commentaire. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="reconciliation-announce">
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  @if (items().length > 0) {
+    <section
+      class="banner"
+      aria-labelledby="reconciliation-title"
+      data-testid="reconciliation-alerts"
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 2.5 20h19L12 3zm0 7v4.5m0 2.5v.5" />
+      </svg>
+      <div class="content">
+        <h2 id="reconciliation-title" class="title">
+          {{
+            (items().length === 1
+              ? 'rides.reconciliation.titleOne'
+              : 'rides.reconciliation.titleMany'
+            ) | translate: { count: items().length }
+          }}
+        </h2>
+        <p class="text">{{ 'rides.reconciliation.text' | translate }}</p>
+        <ul class="lines" [attr.aria-label]="'rides.reconciliation.listLabel' | translate">
+          @for (alert of items(); track alert.id) {
+            @let at = alert.createdAt | fjDateTime;
+            <li class="line" tabindex="-1" [attr.data-alert]="alert.id">
+              <span class="when">{{ 'rides.reconciliation.line' | translate: { at: at } }}</span>
+              <span class="actions">
+                @if (alert.rideId) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    data-testid="reconciliation-open"
+                    [attr.aria-label]="'rides.reconciliation.openLabel' | translate: { at: at }"
+                    [fjBusy]="opening() === alert.id"
+                    (click)="open(alert)"
+                  >
+                    {{
+                      (opening() === alert.id
+                        ? 'rides.reconciliation.opening'
+                        : 'rides.reconciliation.open'
+                      ) | translate
+                    }}
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="btn btn-dark"
+                  data-testid="reconciliation-acknowledge"
+                  [attr.aria-label]="
+                    'rides.reconciliation.acknowledgeLabel' | translate: { at: at }
+                  "
+                  (click)="openAcknowledgement(alert)"
+                >
+                  {{ 'rides.reconciliation.acknowledge' | translate }}
+                </button>
+              </span>
+              @if (openError(); as failed) {
+                @if (failed.alertId === alert.id) {
+                  <span class="failure" role="alert" data-testid="reconciliation-open-error">
+                    {{ 'rides.reconciliation.openFailed' | translate }}
+                    {{ errorKey(failed.error) | translate }}
+                    <button type="button" class="btn btn-secondary" (click)="open(alert)">
+                      {{ 'common.retry' | translate }}
+                    </button>
+                  </span>
+                }
+              }
+            </li>
+          }
+        </ul>
+      </div>
+    </section>
+  }
+
+  @if (error(); as failure) {
+    <div class="alert alert-error list-error" role="alert" data-testid="reconciliation-error">
+      <span
+        >{{ 'rides.reconciliation.loadFailed' | translate }}
+        {{ errorKey(failure) | translate }}</span
+      >
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else {
+        <button type="button" class="btn btn-secondary" [fjBusy]="reading()" (click)="read()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (acknowledging(); as target) {
+    <fj-drawer
+      [title]="'alertAck.titleAck' | translate"
+      [subtitle]="subtitle(target)"
+      [busy]="acknowledgeBusy()"
+      (closed)="closeAcknowledgement()"
+    >
+      <fj-alert-acknowledgement-form
+        [alert]="target"
+        (acknowledged)="acknowledged($event)"
+        (cancelled)="closeAcknowledgement()"
+        (busy)="acknowledgeBusy.set($event)"
+        (stale)="deferReread()"
+        (uncertain)="deferReread()"
+      />
+    </fj-drawer>
+  }
+}

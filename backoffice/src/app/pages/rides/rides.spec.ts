@@ -36,6 +36,7 @@ import {
   RIDES_REFRESH_SECONDS,
 } from './rides';
 import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
+import { discardSupportAlerts } from '../../../testing/support-banner';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -231,6 +232,7 @@ describe('Courses : liste', () => {
   afterEach(() => {
     // Les paiements d'une course, lus à l'ouverture du volet, ont leur suite (`ride-payments.spec.ts`).
     http.match((r) => r.url.endsWith('/payments'));
+    discardSupportAlerts(http);
     http.verify();
   });
 
@@ -2830,6 +2832,37 @@ describe('Courses : liste', () => {
       );
       expect(root.textContent).not.toContain('INTERNAL_ERROR');
     });
+  });
+
+  it('dit dans la zone d’avis que l’alerte du support est fermée après l’accusé', async () => {
+    const alert = {
+      id: 'alerte-rapprochement-demo',
+      type: 'PAYMENT_RECONCILIATION_REQUIRED',
+      status: 'OPEN',
+      createdAt: '2027-01-02T09:15:00Z',
+    };
+    const click = async (testId: string) => {
+      root.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click();
+      await settle();
+    };
+    const expectAlerts = () => http.expectOne((r) => r.url === '/api/v1/alerts');
+    const zone = () => text(root.querySelector('.notice-zone'));
+    await render(['SUPPORT']);
+    expectRides().flush({ items: [PAID], nextCursor: null });
+    expectAlerts().flush({ items: [alert], nextCursor: null });
+    await settle();
+
+    await click('reconciliation-acknowledge');
+    await click('alert-ack-submit');
+    http
+      .expectOne(`/api/v1/alerts/${alert.id}/acknowledge`)
+      .flush({ ...alert, status: 'RESOLVED' });
+    await settle();
+    expectAlerts().flush({ items: [], nextCursor: null });
+    await settle();
+
+    expect(zone()).toBe('Accusé de réception enregistré. L’alerte est fermée.');
+    expect(root.querySelector('.notice-zone .alert-success')).not.toBeNull();
   });
 });
 

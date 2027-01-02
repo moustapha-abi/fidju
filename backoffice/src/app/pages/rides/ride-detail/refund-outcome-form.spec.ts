@@ -63,7 +63,7 @@ function recorded(status: 'SUCCEEDED' | 'FAILED'): Refund {
     unconfirmedReason: null,
     completedAt: '2026-11-08T14:10:00Z',
     providerReference: status === 'SUCCEEDED' ? 'TEST-WAVE-R-1' : null,
-    failureReason: status === 'FAILED' ? 'Cause démo' : null,
+    failureReason: status === 'FAILED' ? 'SUPPORT_REPORTED' : null,
     outcomeRecordedBy: { userId: 'u-1', role: 'SUPPORT', displayName: 'Support Démo' },
     outcomeComment: 'Vérifié (démo) <b>texte</b>',
   });

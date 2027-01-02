@@ -28,6 +28,7 @@ const INTRO_TYPES: readonly AlertType[] = [
   'OUT_OF_ZONE',
   'DRIVER_LICENSE_EXPIRING',
   'OFF_SCHEDULE_SHIFT',
+  'PAYMENT_RECONCILIATION_REQUIRED',
 ];
 
 /**
@@ -37,6 +38,15 @@ const INTRO_TYPES: readonly AlertType[] = [
  */
 export function isSafetyAlert(alert: Pick<Alert, 'type'>): boolean {
   return alert.type === 'SAFETY';
+}
+
+/**
+ * Paiement Wave à rapprocher : accusé par le support seul, qui ferme l'alerte (`acknowledgeAlert`,
+ * question 159). Le volet porte sa propre consigne et ses propres messages, et propose
+ * « Réessayer » tant qu'un nouvel envoi peut aboutir (pas après un refus définitif).
+ */
+export function isReconciliationAlert(alert: Pick<Alert, 'type'>): boolean {
+  return alert.type === 'PAYMENT_RECONCILIATION_REQUIRED';
 }
 
 /**

@@ -31,7 +31,7 @@ describe('paymentFromMessage', () => {
       ...WAVE,
       providerReference: 'référence',
       checkoutUrl: 'https://pay.example',
-      failureReason: 'raison',
+      failureReason: 'insufficient-funds',
       recordedBy: { userId: 'u-1', role: 'DRIVER' },
       discrepancyReason: 'motif',
     };
@@ -46,6 +46,8 @@ describe('paymentFromMessage', () => {
         refundedAmountXof: 0,
         createdAt: '2026-11-29T10:31:00Z',
         completedAt: null,
+        // Code brut du fournisseur jamais gardé : valeur de repli du contrat.
+        failureReason: 'PROVIDER_ERROR',
       });
     }
   });
