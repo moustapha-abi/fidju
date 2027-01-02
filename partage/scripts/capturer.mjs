@@ -1,5 +1,5 @@
-// Captures de chaque état de la page construite, sur le bouchon, à 360 × 800 en densité 2, avec
-// contrôle des débordements, des zones tactiles, des contrastes, des adresses appelées et de la
+// Captures de chaque état de la page construite, sur le bouchon, à 360 × 800 en densité 2, et d'un
+// état sur grand écran (1280 × 800), avec contrôle des débordements, des zones tactiles, des contrastes, des adresses appelées et de la
 // console. Playwright et Chromium sont ceux du poste : `npm run captures [dossier]`.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -47,6 +47,7 @@ const ETATS = [
     attendre: '.spinner',
   },
   { nom: '12-chargement-impossible', jeton: 'bouchon-erreur-serveur' },
+  { nom: '01-chauffeur-en-route', jeton: 'bouchon-acceptee', largeur: 1280 },
 ];
 
 function controler() {
@@ -91,17 +92,18 @@ const navigateur = await chromium.launch();
 const echecs = [];
 
 for (const etat of ETATS) {
+  const largeur = etat.largeur ?? 360;
   // Texte à 100 % (capturé) puis à 200 % (contrôlé seulement).
   for (const taille of [100, 200]) {
     const contexte = await navigateur.newContext({
-      viewport: { width: 360, height: 800 },
+      viewport: { width: largeur, height: 800 },
       deviceScaleFactor: 2,
       locale: 'fr-FR',
       timezoneId: 'Europe/Paris',
       bypassCSP: false,
     });
     const page = await contexte.newPage();
-    const signaler = (message) => echecs.push(`${etat.nom} à ${taille} % : ${message}`);
+    const signaler = (message) => echecs.push(`${etat.nom} (${largeur} px) à ${taille} % : ${message}`);
     page.on('pageerror', (e) => signaler(String(e)));
     page.on('console', (m) => {
       // Les réponses 404 et 500 du bouchon sont voulues : Chromium les note dans la console.
@@ -127,7 +129,7 @@ for (const etat of ETATS) {
     if (taille === 100) {
       await page.mouse.move(0, 0);
       await page.screenshot({
-        path: join(sortie, `${etat.nom}-360.png`),
+        path: join(sortie, `${etat.nom}-${largeur}.png`),
         animations: 'disabled',
         fullPage: true,
       });

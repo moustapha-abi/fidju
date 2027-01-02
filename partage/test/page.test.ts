@@ -99,7 +99,7 @@ describe('page du proche', () => {
     await attendre();
     expect(lire).toHaveBeenCalledTimes(2);
     expect(texte(page)).toContain(
-      'Impossible d’actualiser pour le moment. Dernières informations : 10:25.',
+      'Impossible d’actualiser pour le moment. Dernières informations\u00a0:\u00a010:25.',
     );
     expect(texte(page)).toContain('Modou');
   });
@@ -120,7 +120,7 @@ describe('page du proche', () => {
     const page = await ouvrir('#bouchon-acceptee');
     enLigne = false;
     fenetre.dispatchEvent(new Event('offline'));
-    expect(texte(page)).toContain('Pas de réseau. Dernières informations : 10:25.');
+    expect(texte(page)).toContain('Pas de réseau. Dernières informations\u00a0:\u00a010:25.');
     expect(page.querySelector('button')?.disabled).toBe(true);
     enLigne = true;
     fenetre.dispatchEvent(new Event('online'));

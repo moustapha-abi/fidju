@@ -20,7 +20,7 @@ Node de la version de `engines` (`package.json`).
 | `npm run lint` | ESLint et contrôle des types |
 | `npm test` | tests unitaires (Vitest), construction comprise |
 | `npm run build` | construit `dist/`, à servir à la racine du sous-domaine |
-| `npm run captures` | captures à 360 px dans `docs/design/captures/2027-01-02-page-du-proche/` et contrôles (Playwright et Chromium du poste) ; autre dossier : `npm run captures -- <dossier>` |
+| `npm run captures` | captures à 360 et 1280 px dans `docs/design/captures/2027-01-02-page-du-proche/` et contrôles (Playwright et Chromium du poste) ; autre dossier : `npm run captures -- <dossier>` |
 
 ## Organisation
 
