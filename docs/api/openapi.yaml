@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.45.0
+  version: 3.46.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -3095,9 +3095,11 @@ paths:
         de ce type, qui passe `REPLACED`. Le permis exige une date d'expiration
         (`422 DOCUMENT_EXPIRY_REQUIRED`). Formats acceptés : JPEG, PNG, PDF ; la taille maximale est
         un paramètre de configuration serveur (`422 DOCUMENT_FILE_INVALID`). Le fichier est stocké
-        chiffré, jamais dans le dépôt ni dans les journaux. Un nouveau permis dont l'expiration sort
-        du préavis ferme l'alerte `DRIVER_LICENSE_EXPIRING` du chauffeur (`RESOLVED`). Action
-        journalisée.
+        chiffré, jamais dans le dépôt ni dans les journaux. Un nouveau permis remplace le permis en
+        vigueur pour l'alerte `DRIVER_LICENSE_EXPIRING` du chauffeur : l'alerte en cours, accusée ou
+        non, est fermée (`RESOLVED`) ; si le nouveau permis est lui-même à signaler, une nouvelle
+        alerte `OPEN` est créée pour lui (règle complète dans `acknowledgeAlert` et dans
+        `docs/api/websocket.md`, section 3.7). Action journalisée.
 
         **Traitement des images une à la fois** (depuis 3.31.0). Pour protéger la mémoire du cœur,
         une image (JPEG, PNG) n'est décodée et ré-encodée que lorsqu'aucune autre ne l'est. Si la
@@ -3171,7 +3173,10 @@ paths:
       description: |
         Numéro, date de délivrance, date d'expiration. Le fichier ne se remplace pas : téléverser
         une nouvelle pièce. Le permis garde une date d'expiration (`422 DOCUMENT_EXPIRY_REQUIRED`).
-        Action journalisée.
+        Une date d'expiration corrigée du permis en vigueur réévalue l'alerte
+        `DRIVER_LICENSE_EXPIRING` du chauffeur dans la même transaction : fermée si le permis sort du
+        préavis, remplacée par une nouvelle alerte `OPEN` à la nouvelle date s'il y reste, créée s'il
+        y entre (`acknowledgeAlert`). Action journalisée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3207,6 +3212,10 @@ paths:
       description: |
         Suppression définitive (exercice d'un droit, départ du chauffeur, fin de la durée de
         conservation). Action journalisée ; le journal ne garde ni le fichier ni son contenu.
+        Suppression du permis en vigueur : le chauffeur n'a plus de permis en vigueur, et son alerte
+        `DRIVER_LICENSE_EXPIRING` non résolue, accusée ou non, est fermée (`RESOLVED`) dans la même
+        transaction ; aucune alerte ne signale ensuite l'absence de permis (question 162 de
+        `docs/api/README.md`). L'alerte fermée garde `driverDocumentId` et `dueDate`.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3492,15 +3501,16 @@ paths:
         valeurs que personne n'a décidées, et rendre les champs nullables romprait le schéma
         `DriverSettings`.
 
-        **Effet de l'absence, valeur par valeur**, tant que les paramètres n'ont jamais été saisis.
-        Aucun des deux effets n'est décidé ; le contrat n'en fixe aucun, et le cœur n'en suppose
-        aucun :
+        **Effet de l'absence, valeur par valeur**, tant que les paramètres n'ont jamais été saisis :
 
         - `plannedShiftToleranceMinutes` : effet sur le rattachement d'un service ouvert à son
           créneau, sur `Shift.offSchedule` et sur l'alerte `OFF_SCHEDULE_SHIFT` (`openShift`,
-          paragraphe « Tolérance jamais saisie ») : question ouverte 120 du README du contrat.
-        - `licenseExpiryNoticeDays` : effet sur l'alerte `DRIVER_LICENSE_EXPIRING`, pour un permis qui
-          expire bientôt comme pour un permis déjà expiré : question ouverte 121 du README du contrat.
+          paragraphe « Tolérance jamais saisie ») : non décidé, question ouverte 120 du README du
+          contrat.
+        - `licenseExpiryNoticeDays` : alerte `DRIVER_LICENSE_EXPIRING` pour un permis déjà expiré
+          seulement (à partir du lendemain de sa date d'expiration, jour du fuseau `Africa/Dakar`),
+          aucune alerte d'anticipation : question 121 du README du contrat, option B, tranchée le
+          29 décembre 2026 (depuis 3.46.0 ; règle déjà appliquée par le cœur).
 
         Les deux valeurs se saisissent ensemble (`updateDriverSettings`) : aucune ne s'applique
         sans l'autre.
@@ -3542,14 +3552,16 @@ paths:
 
         Contrôles portés par le schéma `DriverSettings`, refusés en `400 VALIDATION_ERROR`, rien
         n'est enregistré : champ absent ou `null`, valeur non entière, préavis inférieur à 1 jour,
-        tolérance inférieure à 0 minute. Le contrat ne fixe aucune borne haute (question ouverte 122
-        du README du contrat).
+        tolérance inférieure à 0 minute. Le contrat ne fixe aucune borne haute (question 122, point a,
+        du README du contrat, encore ouverte).
 
         **Application** : la tolérance vaut pour les ouvertures de service reçues après
         l'enregistrement ; un service déjà ouvert garde son rattachement, son `offSchedule` et son
-        alerte. Le moment où un préavis nouveau ou modifié s'applique aux permis déjà enregistrés
-        (alerte `DRIVER_LICENSE_EXPIRING` créée ou fermée) n'est pas fixé par le contrat (question
-        ouverte 122).
+        alerte. Un préavis nouveau ou modifié s'applique dès l'enregistrement : dans la même
+        transaction, le cœur réévalue les permis en vigueur, crée les alertes
+        `DRIVER_LICENSE_EXPIRING` qui entrent dans le préavis et ferme celles qui en sortent (question
+        122, point b, option B, tranchée le 29 décembre 2026 ; depuis 3.46.0, règle déjà appliquée
+        par le cœur). Un changement de la seule tolérance ne réévalue aucun permis.
 
         **Idempotence** (section « Idempotence »), quand `Idempotency-Key` est envoyée : la clé est
         rattachée à l'administrateur appelant (`sub` du jeton) ; `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`
@@ -4103,8 +4115,9 @@ paths:
 
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
-        l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
-        l'enregistrement d'un permis dont l'expiration sort du préavis ; `HELD_DRIVER_ACTIONS` quand
+        l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING`
+        quand le permis en vigueur sort du préavis ou que le chauffeur n'en a plus (règle ci-dessous) ;
+        `HELD_DRIVER_ACTIONS` quand
         le téléphone ne garde plus aucune action du chauffeur, si aucune n'a été supprimée à
         72 heures ou si l'alerte est déjà accusée (question 101, option B, voir `AlertType`) ;
         `HELD_SAFETY_ALERT` (depuis 3.29.0) à l'arrivée de l'alerte `SAFETY` réelle seulement, que
@@ -4136,6 +4149,23 @@ paths:
         automatique, ni par un remboursement réussi du paiement, ni par le temps. Fermer l'alerte
         ne retire pas le paiement de `listPaymentsRequiringReconciliation` (registre sans sortie,
         question 153, tranchée A).
+
+        **`DRIVER_LICENSE_EXPIRING` : fermeture et remplacement** (depuis 3.46.0 ; règle déjà
+        appliquée par le cœur, PR #892). Au plus une alerte non résolue par chauffeur, pour son
+        permis en vigueur (`driverDocumentId`, date d'expiration dans `dueDate`). L'accusé la passe à
+        `ACKNOWLEDGED` et n'empêche aucune des fermetures suivantes, faites par le cœur, accusée ou
+        non : (1) le permis en vigueur sort du préavis (nouveau permis, date corrigée, préavis
+        réduit) : `RESOLVED` ; (2) le chauffeur n'a plus de permis en vigueur (suppression du permis
+        en vigueur, `deleteDriverDocument`) : `RESOLVED`, et aucune alerte ne signale ensuite
+        l'absence de permis ; (3) un autre permis ou une autre date d'expiration est en vigueur et
+        reste à signaler (nouveau permis téléversé, date corrigée par `updateDriverDocument`) :
+        l'alerte passe à `RESOLVED` et une nouvelle alerte `OPEN` est créée pour le permis en vigueur,
+        à accuser de nouveau (`ALERT_UPDATED` de l'ancienne, puis `ALERT_RAISED` de la nouvelle, sur
+        `/topic/alerts/driver-records`). Même permis et même date : l'alerte ne change pas. Le temps
+        qui passe ne ferme jamais l'alerte. Une alerte fermée ne s'accuse plus :
+        `409 ALERT_ALREADY_ACKNOWLEDGED`. Les cas (2) et (3) découlent d'un seul permis en vigueur par
+        chauffeur, sans décision écrite du product owner titulaire (question 162 de
+        `docs/api/README.md`).
 
         `OUT_OF_ZONE` n'est jamais
         fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
@@ -4815,6 +4845,17 @@ paths:
       description: |
         Un usage par course : enregistré à la création de la course (`APPLIED`), libéré si elle est
         annulée (`RELEASED`). Tri par date décroissante.
+
+        **Usage détaché d'un compte passager supprimé** (L1-ACC-03, depuis 3.46.0 ; migration V81,
+        PR #924). À l'échéance de la suppression du compte, l'usage saisi dans l'app par ce passager
+        reste dans la liste, avec son code, sa course (`rideId`), sa réduction, son statut et ses
+        dates, mais sans lien au compte : `passenger` vaut `null`, et `appliedBy` garde le rôle
+        (`PASSENGER`) avec `userId` et `displayName` à `null` ou absents, comme les auteurs d'une
+        course détachée (section « Course détachée d'un compte supprimé » de `Ride`, 3.43.0). Le
+        client traite `null` et absent à l'identique. Un usage saisi par l'opérateur n'a pas de
+        compte passager et n'est pas touché. Détacher un usage ne change ni son statut ni le nombre
+        d'usages du code. L'heure du détachement n'est pas rendue. Aucun nouveau champ, aucun type
+        ne change. Route pas encore servie par le cœur.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -8170,7 +8211,8 @@ components:
             l'identique. Aussi absent ou `null`, dans toutes les vues, pour un passager dont le
             compte a été supprimé (`role` `PASSENGER`), sur `cancellation.cancelledBy` et
             `RideEvent.actor` : section « Course détachée d'un compte supprimé » de `Ride`, depuis
-            3.43.0. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
+            3.43.0 ; et sur `PromoCodeRedemption.appliedBy` d'un usage détaché, depuis 3.46.0
+            (`listPromoCodeRedemptions`). Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
             passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
             identifiant du compte passager masqué » de la description générale).
 
@@ -10279,7 +10321,7 @@ components:
         | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) ; visible de `FLEET_MANAGER` seulement | `tracking` |
         | `SAFETY` | Alerte de sécurité déclenchée par un passager ou un chauffeur | `safety` |
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
-        | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement. Préavis jamais saisi (`404 DRIVER_SETTINGS_NOT_SET`) : effet non décidé, question ouverte 121 du README du contrat | `driver` |
+        | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement. Préavis jamais saisi (`404 DRIVER_SETTINGS_NOT_SET`) : permis déjà expiré seulement, à partir du lendemain de sa date d'expiration (question 121, option B, tranchée le 29 décembre 2026). Préavis saisi ou modifié : permis en vigueur réévalués dès l'enregistrement (question 122, point b, option B). Fermeture et remplacement (nouveau permis, date corrigée, permis supprimé) : `acknowledgeAlert` | `driver` |
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement. Tolérance jamais saisie (`404 DRIVER_SETTINGS_NOT_SET`) : effet non décidé, question ouverte 120 du README du contrat (`openShift`) | `driver` |
         | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Une `SAFETY_ALERT` comptée dans `heldActions` ouvre en plus une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) ; la règle de fermeture de l'une ne change pas celle de l'autre | `tracking` |
         | `HELD_SAFETY_ALERT` | Alerte de sécurité gardée sur le téléphone d'un tricycle pour un chauffeur déconnecté (depuis 3.29.0 ; ADR 0093, acceptée le 27 décembre 2026 ; issue #783), signalée par `reportHeldDriverActions` ; visibilité de `SAFETY`, par une seule règle (question 107, option A) : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN`, diffusée sur `/topic/alerts`. Une alerte est **en cours** tant qu'elle n'est pas résolue et que `heldSafetyOutcome` vaut `null` ; elle est **en attente d'accusé** quand elle a l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` sans être résolue. Au plus une alerte en cours par téléphone et par chauffeur (les alertes en attente d'accusé n'entrent pas dans cette limite) : créée (`OPEN`) par le premier signalement appliqué dont `heldActions` compte au moins une `SAFETY_ALERT` pour ce chauffeur, quand aucune alerte en cours n'existe pour ce couple ; mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ce nombre ou `oldestHeldSafetyAlertAt`. Un signalement plus ancien que le dernier appliqué pour ce téléphone ne l'ouvre ni ne la change. Porte `driver`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions` réduit à l'entrée `SAFETY_ALERT`, `heldSince` (d'après `oldestHeldSafetyAlertAt`, `null` si le téléphone ne l'a pas envoyé), `heldExpiresAt` (`heldSince` plus 72 heures, ou `null`) et, une fois son issue connue, `heldSafetyOutcome` et `safetyAlertId` ; `tabletId`, `shiftId`, `rideId`, `position`, `positionRecordedAt`, `passenger`, `raisedBy`, `expiredActions` et `escalatedBySmsAt` valent `null`. Jamais de contenu, de course, de position, de donnée du passager ni d'autre type d'action. À l'ouverture, le cœur ne cherche pas si une `SAFETY_ALERT` comptée correspond à une alerte `SAFETY` déjà reçue (le signalement ne porte rien qui les relie) : une alerte gardée qui double une alerte déjà reçue, après une réponse perdue, est ouverte puis fermée par le rejeu (cas 2). **Issue d'une alerte en cours**, au premier des cas suivants. **Alerte réelle arrivée, fermeture automatique** (`RESOLVED`, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; seule issue qui ferme d'elle-même) : (1) création d'une alerte `SAFETY` déclenchée par ce chauffeur (`raisedBy.role` `DRIVER`) depuis ce téléphone (règle « Tablette appelante »), après l'ouverture de l'alerte gardée : issue `SAFETY_ALERT_RECEIVED`, `safetyAlertId` renseigné, `ALERT_RAISED` de l'alerte `SAFETY` publié avant l'`ALERT_UPDATED` de la fermeture ; (2) rejeu idempotent de `triggerSafetyAlert` par ce chauffeur depuis ce téléphone, dont la clé a déjà reçu un succès (`201`) : aucune alerte `SAFETY` n'est créée, l'alerte gardée en cours pour ce couple est fermée avant l'envoi de la réponse rejouée, quelle que soit l'heure de création de l'alerte rendue, avec l'issue `SAFETY_ALERT_RECEIVED` et `safetyAlertId` de l'alerte rendue (réponse perdue : le téléphone la comptait encore comme gardée) ; le rejeu d'un refus mémorisé ne ferme rien. **Alerte perdue, accusé exigé** (question 104 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B ; même mécanique que l'option B de la question 101 pour `HELD_DRIVER_ACTIONS`) : (3) signalement appliqué qui ne compte plus de `SAFETY_ALERT` gardée pour ce chauffeur (chauffeur absent ou sans cette entrée) : issue `EXPIRED_ON_PHONE` si ce signalement compte une suppression nouvelle de `SAFETY_ALERT` (excédent de `expiredActionTotals`), `NO_LONGER_HELD` sinon. L'alerte ne se ferme pas : elle passe en attente d'accusé (`ALERT_UPDATED`), et `heldActions`, `heldSince` et `heldExpiresAt` gardent leurs dernières valeurs (ce qui a été perdu). Alerte `OPEN` : elle reste `OPEN`, et l'accusé de réception (`acknowledgeAlert`) la passe directement à `RESOLVED`. Alerte déjà `ACKNOWLEDGED` (accusée pendant qu'elle était gardée, donc sans que la perte ait été vue) : elle passe à `RESOLVED` avec cette issue, et le cœur crée une nouvelle alerte `OPEN` en attente d'accusé, avec le même chauffeur, le même véhicule, les mêmes `heldActions`, `heldSince` et `heldExpiresAt` et la même issue ; l'`ALERT_RAISED` de la nouvelle part avant l'`ALERT_UPDATED` de l'ancienne, et l'accusé de la nouvelle la passe directement à `RESOLVED`. Le téléphone ne retire une action qu'après la réponse du cœur : après un rejeu, le signalement qui ne compte plus l'alerte ne trouve aucune alerte gardée en cours, et l'issue reste `SAFETY_ALERT_RECEIVED`. **Alerte en attente d'accusé** : son issue est acquise, seul l'accusé la change. L'arrivée ensuite d'une alerte `SAFETY` réelle de ce chauffeur depuis ce téléphone (création ou rejeu réussi) ne la ferme pas et ne change pas son issue : rien ne relie l'alerte réelle à l'alerte perdue, qui peut en être une autre ; elle n'agit que sur l'alerte en cours du couple, s'il y en a une. Un signalement qui compte de nouveau une `SAFETY_ALERT` gardée ouvre une nouvelle alerte en cours et ne touche pas à l'alerte en attente : plusieurs alertes en attente d'accusé peuvent exister pour un même couple, chacune à accuser. Chaque issue et chaque fermeture sont journalisées, avec le cœur, le téléphone ou l'auteur de l'accusé. L'accusé d'une alerte en cours la passe à `ACKNOWLEDGED` et n'est pas exigé pour sa fermeture par l'alerte réelle ; aucune escalade par SMS. Une alerte `RESOLVED` n'est jamais rouverte : un signalement qui compte de nouveau une `SAFETY_ALERT` gardée crée une nouvelle alerte (par exemple, deux alertes gardées dont une seule est arrivée). Ni la fermeture du service, ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Renvoi refusé après la course, escalade, téléphone révoqué et doublure d'une alerte déjà reçue : questions 105, 106, 108 et 109 de `docs/api/README.md` | `tracking` |
@@ -10850,11 +10892,17 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PassengerSummary'
             - type: 'null'
+          description: |
+            Passager de l'usage. `null` pour un usage détaché d'un compte passager supprimé
+            (description de `listPromoCodeRedemptions`, depuis 3.46.0).
         appliedBy:
           oneOf:
             - $ref: '#/components/schemas/Actor'
             - type: 'null'
-          description: Passager (app) ou opérateur qui a saisi le code.
+          description: |
+            Passager (app) ou opérateur qui a saisi le code. Usage détaché d'un compte passager
+            supprimé (depuis 3.46.0) : `role` `PASSENGER` gardé, `userId` et `displayName` à `null`
+            ou absents (description de `listPromoCodeRedemptions`).
         discountXof:
           type: integer
           format: int64
