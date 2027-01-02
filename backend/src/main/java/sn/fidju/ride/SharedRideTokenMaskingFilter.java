@@ -26,7 +26,7 @@ import sn.fidju.shared.SharedRidePath;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class SharedRideTokenMaskingFilter extends OncePerRequestFilter {
 
-    static final String TOKEN_ATTRIBUTE = SharedRideTokenMaskingFilter.class.getName() + ".TOKEN";
+    static final String TOKEN_ATTRIBUTE = "sn.fidju.ride.SharedRideTokenMaskingFilter.TOKEN";
 
     static final String MASK = "masque";
 
