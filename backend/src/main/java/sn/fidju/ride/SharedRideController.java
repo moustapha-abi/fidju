@@ -1,9 +1,9 @@
 package sn.fidju.ride;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -21,8 +21,12 @@ class SharedRideController {
     }
 
     @GetMapping("/api/v1/shared-rides/{shareToken}")
-    public ResponseEntity<SharedRideView> getSharedRide(
-            @RequestAttribute(name = SharedRideTokenMaskingFilter.TOKEN_ATTRIBUTE, required = false) String token) {
+    public ResponseEntity<SharedRideView> getSharedRide(HttpServletRequest request) {
+        // Le jeton est lu ici plutôt que reçu en argument : les journaux de Spring MVC (niveau TRACE) écrivent les
+        // arguments des méthodes de contrôleur.
+        String token = request.getAttribute(SharedRideTokenMaskingFilter.TOKEN_ATTRIBUTE) instanceof String value
+                ? value
+                : null;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(sharedRides.read(token));
     }
 }
