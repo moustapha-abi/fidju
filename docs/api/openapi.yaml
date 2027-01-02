@@ -6979,7 +6979,7 @@ paths:
         - `FAILED` : le remboursement passe `FAILED`, la réservation est libérée et une nouvelle
           demande du montant total redevient possible (`PROVIDER` ou `MANUAL`) ; `failureReason`
           prend la valeur `SUPPORT_REPORTED` (`RefundFailureReason`, depuis 3.45.0 ; question
-          149 de `docs/api/README.md`, appliquée en A), jamais le commentaire saisi.
+          149 de `docs/api/README.md`, tranchée A le 2 janvier 2027), jamais le commentaire saisi.
         Dans les deux cas : `unconfirmedReason` passe à `null`, `completedAt`,
         `outcomeRecordedBy` et `outcomeComment` sont renseignés, `Payment.revision` avance,
         l'alerte `REFUND_UNCONFIRMED` du remboursement passe `RESOLVED` (`ALERT_UPDATED`), et
@@ -11669,8 +11669,8 @@ components:
     PaymentFailureReason:
       type: string
       description: |
-        Depuis 3.45.0 (question 149, appliquée en A ; questions 160 et 161 de
-        `docs/api/README.md`, en attente de la réponse du product owner titulaire). Cause
+        Depuis 3.45.0 (questions 149, 160 et 161 de `docs/api/README.md`, tranchées le
+        2 janvier 2027 : « 149 A, 160 A, 161 : 1A, 2A, 3A »). Cause
         normalisée d'un paiement `FAILED` (`Payment.failureReason`), déduite par le cœur de la
         notification d'échec du fournisseur. Elle ne dit jamais pourquoi le compte du payeur a
         refusé : un refus pour solde insuffisant, un compte bloqué, une limite d'âge ou de
@@ -12198,8 +12198,8 @@ components:
     RefundFailureReason:
       type: string
       description: |
-        Depuis 3.45.0 (question 149, appliquée en A ; questions 160 et 161 de
-        `docs/api/README.md`, en attente de la réponse du product owner titulaire). Cause
+        Depuis 3.45.0 (questions 149, 160 et 161 de `docs/api/README.md`, tranchées le
+        2 janvier 2027 : « 149 A, 160 A, 161 : 1A, 2A, 3A »). Cause
         normalisée d'un remboursement `FAILED` (`Refund.failureReason`), posée par le cœur selon
         la voie qui a établi l'échec. Aucune valeur ne reprend la réponse du fournisseur ni le
         commentaire du support.
