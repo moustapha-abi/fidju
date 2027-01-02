@@ -136,6 +136,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V75__promo_code_attempts.sql` (L1-PRC-02, partie 4, issue #818) | `promo_code_attempts` | codes promotionnels refusés : compte et heure, pour la limite par compte ; droits réduits par `afterMigrate.sql` |
 | `V76__driver_license_alerts.sql` (L1-DRV-03, issue #823) | `alerts` (colonne ajoutée) | alerte d'expiration du permis : `driver_document_id` et `due_date` obligatoires pour `DRIVER_LICENSE_EXPIRING`, réservés à ce type pour le premier ; une seule alerte non résolue par chauffeur (`alerts_driver_license_unresolved_driver_uk`) |
 | `V77__ride_share_link_token_retention_comments.sql` (L1-RID-04, issue #894 ; V75 (#876) et V76 (#892) sont prises par d'autres pull requests) | aucune (commentaires) | dit où le jeton d'un lien de partage est gardé en clair, et jusqu'à quand |
+| `V78__ride_refunded_amount.sql` (L1-PAY-04, issue #814 ; V76 et V77 sont prises par d'autres pull requests) | `rides` (colonne `refunded_amount_xof`) | total remboursé de la course, non nul seulement pour une course `PAYEE` et au plus égal au prix payé ; reprise des remboursements déjà réussis, révision avancée |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -1244,6 +1245,8 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 | Variable | Rôle |
 | --- | --- |
 | `FIDJU_PAYMENT_WAVE_REFUND_PROVIDER` | vide (défaut) : mode `PROVIDER` fermé, `422 REFUND_PROVIDER_NOT_SUPPORTED` ; `fake` : bouchon (défaut du profil `dev`), refusé avec le paiement `wave` |
+
+Total remboursé de la course (L1-PAY-04, contrat 3.39.0, migration V78) : au passage à `SUCCEEDED`, dans la même transaction, `RidePaymentUpdates.applyRefundedAmount` porte sur la course le total remboursé du paiement qui l'a payée et fait avancer sa `revision`, sans transition ni message WebSocket. `Ride.refundedAmountXof` est servi au passager seulement. Le reçu (`getRideReceipt`) ne compte lui aussi que les remboursements de ce paiement.
 
 Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
 
