@@ -22,7 +22,8 @@ export type AlertType =
   | 'DRIVER_LICENSE_EXPIRING'
   | 'OFF_SCHEDULE_SHIFT'
   | 'HELD_DRIVER_ACTIONS'
-  | 'HELD_SAFETY_ALERT';
+  | 'HELD_SAFETY_ALERT'
+  | 'PAYMENT_RECONCILIATION_REQUIRED';
 
 /** `components.schemas.HeldSafetyAlertOutcome` : ce qu'est devenue l'alerte de sécurité gardée. */
 export type HeldSafetyOutcome = 'SAFETY_ALERT_RECEIVED' | 'EXPIRED_ON_PHONE' | 'NO_LONGER_HELD';
@@ -78,6 +79,8 @@ export interface Alert {
   vehicle?: VehicleSummary | null;
   driver?: DriverSummary | null;
   rideId?: Uuid | null;
+  /** Paiement mis en rapprochement (`PAYMENT_RECONCILIATION_REQUIRED`) ; non lu par les écrans. */
+  paymentId?: Uuid | null;
   shiftId?: Uuid | null;
   /**
    * Position au déclenchement ; pour une tablette silencieuse, dernière position connue. `null`

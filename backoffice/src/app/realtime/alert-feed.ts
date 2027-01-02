@@ -233,6 +233,7 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - `DRIVER_LICENSE_EXPIRING` : en plus, chauffeur (prénom et nom) et date d'expiration du permis ;
  *   ni l'identifiant de la pièce ;
  * - `OFF_SCHEDULE_SHIFT` : en plus, chauffeur (prénom et nom) ; ni service ;
+ * - `PAYMENT_RECONCILIATION_REQUIRED` : en plus, la course seule ;
  * - `SAFETY` : en plus, chauffeur (prénom et nom), course, position avec son heure, auteur du
  *   déclenchement (rôle et nom d'affichage), passager (identifiant et nom d'affichage) et heure du
  *   SMS d'escalade ;
@@ -319,6 +320,10 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       driver: driverOf(value['driver']),
       dueDate: optionalString(value['dueDate']),
     };
+  }
+  if (type === 'PAYMENT_RECONCILIATION_REQUIRED') {
+    // La course seule : ni paiement, ni montant, ni donnée du compte Wave.
+    return { ...base, rideId: optionalString(value['rideId']) };
   }
   if (type === 'OFF_SCHEDULE_SHIFT') {
     return { ...base, driver: driverOf(value['driver']) };

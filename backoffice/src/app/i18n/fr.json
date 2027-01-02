@@ -1661,6 +1661,11 @@
             "resendAdvice": "Renvoyer la même saisie ne l’enregistre jamais deux fois.",
             "resend": "Renvoyer la même saisie"
           }
+        },
+        "failureReasons": {
+          "PROVIDER_DECLINED": "Refusé par Wave.",
+          "NOT_SENT": "La demande n’est pas partie chez Wave.",
+          "SUPPORT_REPORTED": "Constaté par le support\u00a0: Wave n’a pas remboursé."
         }
       },
       "payments": {
@@ -1696,6 +1701,11 @@
           "CANCELLED": "Abandonné",
           "EXPIRED": "Expiré",
           "unknown": "État inconnu"
+        },
+        "failureLabel": "Cause de l’échec\u00a0:",
+        "failureReason": {
+          "PROVIDER_DECLINED": "Refusé par Wave.",
+          "PROVIDER_ERROR": "Cause non précisée."
         }
       },
       "stepsTitle": "Étapes",
@@ -1820,6 +1830,26 @@
         "estimating": "Calcul du tarif en cours…",
         "estimate": "Tarif\u00a0: {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
         "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course\u00a0; prévenez l'administrateur."
+      }
+    },
+    "reconciliation": {
+      "titleOne": "1 paiement à rapprocher",
+      "titleMany": "{{count}} paiements à rapprocher",
+      "text": "Paiement Wave mis en rapprochement. Quand il est traité (remboursé, ou rien à rembourser après rapprochement avec le relevé Wave), accusez réception.",
+      "listLabel": "Paiements à rapprocher, du plus récent au plus ancien",
+      "line": "Signalé le {{at}}",
+      "open": "Ouvrir la course",
+      "opening": "Ouverture…",
+      "openLabel": "Ouvrir la course du paiement signalé le {{at}}",
+      "openFailed": "La course n’a pas pu être ouverte.",
+      "acknowledge": "Accuser réception",
+      "acknowledgeLabel": "Accuser réception du paiement à rapprocher signalé le {{at}}",
+      "subtitle": "Paiement à rapprocher signalé le {{at}}",
+      "loadFailed": "Les paiements à rapprocher n’ont pas pu être lus.",
+      "announce": {
+        "one": "1 paiement à rapprocher.",
+        "many": "{{count}} paiements à rapprocher.",
+        "acknowledged": "Accusé de réception enregistré. L’alerte est fermée."
       }
     }
   },
@@ -2471,7 +2501,8 @@
       "heldExpiredOnly": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire de la flotte en direct.",
       "heldExpiredKept": "L'accusé de réception est enregistré avec votre compte et l'heure. L'alerte reste affichée tant que le téléphone garde des actions. Une nouvelle suppression ouvre une nouvelle alerte.",
       "heldSafety": "La prise en charge est enregistrée avec votre compte et l'heure. L'alerte reste affichée. Elle se ferme d'elle-même quand l'alerte de sécurité arrive. Si elle est perdue, un accusé de réception sera demandé. Aucun SMS n'est envoyé pour cette alerte gardée.",
-      "heldSafetyLost": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire du bandeau."
+      "heldSafetyLost": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire du bandeau.",
+      "PAYMENT_RECONCILIATION_REQUIRED": "L’accusé de réception est enregistré avec votre compte et l’heure. Il ferme cette alerte et la retire de la liste. Le paiement reste parmi les paiements à rapprocher."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
@@ -2502,6 +2533,14 @@
       "held": "Encore gardées",
       "none": "aucune",
       "line": "{{type}}\u00a0: {{count}}"
+    },
+    "titleAck": "Accuser réception de l’alerte",
+    "reconciliation": {
+      "commentHelp": "N’écrivez ni numéro de téléphone du passager, ni données de compte Wave ou Orange Money (numéro, nom, solde), ni information sur sa vie privée. Seule la référence de la transaction chez Wave est admise comme identifiant.",
+      "alreadyHandled": "Cette alerte n’est plus à traiter\u00a0: elle est déjà fermée. Votre saisie n’a pas été enregistrée.",
+      "notFound": "Cette alerte est introuvable\u00a0: elle n’existe plus, ou votre compte ne peut pas la voir. Rien n’a été enregistré.",
+      "refused": "L’accusé de réception n’a pas été enregistré\u00a0: le serveur a refusé le commentaire.",
+      "uncertain": "L’accusé de réception n’est peut-être pas enregistré\u00a0: le serveur n’a pas répondu ou a rencontré une erreur. Réessayez\u00a0: un nouvel essai ne l’enregistre pas deux fois."
     }
   },
   "cash": {

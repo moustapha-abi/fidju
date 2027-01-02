@@ -32,6 +32,7 @@ import {
   RIDE_PAYMENT_REASON_ROLES,
   RIDE_PAYMENT_ROLES,
   ridePaymentChannel,
+  ridePaymentFailureKey,
   ridePaymentMethodKey,
   ridePaymentStatusClass,
   ridePaymentStatusKey,
@@ -150,6 +151,7 @@ export class RidePayments implements OnInit {
   protected readonly canSeeReason = computed(() => this.auth.hasAnyRole(RIDE_PAYMENT_REASON_ROLES));
 
   protected readonly methodKey = ridePaymentMethodKey;
+  protected readonly failureKey = ridePaymentFailureKey;
   protected readonly statusKey = ridePaymentStatusKey;
   protected readonly statusClass = ridePaymentStatusClass;
   protected readonly xof = exactXof;

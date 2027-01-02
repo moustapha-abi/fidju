@@ -9,7 +9,7 @@
  * l'opérateur et le support, et traité comme `null` quand il manque. Seul le détail d'une course
  * l'affiche ; la liste « Courses non payées » ne le montre à aucun rôle, par minimisation.
  *
- * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`
+ * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`
  * et `expiresAt`, inutiles au suivi des paiements d'une course.
  * `recordedBy`, `vehicle` et `declaredAt` ne sont lus que pour une déclaration « payé par Wave »
  * par le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`, L1-RID-03) ; `recordedBy` est
@@ -49,6 +49,16 @@ export interface PaymentRecorder {
   displayName?: string | null;
 }
 
+/**
+ * `components.schemas.PaymentFailureReason` (3.45.0) : cause normalisée d'un paiement `FAILED`. Une
+ * valeur inconnue est lue `PROVIDER_ERROR` (contrat).
+ */
+export type PaymentFailureReason = 'PROVIDER_DECLINED' | 'PROVIDER_ERROR';
+
+export function paymentFailureReasonOf(value: unknown): PaymentFailureReason {
+  return value === 'PROVIDER_DECLINED' ? value : 'PROVIDER_ERROR';
+}
+
 /** `components.schemas.Payment`, réduit aux champs lus par le back-office (voir l'en-tête). */
 export interface Payment {
   id: Uuid;
@@ -63,6 +73,8 @@ export interface Payment {
   refundedAmountXof: number;
   /** Total des remboursements `PENDING` ou `UNCONFIRMED` ; facultatif au contrat. */
   pendingRefundAmountXof?: number;
+  /** Cause d'un paiement `FAILED` ; jamais le code brut du fournisseur. */
+  failureReason?: PaymentFailureReason | null;
   /** Motif d'écart saisi par le chauffeur ; absent pour l'opérateur et le support. */
   discrepancyReason?: string | null;
   /**

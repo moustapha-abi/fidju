@@ -16,6 +16,7 @@ import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
 import { Rides, RIDE_READ_ROLES, RIDES_REFRESH_SECONDS } from '../rides';
+import { discardSupportAlerts } from '../../../../testing/support-banner';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -239,6 +240,7 @@ describe('Courses : détail d’une course', () => {
     http.match((r) => r.url.endsWith('/events'));
     // Idem pour les paiements (`ride-payments.spec.ts`).
     http.match((r) => r.url.endsWith('/payments'));
+    discardSupportAlerts(http);
     http.verify();
   });
 

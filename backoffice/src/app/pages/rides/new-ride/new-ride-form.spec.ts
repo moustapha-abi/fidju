@@ -17,6 +17,7 @@ import { provideI18n } from '../../../i18n/i18n';
 import { Rides } from '../rides';
 import { phoneDigits } from './new-ride-form';
 import { PLACE_MAP_FACTORY } from './place-map-adapter';
+import { discardSupportAlerts } from '../../../../testing/support-banner';
 
 const RIDES_URL = '/api/v1/rides';
 const ESTIMATES_URL = '/api/v1/pricing/estimates';
@@ -188,6 +189,7 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
     } else {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }
+    discardSupportAlerts(http);
     http.verify();
   });
 

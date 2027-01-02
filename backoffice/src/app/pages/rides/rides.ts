@@ -30,6 +30,7 @@ import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CreatedRideHandoff } from './created-ride-handoff';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
+import { ReconciliationAlerts } from './reconciliation-alerts/reconciliation-alerts';
 import { NewRideForm } from './new-ride/new-ride-form';
 import { RideDetail } from './ride-detail/ride-detail';
 import { RidesTabs } from './rides-tabs';
@@ -170,6 +171,7 @@ interface Notice {
     CancelRideForm,
     RideDetail,
     RidesTabs,
+    ReconciliationAlerts,
   ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',

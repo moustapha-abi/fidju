@@ -45,6 +45,12 @@ export const DRIVER_ACTIVITY_TOPIC = '/topic/alerts/driver-activity';
 export const DRIVER_RECORDS_TOPIC = '/topic/alerts/driver-records';
 
 /**
+ * Alertes du support : remboursements à vérifier et paiements à rapprocher
+ * (`docs/api/websocket.md`, section 3.9) : support seul.
+ */
+export const ALERT_REFUNDS_TOPIC = '/topic/alerts/refunds';
+
+/**
  * Rôles admis à s'abonner, par destination (`docs/api/websocket.md`, section 4) : ceux que le cœur
  * accepte (`StompAccessInterceptor`, PR #241). `ADMIN` n'est pas admis sur `/topic/fleet/rides` :
  * le cœur le refuse (`FORBIDDEN`, puis fermeture), comme il refuse `listRides` et `getRide` à ce
@@ -58,6 +64,7 @@ export const REALTIME_DESTINATION_ROLES: Readonly<Record<string, readonly Backof
   [ALERTS_TOPIC]: BACKOFFICE_ROLES,
   [DRIVER_ACTIVITY_TOPIC]: ['FLEET_MANAGER'],
   [DRIVER_RECORDS_TOPIC]: ['FLEET_MANAGER', 'ADMIN'],
+  [ALERT_REFUNDS_TOPIC]: ['SUPPORT'],
 };
 
 /**

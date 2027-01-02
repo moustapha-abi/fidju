@@ -36,6 +36,7 @@ import {
   RIDES_REFRESH_SECONDS,
 } from './rides';
 import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
+import { discardSupportAlerts } from '../../../testing/support-banner';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -231,6 +232,7 @@ describe('Courses : liste', () => {
   afterEach(() => {
     // Les paiements d'une course, lus à l'ouverture du volet, ont leur suite (`ride-payments.spec.ts`).
     http.match((r) => r.url.endsWith('/payments'));
+    discardSupportAlerts(http);
     http.verify();
   });
 

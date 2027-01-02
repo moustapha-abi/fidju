@@ -33,6 +33,7 @@ import {
   commentLength,
   commentProblem,
   hasExpiredActions,
+  isReconciliationAlert,
   isSafetyAlert,
 } from './alert-acknowledgement';
 import { isHeldSafety, isLostHeldSafety } from '../live-fleet/held-safety';
@@ -80,6 +81,9 @@ function thousands(value: number): string {
  * message en clair, plus de bouton d'envoi, et la liste est relue (`stale`) ; `400` : message sur
  * le commentaire, saisie gardée, focus sur le champ. Aucun texte reçu du serveur n'est affiché.
  *
+ * Paiement à rapprocher (`PAYMENT_RECONCILIATION_REQUIRED`) : la consigne du contrat remplace
+ * l'aide générale, et le bouton reste « Réessayer » après tout échec, refus compris.
+ *
  * Alerte de sécurité (`SAFETY`) : l'accusé de réception arrête l'escalade par SMS ; sous le champ,
  * « Ne notez aucun détail médical » (issue #59) ; pas de compte rendu structuré (question ouverte
  * de l'issue #59).
@@ -122,6 +126,9 @@ export class AlertAcknowledgementForm {
   protected readonly safety = computed(() => isSafetyAlert(this.alert()));
   /** Consigne médicale : alerte de sécurité, reçue ou gardée sur le téléphone. */
   protected readonly medical = computed(() => this.safety() || isHeldSafety(this.alert()));
+
+  /** Paiement à rapprocher : consigne propre, messages propres et « Réessayer » après un échec. */
+  protected readonly reconciliation = computed(() => isReconciliationAlert(this.alert()));
 
   /** Actions supprimées à 72 heures : « Accuser réception » pour envoyer. */
   protected readonly expired = computed(() => hasExpiredActions(this.alert()));
@@ -167,6 +174,9 @@ export class AlertAcknowledgementForm {
   protected readonly submitKey = computed(() => {
     if (this.saving()) {
       return 'common.saving';
+    }
+    if (this.reconciliation()) {
+      return this.error() ? 'common.retry' : 'alertAck.submitSafety';
     }
     return this.safety() || this.expired() || isLostHeldSafety(this.alert())
       ? 'alertAck.submitSafety'
@@ -228,7 +238,7 @@ export class AlertAcknowledgementForm {
     }
     const onComment = error.status === 400 || error.status === 422;
     this.commentRefused.set(onComment && error.code !== 'IDEMPOTENCY_KEY_REUSED');
-    if (isFinalRefusal(error)) {
+    if (isFinalRefusal(error) && !this.reconciliation()) {
       this.closedOut.set(true);
     }
     // Les messages reçus ne sont jamais affichés tels quels.
@@ -246,6 +256,14 @@ export class AlertAcknowledgementForm {
   }
 
   private messageFor(error: ApiError): string | null {
+    const key = this.sharedMessageFor(error);
+    // Même message, au vocabulaire de l'accusé et sans relecture immédiate de la liste.
+    return key && this.reconciliation()
+      ? key.replace('alertAck.', 'alertAck.reconciliation.')
+      : key;
+  }
+
+  private sharedMessageFor(error: ApiError): string | null {
     if (error.status === 409 && error.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
       return 'alertAck.alreadyHandled';
     }

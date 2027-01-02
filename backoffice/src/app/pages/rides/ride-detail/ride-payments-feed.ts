@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 
-import { Payment, PAYMENT_STATUSES } from '../../../api/payment.models';
+import { Payment, paymentFailureReasonOf, PAYMENT_STATUSES } from '../../../api/payment.models';
 import { PAYMENT_METHODS } from '../../../api/ride.models';
 import { RealtimeEnvelope } from '../../../realtime/realtime.service';
 
@@ -12,7 +12,7 @@ const PAYMENT_STATE_TYPES = new Set(['PAYMENT_STATUS_CHANGED', 'PAYMENT_RECEIVED
  * `null` : type sans `data.payment`, contenu incomplet ou invalide, ou paiement d'une autre course.
  *
  * Seuls les champs que lit le back-office sont recopiés (minimisation : ni `providerReference`, ni
- * `checkoutUrl`, ni `failureReason` ne sont gardés ; `recordedBy`, `vehicle` et `declaredAt` ne le
+ * `checkoutUrl` ne sont gardés ; `failureReason` est ramené aux valeurs du contrat ; `recordedBy`, `vehicle` et `declaredAt` ne le
  * sont que pour une déclaration par le QR fixe du marchand, `recordedBy` sans identifiant de
  * compte), et `discrepancyReason` n'est
  * jamais pris d'un message : le contrat ne l'y met pas (section 3.4, « Motif d'écart retiré des
@@ -72,6 +72,9 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
     // Canal : toute chaîne est gardée (une valeur inconnue est tolérée à l'affichage).
     ...(typeof channel === 'string' ? { channel } : {}),
     ...(channel === 'MERCHANT_QR_DECLARATION' ? declarationFields(raw) : {}),
+    ...(typeof raw['failureReason'] === 'string'
+      ? { failureReason: paymentFailureReasonOf(raw['failureReason']) }
+      : {}),
   };
 }
 
@@ -212,7 +215,11 @@ function sorted(items: Payment[]): Payment[] {
  * le nom affiché, jamais l'identifiant de compte, quel que soit le canal. Les autres champs sont
  * conservés tels quels.
  */
-export function reducedRestPayment(payment: Payment): Payment {
+export function reducedRestPayment(source: Payment): Payment {
+  // Cause ramenée aux valeurs du contrat : un code brut n'entre jamais dans le flux.
+  const payment: Payment = source.failureReason
+    ? { ...source, failureReason: paymentFailureReasonOf(source.failureReason) }
+    : source;
   const recordedBy: unknown = payment.recordedBy;
   if (recordedBy === null || recordedBy === undefined) {
     return payment;

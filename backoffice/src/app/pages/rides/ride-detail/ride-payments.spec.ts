@@ -11,7 +11,7 @@ import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth'
 import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { payment } from '../../../../testing/payment-fixtures';
-import { Payment } from '../../../api/payment.models';
+import { Payment, PaymentFailureReason } from '../../../api/payment.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
@@ -715,6 +715,34 @@ describe('Courses : paiements d’une course', () => {
       expect(field(card, 'ride-payment-declaration-badge')).toBe('Déclaré par le chauffeur');
       expect(field(card, 'ride-payment-driver')).toBe('Modou DÉMO');
       expect(field(cards()[0], 'ride-payment-method')).toBe('Espèces');
+    });
+  });
+
+  describe('cause d’un paiement refusé', () => {
+    const causes: [string | null, string][] = [
+      ['PROVIDER_DECLINED', 'Refusé par Wave.'],
+      ['PROVIDER_ERROR', 'Cause non précisée.'],
+      ['insufficient-funds', 'Cause non précisée.'],
+      [null, 'Cause non précisée.'],
+    ];
+    for (const [code, label] of causes) {
+      it(`affiche le libellé de ${code}, jamais le code`, async () => {
+        await render([
+          payment({
+            method: 'WAVE',
+            status: 'FAILED',
+            failureReason: code as PaymentFailureReason | null,
+          }),
+        ]);
+
+        expect(field(cards()[0], 'ride-payment-failure')).toBe(`Cause de l’échec\u00a0: ${label}`);
+        expect(text(root)).not.toContain(code ?? 'PROVIDER_');
+      });
+    }
+
+    it('n’affiche aucune cause pour un paiement qui n’est pas refusé', async () => {
+      await render([WAVE_PENDING]);
+      expect(root.querySelector('[data-testid="ride-payment-failure"]')).toBeNull();
     });
   });
 

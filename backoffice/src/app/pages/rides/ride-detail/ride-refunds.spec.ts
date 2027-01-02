@@ -14,7 +14,11 @@ import { problem } from '../../../../testing/fleet-fixtures';
 import { payment } from '../../../../testing/payment-fixtures';
 import { ride } from '../../../../testing/ride-fixtures';
 import { Payment } from '../../../api/payment.models';
-import { Refund, REFUND_UNCONFIRMED_REASONS } from '../../../api/refund.models';
+import {
+  Refund,
+  RefundFailureReason,
+  REFUND_UNCONFIRMED_REASONS,
+} from '../../../api/refund.models';
 import { Ride } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
@@ -262,19 +266,28 @@ describe('Remboursement d’une course (L1-PAY-03)', () => {
       });
     }
 
-    it('montre un échec avec sa cause et propose une nouvelle tentative', async () => {
-      await render();
-      await answerSections(
-        [WAVE],
-        [refund({ status: 'FAILED', failureReason: 'Solde marchand insuffisant' })],
-      );
+    const causes: [string | null, string][] = [
+      ['PROVIDER_DECLINED', 'Refusé par Wave.'],
+      ['NOT_SENT', 'La demande n’est pas partie chez Wave.'],
+      ['SUPPORT_REPORTED', 'Constaté par le support\u00a0: Wave n’a pas remboursé.'],
+      ['insufficient-funds', 'Cause non précisée.'],
+      [null, 'Cause non précisée.'],
+    ];
+    for (const [code, label] of causes) {
+      it(`montre un échec de cause ${code} en clair et propose une nouvelle tentative`, async () => {
+        await render();
+        await answerSections(
+          [WAVE],
+          [refund({ status: 'FAILED', failureReason: code as RefundFailureReason | null })],
+        );
 
-      expect(text(byId('ride-refund-status'))).toBe('Échec');
-      expect(text(byId('ride-refund-failure'))).toBe('Solde marchand insuffisant');
-      expect(byId('ride-refund-again')).not.toBeNull();
-      expect(byId('ride-payment-refund')).not.toBeNull();
-      expect(byId('ride-refund-refresh')).toBeNull();
-    });
+        expect(text(byId('ride-refund-status'))).toBe('Échec');
+        expect(text(byId('ride-refund-failure'))).toBe(label);
+        expect(byId('ride-refund-again')).not.toBeNull();
+        expect(byId('ride-payment-refund')).not.toBeNull();
+        expect(byId('ride-refund-refresh')).toBeNull();
+      });
+    }
 
     it('montre un remboursement tracé à la main, sans identifiant de compte ni HTML interprété', async () => {
       await render();

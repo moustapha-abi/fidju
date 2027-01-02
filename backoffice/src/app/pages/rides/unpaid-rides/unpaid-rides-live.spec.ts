@@ -24,6 +24,7 @@ import {
   UNPAID_REFRESH_SECONDS,
   UnpaidRides,
 } from './unpaid-rides';
+import { discardSupportAlerts } from '../../../../testing/support-banner';
 
 const UNPAID_URL = '/api/v1/payments/unpaid-rides';
 const RIDE_URL = '/api/v1/rides';
@@ -80,6 +81,7 @@ describe('Courses non payées : mises à jour poussées (/topic/fleet/rides)', (
   });
 
   afterEach(() => {
+    discardSupportAlerts(http);
     http.verify();
     vi.useRealTimers();
   });
