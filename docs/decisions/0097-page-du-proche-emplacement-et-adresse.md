@@ -1,7 +1,8 @@
 # 0097 — Page du proche : emplacement du code et forme de l'adresse
 
-- Statut : proposée. Attend la validation écrite du product owner titulaire dans l'issue #822.
-- Avant la fusion : le statut passe à « acceptée » avec le choix du titulaire (date, heure et lien du commentaire de l'issue #822), les options non retenues sont gardées en « options écartées », et les conséquences sont récrites sans conditionnel.
+- Statut : acceptée, choix « 1A 2A »
+- Date : 2 janvier 2027, 15 h 51 UTC
+- Décideur : Moustapha, product owner titulaire. Réponse écrite, texte exact : « 1-A, 2A, 159.A, 146 A, public voulu pour ne plus trop payer pour le moment », consignée dans la [PR #906](https://github.com/moustapha-abi/fidju/pull/906#issuecomment-8310626350) et signalée dans l'issue #822 (159 et 146 concernent la PR #899, la fin concerne la visibilité du dépôt).
 - Date de proposition : 30 décembre 2026
 - Proposée par : l'architecte de l'équipe FIDJU, à la demande du commentaire du 30 décembre 2026 sur l'issue #822 (« Page du proche : points à trancher avant de la démarrer »).
 - Applique : réponse **134 A** du product owner titulaire (29 décembre 2026, 17 h 22, heure de Dakar, consignée dans l'issue #822 : page du proche sur un sous-domaine de `fidju.sn`, servi par le serveur OVHcloud) ; ADR 0004 (hébergement OVHcloud en Europe) ; ADR 0029 (site public sur GitHub Pages, inchangé).
@@ -18,11 +19,18 @@
 - Le contrat dit déjà (description de `getSharedRide`) : « Le jeton du chemin est masqué dans les journaux d'accès et d'application. » Le jeton passe donc dans le chemin de l'appel au cœur **quelle que soit la forme de l'adresse de la page** : le masquage du chemin `/api/v1/shared-rides/…` au frontal et dans le cœur est dû dans tous les cas. Il n'est pas encore en place dans le `Caddyfile`.
 - Le jeton est un secret de lecture : qui le connaît suit la course (maquette : « toute personne qui reçoit le lien peut ouvrir la page »).
 
+## Décision
+
+1. **Emplacement du code (1A)** : la page du proche a son propre dossier, `partage/`, porté par l'agent `backoffice`, construit et servi à part du back-office, de Keycloak et du cœur.
+2. **Forme de l'adresse (2A)** : le jeton est placé après `#` (`https://<sous-domaine>/#<jeton>`).
+
+Options écartées : 1B (route publique du back-office), 1C (page servie par le cœur) et 2B (jeton dans le chemin). Leur analyse est gardée ci-dessous.
+
 ## Point 1 — Emplacement du code
 
 Estimations de l'architecte, en ordre de grandeur, pour la partie 1 (page sur bouchon, sans la carte), hors relectures.
 
-### Option A : nouveau dossier `partage/`, porté par l'agent `backoffice`
+### Option A (retenue) : nouveau dossier `partage/`, porté par l'agent `backoffice`
 
 Petite application web autonome, construite et servie à part : sa propre image de fichiers statiques (même modèle que `infra/recette/images/backoffice.Dockerfile` et `backoffice.Caddyfile`), son propre bloc de site dans le frontal pour le sous-domaine.
 
@@ -39,7 +47,7 @@ Petite application web autonome, construite et servie à part : sa propre image 
 - Conformité : la page et ses journaux restent sur le serveur OVHcloud en Europe (ADR 0004). En-têtes propres au bloc : politique de contenu fermée, `Referrer-Policy: no-referrer`, `Permissions-Policy` sans géolocalisation (la page n'a pas besoin de la position du proche), `X-Robots-Tag: noindex`, aucun cadre.
 - Recette et déploiement : un enregistrement DNS de plus par environnement (geste du titulaire) ; certificat obtenu par le frontal comme pour `recette.fidju.sn`. Les captures Playwright de la maquette (`docs/design/apercus/capturer-partage-trajet.js`, 360 et 1280 px) servent de référence à la relecture `design`.
 
-### Option B : route publique du back-office Angular
+### Option B (écartée) : route publique du back-office Angular
 
 - Avantages : aucun dossier, aucune image, aucun job de CI nouveaux ; outillage déjà en place.
 - Coûts et risques :
@@ -49,7 +57,7 @@ Petite application web autonome, construite et servie à part : sa propre image 
   - une seule application pour deux publics (exploitants à 1280 px, proches au téléphone).
 - Conformité : défavorable par rapport à A (exposition du code d'exploitation, origine commune si la route était servie sous `recette.fidju.sn`).
 
-### Option C : page statique servie par le cœur
+### Option C (écartée) : page statique servie par le cœur
 
 - Avantages : pas de conteneur nouveau ; la page et l'API sur le même service.
 - Coûts et risques :
@@ -59,7 +67,7 @@ Petite application web autonome, construite et servie à part : sa propre image 
   - mélange des responsabilités du monolithe modulaire (le cœur sert l'API, pas d'écran).
 - Conformité : neutre (même serveur), mais le journal du cœur reçoit en plus l'adresse de la page.
 
-### Recommandation : option A
+### Motif du choix : option A
 
 Seule option qui sépare l'origine publique du back-office et de Keycloak, garde le cœur hors des mises en ligne de la page et n'ajoute aucune technologie. Son coût est borné et revient une fois à `devops`.
 
@@ -67,7 +75,7 @@ Seule option qui sépare l'origine publique du back-office et de Keycloak, garde
 
 Rappel : dans les deux options, l'appel de la page au cœur porte le jeton dans le chemin de `getSharedRide` ; son masquage au frontal et dans le cœur est dû par le contrat.
 
-### Option A : jeton après `#` (`https://<sous-domaine>/#<jeton>`)
+### Option A (retenue) : jeton après `#` (`https://<sous-domaine>/#<jeton>`)
 
 - Avantages :
   - le navigateur n'envoie jamais la partie après `#` : le jeton n'apparaît ni dans la requête de la page, ni dans son journal d'accès, ni dans un en-tête `Referer` (qui ne porte jamais cette partie) ;
@@ -79,7 +87,7 @@ Rappel : dans les deux options, l'appel de la page au cœur porte le jeton dans 
 - Conformité : favorable (moins de copies du secret, rien à masquer côté page).
 - Contrat : inchangé (`RideShareLink.url` reste une adresse) ; seule la valeur de `FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE` porte le `#`.
 
-### Option B : jeton dans le chemin (`https://<sous-domaine>/<jeton>`), avec masquage des journaux
+### Option B (écartée) : jeton dans le chemin (`https://<sous-domaine>/<jeton>`), avec masquage des journaux
 
 - Avantages : adresse sans caractère spécial ; lecture du jeton par le chemin.
 - Coûts et risques :
@@ -88,7 +96,7 @@ Rappel : dans les deux options, l'appel de la page au cœur porte le jeton dans 
   - règle de chemin dans le serveur de fichiers (toute adresse sert la page).
 - Conformité : acceptable seulement si le masquage est contrôlé par un test du frontal.
 
-### Recommandation : option A
+### Motif du choix : option A
 
 Elle retire le secret de la requête de la page au lieu de compter sur un filtre. Avec l'une ou l'autre option : `Referrer-Policy: no-referrer` sur le bloc du sous-domaine, aucune ressource d'un tiers, masquage du chemin `/api/v1/shared-rides/…` au frontal (adresse demandée et `Referer`) et dans le cœur, vérifié par un contrôle du type `infra/recette/verifier.sh`.
 
@@ -99,7 +107,7 @@ Elle retire le secret de la requête de la page au lieu de compter sur un filtre
 
 Cette ADR ne tranche pas et ne modifie ni la politique ni le contrat. Elle relève que la page, construite selon le contrat, affichera « Course terminée » ou « Course annulée » après la fin de la course, ce que la politique publiée ne dit pas. La correction du texte revient à l'agent `conformite` (story `validation-humaine`, accord du titulaire), comme demandé dans l'issue #822 ; la page ne s'ouvre pas au public avant l'alignement des deux textes.
 
-## Conséquences (si l'ADR est acceptée en « 1A 2A »)
+## Conséquences
 
 - **Structure du dépôt** : ligne à ajouter à la table « Structure du dépôt » de `CLAUDE.md`, dans la PR de la partie 1 de la page (l'architecte ne modifie pas `CLAUDE.md` dans cette PR) :
 
