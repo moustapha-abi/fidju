@@ -552,7 +552,7 @@ La charte demande Outfit. Le thème la déclare (`FidjuTheme.fontFamily`) avec u
 `passager/lib/features/rides/`. Bouton « Mes courses » sur l'accueil, avec ou sans compte (proposition 79).
 
 - **Lecture** : `listRides`, page par défaut du cœur, puis `cursor` à la demande. Relecture à l'ouverture, au retour au premier plan et au retour du réseau ; la première page relue remplace tout ce qui était affiché.
-- **Mémoire seulement** : la liste n'est pas écrite sur l'appareil ; `myRidesSessionGuardProvider` l'efface à la déconnexion, à la fin de session ou au changement de compte.
+- **Mémoire seulement** : la liste n'est pas écrite sur l'appareil ; `myRidesSessionGuardProvider` l'efface à la déconnexion, à la fin de session, au changement de compte et à la suppression du compte (par la déconnexion qui la termine).
 - **Actions** : course payée ou remboursée, le reçu ; course en cours ou non payée, l'écran de suivi ou de paiement existant ; course annulée, aucune.
 - **Pas encore fait** : garde chiffrée de la liste et des reçus sur le téléphone (choix 893-4 A, durée de garde à fixer par le titulaire). Sans cette garde, rien n'est consultable sans réseau après la fermeture de l'app.
 - **Tests et captures** : `test/features/rides/` ; `my_rides_captures_test.dart` (360 × 800, 100 % et 130 %) vers `docs/design/captures/2027-01-02-passager-mes-courses-app/`, par l'action `captures-tests`.

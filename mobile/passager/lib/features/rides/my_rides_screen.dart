@@ -385,7 +385,11 @@ class _EmptyState extends StatelessWidget {
           child: ExcludeSemantics(
             child: Container(
               padding: const EdgeInsets.all(FidjuSpacing.lg),
-              decoration: const BoxDecoration(color: FidjuColors.yellow, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: FidjuColors.yellowLight,
+                shape: BoxShape.circle,
+                border: Border.all(color: FidjuColors.yellow, width: 2),
+              ),
               child: Icon(icon, size: 30, color: FidjuColors.black),
             ),
           ),
@@ -594,8 +598,11 @@ class _StatusBadge extends StatelessWidget {
       MyRideStatus.accepted => (l10n.myRidesStatusAccepted, dark),
       MyRideStatus.arrived => (l10n.myRidesStatusArrived, dark),
       MyRideStatus.inProgress => (l10n.myRidesStatusInProgress, dark),
-      MyRideStatus.unpaid => (l10n.myRidesStatusUnpaid, (FidjuColors.yellow, FidjuColors.black)),
-      MyRideStatus.paid => (l10n.myRidesStatusPaid, (FidjuColors.green, FidjuColors.white)),
+      MyRideStatus.unpaid => (
+        l10n.myRidesStatusUnpaid,
+        (FidjuColors.yellowLight, FidjuColors.black),
+      ),
+      MyRideStatus.paid => (l10n.myRidesStatusPaid, (FidjuColors.greenLight, FidjuColors.green)),
       MyRideStatus.refunded => (l10n.myRidesStatusRefunded, grey),
       MyRideStatus.cancelled => (l10n.myRidesStatusCancelled, grey),
       MyRideStatus.unknown => (l10n.myRidesStatusUnknown, grey),

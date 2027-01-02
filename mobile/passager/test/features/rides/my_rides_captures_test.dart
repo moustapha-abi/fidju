@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/receipt/receipt_gateway.dart';
+import 'package:passager/features/rides/my_rides_controller.dart';
 import 'package:passager/features/rides/my_rides_gateway.dart';
 import 'package:passager/features/rides/my_rides_models.dart';
 
@@ -77,12 +81,15 @@ void main() {
       await _shoot(tester, file);
     });
 
-    testWidgets('capture : $file, bas', (WidgetTester tester) async {
-      await pumpMyRides(tester, gateway: gateway, textScale: scale);
-      await tester.ensureVisible(find.byKey(moreKey));
-      await pumpFrames(tester);
-      await _shoot(tester, '$file-bas');
-    });
+    // Le bas de la liste n'est capturé qu'avec le texte agrandi : à 100 %, tout tient.
+    if (scale > 1) {
+      testWidgets('capture : $file, bas', (WidgetTester tester) async {
+        await pumpMyRides(tester, gateway: gateway, textScale: scale);
+        await tester.ensureVisible(find.byKey(moreKey));
+        await pumpFrames(tester);
+        await _shoot(tester, '$file-bas');
+      });
+    }
   }
 
   for (final (String file, String status) in <(String, String)>[
@@ -90,7 +97,10 @@ void main() {
     ('04-course-non-payee', 'TERMINEE'),
   ]) {
     testWidgets('capture : $file', (WidgetTester tester) async {
-      gateway.answer = (_) => MyRidesPage(<MyRide>[myRide(id: 'o', status: status), ..._history]);
+      gateway.answer = (_) => MyRidesPage(<MyRide>[
+        myRide(id: 'o', status: status, createdAt: '2026-10-23T11:02:00Z'),
+        ..._history,
+      ]);
       await pumpMyRides(tester, gateway: gateway);
       await _shoot(tester, file);
     });
@@ -127,6 +137,9 @@ void main() {
     final FakeReceiptGateway receipts = FakeReceiptGateway()
       ..answer = () => ReceiptLoaded(
         sampleReceipt(
+          pickup: 'Gare routière',
+          dropoff: 'Boucotte, près de la pharmacie',
+          paidAt: '2026-10-22T09:58:00Z',
           refunds: <Map<String, Object?>>[
             <String, Object?>{'amountXof': 500, 'refundedAt': '2026-10-22T12:00:00Z'},
           ],
@@ -137,5 +150,40 @@ void main() {
     await pumpFrames(tester);
     await tester.pump(const Duration(milliseconds: 500));
     await _shoot(tester, '09-recu-course-remboursee');
+  });
+
+  testWidgets('capture : chargement', (WidgetTester tester) async {
+    gateway.gate = Completer<void>();
+    await pumpMyRides(tester, gateway: gateway);
+    expect(byName('my-rides-loading'), findsOneWidget);
+    await _shoot(tester, '10-chargement');
+  });
+
+  testWidgets('capture : erreur du serveur', (WidgetTester tester) async {
+    gateway.answer = (_) => const MyRidesFailed(MyRidesFailure.unavailable);
+    await pumpMyRides(tester, gateway: gateway);
+    expect(byName('my-rides-error'), findsOneWidget);
+    await _shoot(tester, '11-erreur-serveur');
+  });
+
+  testWidgets('capture : actualisation en échec', (WidgetTester tester) async {
+    final ProviderContainer container = await pumpMyRides(tester, gateway: gateway);
+    gateway.answer = (_) => const MyRidesFailed(MyRidesFailure.unavailable);
+    unawaited(container.read(myRidesProvider.notifier).load());
+    await pumpFrames(tester);
+    expect(byName('my-rides-stale'), findsOneWidget);
+    await _shoot(tester, '12-actualisation-en-echec');
+  });
+
+  testWidgets('capture : sans réseau, bouton « plus anciennes » inactif', (
+    WidgetTester tester,
+  ) async {
+    final FakeNetworkStatus network = FakeNetworkStatus();
+    await pumpMyRides(tester, gateway: gateway, network: network);
+    network.changes.add(false);
+    await pumpFrames(tester);
+    await tester.ensureVisible(find.byKey(moreKey));
+    await pumpFrames(tester);
+    await _shoot(tester, '13-hors-ligne-plus-anciennes-inactif');
   });
 }

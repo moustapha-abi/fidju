@@ -88,12 +88,13 @@ Map<String, Object?> receiptJson({
   String? reference = 'TEST-WAVE-000123',
   String? pickup = 'Marché Saint-Maur',
   String? dropoff = 'Gare routière',
+  String paidAt = '2026-12-28T10:42:00Z',
   List<Map<String, Object?>> refunds = const <Map<String, Object?>>[],
 }) => <String, Object?>{
   'receiptNumber': 'R-DEMO-1024',
   'rideId': id,
-  'issuedAt': '2026-12-28T10:42:05Z',
-  'paidAt': '2026-12-28T10:42:00Z',
+  'issuedAt': paidAt,
+  'paidAt': paidAt,
   'pickupLabel': pickup,
   'dropoffLabel': dropoff,
   'announcedPriceXof': price,
@@ -114,6 +115,7 @@ Receipt sampleReceipt({
   String? reference = 'TEST-WAVE-000123',
   String? pickup = 'Marché Saint-Maur',
   String? dropoff = 'Gare routière',
+  String paidAt = '2026-12-28T10:42:00Z',
   List<Map<String, Object?>> refunds = const <Map<String, Object?>>[],
 }) => Receipt.fromJson(
   receiptJson(
@@ -124,6 +126,7 @@ Receipt sampleReceipt({
     reference: reference,
     pickup: pickup,
     dropoff: dropoff,
+    paidAt: paidAt,
     refunds: refunds,
   ),
 );

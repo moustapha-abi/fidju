@@ -156,6 +156,50 @@ void main() {
     expect(c.read(myRidesProvider).ownerId, isNull);
   });
 
+  test('changement de compte sans déconnexion : la liste de A n\'est jamais montrée à B', () async {
+    gateway.answer = pages;
+    final ProviderContainer c = await container();
+    final MyRidesController controller = c.read(myRidesProvider.notifier);
+    await controller.load();
+
+    // Une lecture de A est encore en vol au moment du changement.
+    gateway.gate = Completer<void>();
+    final Future<void> reading = controller.load();
+    final List<MyRidesState> seen = <MyRidesState>[];
+    c.listen<MyRidesState>(myRidesProvider, (_, MyRidesState next) => seen.add(next));
+
+    session.openSession(userId: 'u-2');
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(myRidesProvider).rides, isNull);
+    expect(c.read(myRidesProvider).ownerId, isNull);
+
+    gateway.gate!.complete();
+    await reading;
+    gateway.gate = null;
+    // La lecture de B échoue : rien de A ne reste à montrer.
+    gateway.answer = (_) => const MyRidesFailed(MyRidesFailure.offline);
+    await controller.load();
+
+    expect(c.read(myRidesProvider).ownerId, 'u-2');
+    expect(c.read(myRidesProvider).rides, isNull);
+    expect(seen.where((MyRidesState state) => state.rides != null), isEmpty);
+  });
+
+  test('session expirée : la liste est effacée', () async {
+    gateway.answer = pages;
+    final ProviderContainer c = await container();
+    await c.read(myRidesProvider.notifier).load();
+    expect(ids(c.read(myRidesProvider)), <String>['a']);
+
+    session.endsSession = true;
+    await session.endBecause(SessionEndReason.refreshExpired);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(c.read(sessionControllerProvider).value, isA<SessionExpired>());
+    expect(c.read(myRidesProvider).rides, isNull);
+    expect(c.read(myRidesProvider).ownerId, isNull);
+  });
+
   test('sans session : aucun appel', () async {
     session = FakeSession(const SessionSignedOut());
     final ProviderContainer c = await container();
