@@ -355,6 +355,27 @@ class PassengerErasureIntegrationTests {
                 UUID.randomUUID(), passenger, UUID.randomUUID(), at(START));
     }
 
+    /** Données du module Paiement (implémentation réelle) : rien avant l'échéance, tout à l'échéance. */
+    @Test
+    void thePaymentDataLeavesTheAccountAtTheDueDateOnly() throws Exception {
+        jdbc.update("INSERT INTO fidju.payment_idempotent_requests (id, caller_id, idempotency_key, operation,"
+                        + " request_hash, response_status, response_body, created_at)"
+                        + " VALUES (?, ?, ?, 'initiateMobileMoneyPayment', decode(repeat('00', 32), 'hex'), 201, '{}', ?)",
+                UUID.randomUUID(), passenger, UUID.randomUUID(), at(START));
+        requestDeletion();
+        clock.set(DUE.minusMillis(1));
+        erasure.eraseDue();
+
+        assertThat(count("payment_idempotent_requests", "caller_id", passenger)).isEqualTo(1);
+
+        clock.set(DUE);
+        erasure.eraseDue();
+        erasure.eraseDue();
+
+        assertThat(state()).isEqualTo("DATA_ERASED");
+        assertThat(count("payment_idempotent_requests", "caller_id", passenger)).isZero();
+    }
+
     /** Défense : un compte qui n'est plus seulement passager n'est jamais effacé. */
     @Test
     void anAccountWithAnotherRoleIsNotErased() throws Exception {
