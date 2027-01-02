@@ -441,6 +441,8 @@ fidju:
     # décidés, aucune valeur ; tant qu'un seul manque, createRideShareLink répond 429 RATE_LIMITED.
     share-link:
       validity: ${FIDJU_RIDE_SHARE_LINK_VALIDITY:2h}
+      # Pause entre deux retraits du jeton des réponses mémorisées des liens expirés (issue #894). Valeur technique.
+      response-erasure-interval: ${FIDJU_RIDE_SHARE_LINK_RESPONSE_ERASURE_INTERVAL:PT1M}
       url-template: ${FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE:}
       max-links-per-ride: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_RIDE:}
       max-links-per-passenger: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_PASSENGER:}
