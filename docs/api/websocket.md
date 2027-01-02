@@ -495,7 +495,7 @@ Type `PAYMENT_STATUS_CHANGED` :
       "amountXof": 500,
       "refundedAmountXof": 0,
       "providerReference": "référence-du-fournisseur",
-      "failureReason": "Paiement refusé par le fournisseur",
+      "failureReason": "PROVIDER_DECLINED",
       "createdAt": "2026-10-21T09:30:02Z",
       "completedAt": "2026-10-21T09:31:11Z"
     },
@@ -504,7 +504,7 @@ Type `PAYMENT_STATUS_CHANGED` :
 }
 ```
 
-`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl`, ni `discrepancyReason`, ni `reconciliationRequiredAt` ; `amountXof` est le montant dû de la course, demandé au fournisseur, même pour une tentative refusée. Le changement de statut fait avancer `payment.revision` (de 1, `PENDING`, à 2, `FAILED`, dans l'exemple). Quand il touche le dernier paiement de la course, il modifie aussi `Ride.paymentStatus`, donc fait avancer la `revision` de la course ; `data.ride` est l'objet `Ride` après ce changement, dans la vue de l'abonné, et `data.revision` sa révision. Le message suit la règle de fusion de la section 2 : règles 2 et 3 pour `data.ride`, règle 4 pour `data.payment`. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app passager propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`), et la tablette met en avant le bouton « Encaisser en espèces ». Quand le changement de statut est écrit dans la même transaction qu'un passage de la course à `PAYEE` (succès Wave, ou annulation du paiement Wave `PENDING` par un encaissement en espèces), `data.ride` est la course `PAYEE` et `data.revision` la révision de ce passage, partagée avec `PAYMENT_RECEIVED` et avec le `RIDE_STATUS_CHANGED` vers `PAYEE`, envoyés ensuite (règle « Une écriture, une révision »).
+`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl`, ni `discrepancyReason`, ni `reconciliationRequiredAt` ; `failureReason` y porte la cause normalisée (`PaymentFailureReason`, depuis 3.45.0), la même pour tous les abonnés, jamais le code brut du fournisseur ; `amountXof` est le montant dû de la course, demandé au fournisseur, même pour une tentative refusée. Le changement de statut fait avancer `payment.revision` (de 1, `PENDING`, à 2, `FAILED`, dans l'exemple). Quand il touche le dernier paiement de la course, il modifie aussi `Ride.paymentStatus`, donc fait avancer la `revision` de la course ; `data.ride` est l'objet `Ride` après ce changement, dans la vue de l'abonné, et `data.revision` sa révision. Le message suit la règle de fusion de la section 2 : règles 2 et 3 pour `data.ride`, règle 4 pour `data.payment`. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app passager propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`), et la tablette met en avant le bouton « Encaisser en espèces ». Quand le changement de statut est écrit dans la même transaction qu'un passage de la course à `PAYEE` (succès Wave, ou annulation du paiement Wave `PENDING` par un encaissement en espèces), `data.ride` est la course `PAYEE` et `data.revision` la révision de ce passage, partagée avec `PAYMENT_RECEIVED` et avec le `RIDE_STATUS_CHANGED` vers `PAYEE`, envoyés ensuite (règle « Une écriture, une révision »).
 
 **Paiement modifié après sa sortie de `PENDING`.** Un paiement peut encore changer après avoir quitté `PENDING`, et chaque modification fait avancer sa `revision` :
 

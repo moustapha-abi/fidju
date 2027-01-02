@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.44.0
+  version: 3.45.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -6335,13 +6335,24 @@ paths:
         Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
         remboursement réussi (`PENDING` ou `UNCONFIRMED`, depuis 3.37.0) passe `SUCCEEDED` et
         son montant passe de `pendingRefundAmountXof` à `refundedAmountXof` ; un remboursement
-        refusé passe `FAILED` et libère sa réservation (`pendingRefundAmountXof` diminue) ; dans
+        refusé passe `FAILED`, avec la cause `PROVIDER_DECLINED` (`RefundFailureReason`), et
+        libère sa réservation (`pendingRefundAmountXof` diminue) ; dans
         les deux cas la `revision` du paiement avance. C'est l'une des trois voies de sortie d'un
         remboursement `UNCONFIRMED`, les autres étant le renvoi de la même demande par le cœur et,
         après le dernier renvoi sans réponse, l'issue notée par le support (`recordRefundOutcome`,
         depuis 3.38.0) ; voir `createRefund`, « Demande restée sans réponse ». Une notification
         reçue après la saisie du support ne change pas le remboursement et est seulement
         journalisée.
+
+        **Cause d'un échec** (depuis 3.45.0 ; questions 149, 160 et 161 de `docs/api/README.md`).
+        Un paiement refusé passe `FAILED` avec une cause normalisée par le cœur
+        (`Payment.failureReason`, valeur de `PaymentFailureReason`) : `PROVIDER_DECLINED` pour
+        un code d'échec de Wave reconnu, `PROVIDER_ERROR` pour un code absent, inconnu ou
+        générique. La correspondance est faite par l'adaptateur Wave du module `payment`, à la
+        lecture de la notification ; le code brut de Wave n'est ensuite ni enregistré (ni sur le
+        paiement, ni dans le journal des notifications reçues), ni écrit dans les journaux de
+        l'application, ni rendu par une route. Celui qui doit connaître la cause exacte d'un
+        refus la lit dans l'espace marchand de Wave, avec la référence de la transaction.
       security:
         - waveSignature: []
       x-roles: []
@@ -6721,10 +6732,11 @@ paths:
         - confirmation du fournisseur : `SUCCEEDED`, avec sa référence (`providerReference`) quand
           il en donne une ;
         - refus explicite du fournisseur (par exemple solde du compte marchand insuffisant) :
-          `FAILED`, avec la cause (`failureReason`) ; la réservation est libérée et une nouvelle
+          `FAILED`, avec la cause `PROVIDER_DECLINED` (`failureReason`, valeur de
+          `RefundFailureReason`, depuis 3.45.0) ; la réservation est libérée et une nouvelle
           demande du montant total reste possible ;
         - demande dont il est certain qu'elle n'est pas partie (échec de connexion avant l'envoi) :
-          `FAILED`, avec sa cause et une trace au journal ; la réservation est libérée ;
+          `FAILED`, avec la cause `NOT_SENT` et une trace au journal ; la réservation est libérée ;
         - résultat annoncé plus tard par notification : `PENDING` ;
         - tout doute sur le départ ou le résultat de la demande : `UNCONFIRMED`, avec sa cause
           (`unconfirmedReason`, ci-dessous).
@@ -6966,9 +6978,8 @@ paths:
           (`createRefund`, « SMS au passager »), avec la date de la saisie (`completedAt`) ;
         - `FAILED` : le remboursement passe `FAILED`, la réservation est libérée et une nouvelle
           demande du montant total redevient possible (`PROVIDER` ou `MANUAL`) ; `failureReason`
-          prend une cause normalisée par le cœur qui dit que l'échec a été constaté par le
-          support (valeur fixée avec les autres valeurs de `failureReason`, question 149 de
-          `docs/api/README.md`), jamais le commentaire saisi.
+          prend la valeur `SUPPORT_REPORTED` (`RefundFailureReason`, depuis 3.45.0 ; question
+          149 de `docs/api/README.md`, tranchée A le 2 janvier 2027), jamais le commentaire saisi.
         Dans les deux cas : `unconfirmedReason` passe à `null`, `completedAt`,
         `outcomeRecordedBy` et `outcomeComment` sont renseignés, `Payment.revision` avance,
         l'alerte `REFUND_UNCONFIRMED` du remboursement passe `RESOLVED` (`ALERT_UPDATED`), et
@@ -11655,6 +11666,32 @@ components:
       type: string
       description: '`ORANGE_MONEY` : lot 2.'
       enum: [WAVE, ORANGE_MONEY]
+    PaymentFailureReason:
+      type: string
+      description: |
+        Depuis 3.45.0 (questions 149, 160 et 161 de `docs/api/README.md`, tranchées le
+        2 janvier 2027 : « 149 A, 160 A, 161 : 1A, 2A, 3A »). Cause
+        normalisée d'un paiement `FAILED` (`Payment.failureReason`), déduite par le cœur de la
+        notification d'échec du fournisseur. Elle ne dit jamais pourquoi le compte du payeur a
+        refusé : un refus pour solde insuffisant, un compte bloqué, une limite d'âge ou de
+        plafond, un numéro payeur différent ou un paiement transfrontalier donnent la même valeur,
+        pour tous les rôles qui lisent le paiement (passager, chauffeur, opérateur, gestionnaire
+        de flotte, support, administrateur), y compris dans « Courses non payées »
+        (`listUnpaidRides`, `lastPayment`).
+        - `PROVIDER_DECLINED` : paiement refusé par le fournisseur pour une cause qu'il nomme
+          (pour Wave, codes de `last_payment_error` relevés sur sa documentation :
+          `insufficient-funds`, `blocked-account`, `customer-age-restricted`,
+          `kyb-limits-exceeded`, `payer-mobile-mismatch`, `cross-border-payment-not-allowed`) ;
+        - `PROVIDER_ERROR` : valeur de repli, échec annoncé par le fournisseur sans cause
+          reconnue par le cœur (code absent, code inconnu, ou échec générique
+          `payment-failure` de Wave).
+        Le code brut du fournisseur n'est jamais rendu par l'API, ni gardé par le cœur (voir
+        `receiveWaveWebhook`, « Cause d'un échec »). Le back-office affiche le libellé de la
+        valeur depuis ses fichiers de traduction, en français (ADR 0057). Orange Money (lot 2)
+        suivra les mêmes valeurs, avec sa propre correspondance. Comme pour toute énumération en
+        sortie (règle 2 de `docs/api/README.md`), un client traite une valeur inconnue comme
+        `PROVIDER_ERROR`.
+      enum: [PROVIDER_DECLINED, PROVIDER_ERROR]
     Payment:
       type: object
       required: [id, rideId, method, status, revision, amountXof, refundedAmountXof, createdAt]
@@ -11801,8 +11838,19 @@ components:
             session du fournisseur (espèces, déclaration par le QR fixe du marchand) ; Orange Money
             (lot 2) n'est pas couvert par cette règle.
         failureReason:
-          type: [string, 'null']
-          description: Motif lisible d'échec, sans donnée sensible.
+          oneOf:
+            - $ref: '#/components/schemas/PaymentFailureReason'
+            - type: 'null'
+          description: |
+            Cause normalisée de l'échec, valeur de `PaymentFailureReason` (depuis 3.45.0 ; avant,
+            texte libre, que le cœur remplissait avec le code brut de Wave). Toujours renseignée
+            quand `status` est `FAILED` (`PROVIDER_ERROR` quand le fournisseur ne donne pas de
+            cause reconnue) ; `null` pour tout autre statut. Même valeur pour tous les rôles,
+            dans toutes les opérations qui rendent le paiement (`getPayment`,
+            `listRidePayments`, `lastPayment` de `listUnpaidRides`,
+            `listPaymentsRequiringReconciliation`) et dans `data.payment` des
+            messages du sujet de la course (`docs/api/websocket.md`). Jamais le code brut du
+            fournisseur.
         reconciliationRequiredAt:
           type: [string, 'null']
           format: date-time
@@ -12144,8 +12192,30 @@ components:
         - `CALL_INTERRUPTED` : appel interrompu côté cœur (par exemple redémarrage pendant
           l'appel) ; remboursement `PENDING` passé `UNCONFIRMED` à la reprise.
         Une demande dont il est certain qu'elle n'est pas partie (échec de connexion avant
-        l'envoi) n'a pas de valeur ici : elle donne `FAILED`, avec `failureReason`.
+        l'envoi) n'a pas de valeur ici : elle donne `FAILED`, avec `failureReason` à `NOT_SENT`
+        (`RefundFailureReason`, depuis 3.45.0).
       enum: [PROVIDER_TIMEOUT, CONNECTION_LOST, PROVIDER_SERVER_ERROR, UNREADABLE_RESPONSE, CALL_INTERRUPTED]
+    RefundFailureReason:
+      type: string
+      description: |
+        Depuis 3.45.0 (questions 149, 160 et 161 de `docs/api/README.md`, tranchées le
+        2 janvier 2027 : « 149 A, 160 A, 161 : 1A, 2A, 3A »). Cause
+        normalisée d'un remboursement `FAILED` (`Refund.failureReason`), posée par le cœur selon
+        la voie qui a établi l'échec. Aucune valeur ne reprend la réponse du fournisseur ni le
+        commentaire du support.
+        - `PROVIDER_DECLINED` : refus explicite du fournisseur, quelle que soit sa cause (par
+          exemple solde du compte marchand insuffisant), donné par la réponse à la demande, par
+          la réponse à un renvoi de la même demande ou par une notification
+          (`createRefund`, `receiveWaveWebhook`) ; c'est aussi la valeur de repli d'un refus dont
+          la cause n'est pas reconnue ;
+        - `NOT_SENT` : demande dont il est certain qu'elle n'est pas partie chez le fournisseur
+          (échec de connexion avant l'envoi, `createRefund`) ;
+        - `SUPPORT_REPORTED` : échec constaté par le support après vérification auprès du
+          fournisseur (`recordRefundOutcome`, issue `FAILED`, depuis 3.38.0).
+        Un remboursement « à vérifier » n'a pas de valeur ici : sa cause est dans
+        `RefundUnconfirmedReason`. Un client traite une valeur inconnue comme une cause non
+        précisée.
+      enum: [PROVIDER_DECLINED, NOT_SENT, SUPPORT_REPORTED]
     Refund:
       type: object
       description: Remboursement d'un paiement (L1-PAY-03), journalisé.
@@ -12183,8 +12253,17 @@ components:
           type: [string, 'null']
           description: Référence du remboursement chez le fournisseur, donnée par sa réponse ou, depuis 3.38.0, relevée par le support avec l'issue `SUCCEEDED` (`recordRefundOutcome`).
         failureReason:
-          type: [string, 'null']
-          description: Cause de l'échec, pour un remboursement `FAILED` (refus du fournisseur, ou demande certainement pas partie, ou, depuis 3.38.0, échec constaté par le support, `recordRefundOutcome`) ; `null` sinon, y compris pour `UNCONFIRMED`, dont la cause est dans `unconfirmedReason`. Cause normalisée par le cœur, jamais la réponse brute du fournisseur.
+          oneOf:
+            - $ref: '#/components/schemas/RefundFailureReason'
+            - type: 'null'
+          description: |
+            Cause de l'échec, valeur de `RefundFailureReason` (depuis 3.45.0 ; avant, texte
+            français fixé par le cœur) : toujours renseignée quand `status` est `FAILED` (refus du
+            fournisseur, demande certainement pas partie, ou échec constaté par le support,
+            `recordRefundOutcome`) ; `null` sinon, y compris pour `UNCONFIRMED`, dont la cause est
+            dans `unconfirmedReason`. Cause normalisée par le cœur, jamais la réponse brute du
+            fournisseur ni le commentaire saisi par le support. Le back-office en affiche le
+            libellé depuis ses fichiers de traduction.
         unconfirmedReason:
           oneOf:
             - $ref: '#/components/schemas/RefundUnconfirmedReason'
