@@ -339,26 +339,50 @@ if [ "$journal_compose" = 1 ]; then
   else
     ko "journal du frontal : redirection prompt=none absente du journal"
   fi
-  # Lien de partage (ADR 0097) : jeton fictif dans l'adresse demandée et dans Referer, sur la
-  # route elle-même (aussi sous d'autres écritures : double barre, barre encodée %2F) et en
-  # Referer d'une autre page. Le jeton est cherché dans tout le journal, sortie d'erreur comprise.
-  jeton="fictif$(openssl rand -hex 16)"
+  # Lien de partage (ADR 0097) : jetons fictifs dans l'adresse demandée et dans Referer, sous la
+  # forme exacte de la route et sous les autres écritures que le cœur reconnaît (SharedRidePath :
+  # segment encodé, paramètres `;...`, segments vides ou `.`) ou proches (barre encodée %2F).
+  # Chaque jeton est cherché dans tout le journal, sortie d'erreur comprise ; un échec nomme
+  # l'écriture, jamais le jeton.
   marque="partage$(openssl rand -hex 6)"
-  partage="/api/v1/shared-rides/$jeton"
-  http --output /dev/null --header "Referer: $base$partage" "$base$partage?verification=$marque"
-  http --output /dev/null --path-as-is "$base/$partage?verification=$marque-double"
-  http --output /dev/null --path-as-is "$base/api/v1/shared-rides%2F$jeton?verification=$marque-encodee"
-  http --output /dev/null --header "Referer: $base$partage" "$base$chemin-partage?verification=$marque"
-  # Redirection de HTTP vers HTTPS : le chemin, donc le jeton, est recopié dans Location.
-  curl --silent --max-time 20 --noproxy "$hote" --output /dev/null "http://$hote$partage?verification=$marque-http"
-  attendues=(
-    "\"uri\":\"/api/v1/shared-rides/REDACTED?verification=$marque\""
-    "\"uri\":\"//api/v1/shared-rides/REDACTED?verification=$marque-double\""
-    "\"uri\":\"/api/v1/shared-rides%2FREDACTED?verification=$marque-encodee\""
-    "\"uri\":\"$chemin-partage?verification=$marque\""
-    "\"Referer\":[\"$base/api/v1/shared-rides/REDACTED\"]"
-    "\"Location\":[\"https://$hote/api/v1/shared-rides/REDACTED?verification=$marque-http\"]"
+  # « écriture envoyée avant le jeton|écriture attendue au journal avant REDACTED »
+  ecritures=(
+    "/api/v1/shared-rides/|/api/v1/shared-rides/"
+    "//api/v1/shared-rides/|//api/v1/shared-rides/"
+    "/api/v1/shared-rides%2F|/api/v1/shared-rides%2F"
+    "/api/v1/shared-r%69des/|/api/v1/shared-r%69des/"
+    "/api/v1/%73hared-rides/|/api/v1/%73hared-rides/"
+    "/api/v1/%73%68%61%72%65%64%2D%72%69%64%65%73/|/api/v1/%73%68%61%72%65%64%2D%72%69%64%65%73/"
+    "/api/v1/shared-rides;x=1/|/api/v1/shared-rides;x=1/"
+    "/api/v1/shared-rides/./|/api/v1/shared-rides/"
+    "/api/v1/shared-rides//|/api/v1/shared-rides//"
+    "/api/./v1//shared-r%69des;x=1/|/api/./v1//shared-r%69des;x=1/"
+    "/api/v1/shared-r%69des%2F|/api/v1/shared-r%69des%2F"
   )
+  jetons=()
+  attendues=()
+  for i in "${!ecritures[@]}"; do
+    envoyee="${ecritures[$i]%|*}"
+    masquee="${ecritures[$i]#*|}REDACTED"
+    jetons[i]="fictif$(openssl rand -hex 16)"
+    http --output /dev/null --path-as-is --header "Referer: $base$envoyee${jetons[i]}" \
+      "$base$envoyee${jetons[i]}?verification=$marque-$i"
+    attendues+=("\"uri\":\"$masquee?verification=$marque-$i\"" "\"Referer\":[\"$base$masquee\"]")
+  done
+  # Referer d'une autre page.
+  http --output /dev/null --header "Referer: $base/api/v1/shared-rides/${jetons[0]}" "$base$chemin-partage?verification=$marque"
+  attendues+=("\"uri\":\"$chemin-partage?verification=$marque\"")
+  # Redirection de HTTP vers HTTPS : le chemin, donc le jeton, est recopié dans Location (forme
+  # exacte et segment encodé avec paramètres).
+  for i in 0 encodee; do
+    envoyee="/api/v1/shared-rides/"
+    [ "$i" = 0 ] || envoyee="/api/v1/shared-r%69des;x=1/"
+    jeton="fictif$(openssl rand -hex 16)"
+    jetons+=("$jeton")
+    curl --silent --max-time 20 --noproxy "$hote" --path-as-is --output /dev/null "http://$hote$envoyee$jeton?verification=$marque-http-$i"
+    attendues+=("\"Location\":[\"https://$hote${envoyee}REDACTED?verification=$marque-http-$i\"]")
+    ecritures+=("$envoyee (redirection HTTP)|")
+  done
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     journal="$(docker compose logs --no-color frontal 2>&1)"
     manquantes=0
@@ -368,12 +392,16 @@ if [ "$journal_compose" = 1 ]; then
     [ "$manquantes" != 0 ] || break
     sleep 1
   done
-  if grep -qF -- "$jeton" <<<"$journal"; then
-    ko "journal du frontal : jeton du lien de partage visible"
+  visibles=""
+  for i in "${!jetons[@]}"; do
+    ! grep -qF -- "${jetons[i]}" <<<"$journal" || visibles+=" ${ecritures[$i]%|*}"
+  done
+  if [ -n "$visibles" ]; then
+    ko "journal du frontal : jeton du lien de partage visible, écritures :$visibles"
   elif [ "$manquantes" = 0 ]; then
-    ok "journal du frontal : jeton du lien de partage masqué (adresse, Referer et Location)"
+    ok "journal du frontal : jeton du lien de partage masqué sous toutes les écritures (adresse, Referer et Location)"
   else
-    ko "journal du frontal : requêtes du lien de partage absentes du journal"
+    ko "journal du frontal : requêtes du lien de partage absentes du journal ($manquantes ligne(s) attendue(s) manquante(s))"
   fi
 
   # Fond de carte (L1-TRK-03) : aucune requête /carte/ au journal ; le chemin de contrôle du
