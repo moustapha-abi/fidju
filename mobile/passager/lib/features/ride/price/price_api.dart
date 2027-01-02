@@ -68,6 +68,11 @@ class PriceApi {
         };
         if (refusal != null) throw PriceFailure(refusal);
       }
+      // Avec un code envoyé, `429 RATE_LIMITED` dit que le compte a essayé trop de
+      // codes refusés (contrat, « Limite des codes refusés, par compte »).
+      if (e.status == 429 && e.code == 'RATE_LIMITED' && request.promoCode != null) {
+        throw PriceFailure(PriceFailureKind.promoTooManyAttempts, retryAfter: e.retryAfter);
+      }
       if (e.status == 429) {
         throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);
       }

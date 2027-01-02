@@ -3,11 +3,14 @@ package sn.fidju.payment;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 
-/** Règles de {@code createRefund}, reprises du contrat 3.37.0. */
+/** Règles de {@code createRefund} et de {@code recordRefundOutcome}, reprises du contrat 3.38.0. */
 final class RefundRules {
 
     /** {@code RefundCreate.reason} et {@code manualDetails} : de 1 à 1 000 caractères. */
     static final int TEXT_MAX_LENGTH = 1000;
+
+    /** {@code RefundOutcomeRecord.providerReference} : de 1 à 100 caractères. */
+    static final int PROVIDER_REFERENCE_MAX_LENGTH = 100;
 
     private RefundRules() {}
 
@@ -40,6 +43,74 @@ final class RefundRules {
                 ? body.manualDetails()
                 : null;
         return new RefundOrder(paymentId, amount.longValue(), mode, body.reason(), details);
+    }
+
+    /**
+     * Forme du corps {@code RefundOutcomeRecord} : {@code 400 VALIDATION_ERROR} sur le premier champ en cause, sans
+     * reprendre la valeur reçue. L'absence de la référence avec {@code SUCCEEDED} est un refus métier, contrôlé par
+     * {@link #checkOutcome}.
+     */
+    static RefundOutcomeOrder outcomeOrder(UUID refundId, RefundOutcomeRequest body) {
+        if (body == null) {
+            throw PaymentException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        RefundRecordedOutcome outcome = recordedOutcome(body.outcome());
+        if (body.comment() == null || body.comment().isBlank()) {
+            throw PaymentException.invalid("comment", "Le commentaire est obligatoire.");
+        }
+        checkText("comment", body.comment());
+        String reference = body.providerReference();
+        if (reference != null) {
+            if (outcome == RefundRecordedOutcome.FAILED) {
+                throw PaymentException.invalid(
+                        "providerReference", "La référence chez Wave ne se donne qu'avec l'issue SUCCEEDED.");
+            }
+            if (reference.isBlank()
+                    || reference.codePointCount(0, reference.length()) > PROVIDER_REFERENCE_MAX_LENGTH
+                    || PaymentRules.hasForbiddenControl(reference)) {
+                throw PaymentException.invalid(
+                        "providerReference",
+                        "La référence chez Wave compte de 1 à " + PROVIDER_REFERENCE_MAX_LENGTH + " caractères.");
+            }
+        }
+        return new RefundOutcomeOrder(refundId, outcome, body.comment(), reference);
+    }
+
+    private static RefundRecordedOutcome recordedOutcome(String value) {
+        for (RefundRecordedOutcome outcome : RefundRecordedOutcome.values()) {
+            if (outcome.name().equals(value)) {
+                return outcome;
+            }
+        }
+        throw PaymentException.invalid("outcome", "L'issue vaut SUCCEEDED ou FAILED.");
+    }
+
+    /**
+     * Refus métier d'une saisie, dans l'ordre du contrat : {@code 409 REFUND_OUTCOME_NOT_ALLOWED} (remboursement pas
+     * {@code UNCONFIRMED}, {@code MANUAL}, ou renvois par le cœur pas encore épuisés), puis
+     * {@code 422 REFUND_PROVIDER_REFERENCE_REQUIRED}.
+     */
+    static void checkOutcome(StoredRefund refund, RefundOutcomeOrder order) {
+        if (refund.mode() != RefundMode.PROVIDER
+                || refund.status() != RefundStatus.UNCONFIRMED
+                || refund.supportCheckRequiredAt() == null) {
+            throw new PaymentException(
+                    PaymentErrorCode.REFUND_OUTCOME_NOT_ALLOWED,
+                    "L'issue de ce remboursement ne peut pas être notée.");
+        }
+        if (order.outcome() == RefundRecordedOutcome.SUCCEEDED && order.providerReference() == null) {
+            throw new PaymentException(
+                    PaymentErrorCode.REFUND_PROVIDER_REFERENCE_REQUIRED,
+                    "La référence du remboursement chez Wave est obligatoire.");
+        }
+    }
+
+    /** Forme canonique d'une saisie, pour l'idempotence ; seule son empreinte est conservée. */
+    static String outcomeFingerprint(RefundOutcomeOrder order) {
+        return "refundId=" + order.refundId()
+                + "|outcome=" + order.outcome()
+                + "|comment=" + sized(order.comment())
+                + "|providerReference=" + sized(order.providerReference());
     }
 
     private static RefundMode mode(String value) {

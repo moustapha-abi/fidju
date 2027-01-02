@@ -21,7 +21,10 @@ record RefundView(
         RefundUnconfirmedReason unconfirmedReason,
         PaymentView.ActorView requestedBy,
         Instant createdAt,
-        Instant completedAt) {
+        Instant completedAt,
+        Instant supportCheckRequiredAt,
+        PaymentView.ActorView outcomeRecordedBy,
+        String outcomeComment) {
 
     static RefundView of(StoredRefund refund) {
         return new RefundView(
@@ -39,11 +42,17 @@ record RefundView(
                 refund.unconfirmedReason(),
                 new PaymentView.ActorView(refund.requestedByUserId(), refund.requestedByRole(), null),
                 refund.createdAt(),
-                refund.completedAt());
+                refund.completedAt(),
+                refund.supportCheckRequiredAt(),
+                refund.outcomeRecordedByUserId() == null
+                        ? null
+                        : new PaymentView.ActorView(
+                                refund.outcomeRecordedByUserId(), refund.outcomeRecordedByRole(), null),
+                refund.outcomeComment());
     }
 
     @Override
     public String toString() {
-        return "Refund[id=" + id + ", paymentId=" + paymentId + ", status=" + status + ", motif masqué]";
+        return "Refund[id=" + id + ", paymentId=" + paymentId + ", status=" + status + ", textes masqués]";
     }
 }

@@ -157,8 +157,13 @@ class PriceScreen extends ConsumerWidget {
     final bool barScrolls =
         MediaQuery.textScalerOf(context).scale(10) >= 13 &&
         (discounted != null ||
-            ref.watch(orderProvider.select((OrderState s) => s.failure)) ==
-                OrderFailureKind.promoRefused);
+            ref.watch(
+              orderProvider.select(
+                (OrderState s) =>
+                    s.failure == OrderFailureKind.promoRefused ||
+                    s.failure == OrderFailureKind.promoTooManyAttempts,
+              ),
+            ));
 
     final Widget scaffold = Scaffold(
       body: SafeArea(
@@ -580,7 +585,8 @@ class _FailureView extends StatelessWidget {
       PriceFailureKind.unauthorized ||
       PriceFailureKind.promoInvalid ||
       PriceFailureKind.promoExhausted ||
-      PriceFailureKind.promoPassengerLimit => StatusBanner(
+      PriceFailureKind.promoPassengerLimit ||
+      PriceFailureKind.promoTooManyAttempts => StatusBanner(
         message: l10n.priceFailedMessage,
         variant: StatusBannerVariant.error,
       ),

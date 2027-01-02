@@ -8,6 +8,11 @@ enum RideErrorCode {
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
     /** 404 : ressource inconnue ou hors du périmètre de l'appelant. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /**
+     * 404 : lien de partage inconnu, expiré, arrêté après la course ou d'un compte en suppression
+     * ({@code getSharedRide}).
+     */
+    SHARE_LINK_NOT_FOUND(404, "Lien de partage introuvable"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /**

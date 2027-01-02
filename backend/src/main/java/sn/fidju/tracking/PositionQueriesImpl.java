@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.shared.GeoPoint;
@@ -48,6 +49,14 @@ class PositionQueriesImpl implements PositionQueries {
             throw new IllegalArgumentException("Le rayon est d'au moins 1 mètre.");
         }
         return positions.findLatestOnDutyWithin(shifts, center, radiusMeters, receivedNotBefore());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<VehiclePosition> findLatestOfShift(ShiftOnVehicle shift) {
+        Objects.requireNonNull(shift, "shift");
+        return positions.findLatestOfShift(shift.vehicleId(), shift.shiftId(), shift.startedAt())
+                .map(position -> new VehiclePosition(position.vehicleId(), position.point(), position.recordedAt()));
     }
 
     /** Réception la plus ancienne encore acceptée ; nulle sans seuil fixé (aucun filtre). */

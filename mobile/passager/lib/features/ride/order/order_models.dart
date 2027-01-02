@@ -41,6 +41,11 @@ enum OrderFailureKind {
   /// aucune course n'est créée, la réduction est retirée.
   promoRefused,
 
+  /// Trop de codes refusés : le code appliqué ne peut pas être revérifié au moment
+  /// de commander (`429 RATE_LIMITED`). Aucune course n'est créée, la réduction est
+  /// retirée.
+  promoTooManyAttempts,
+
   /// Toute autre réponse refusée par le cœur (`400`, `403`, autre `422`), ou
   /// course impayée que l'app ne sait pas lire.
   rejected,

@@ -8,6 +8,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/return_location.dart';
 import '../order/order_controller.dart';
 import 'price_estimate.dart';
+import 'price_providers.dart';
 import 'price_route.dart';
 import 'promo_controller.dart';
 import 'xof_format.dart';
@@ -43,6 +44,12 @@ class _PromoSectionState extends ConsumerState<PromoSection> {
   void _change(void Function(PromoController controller) action) {
     ref.read(orderProvider.notifier).clearFailure();
     action(ref.read(promoProvider.notifier));
+  }
+
+  /// Retire le code et redemande le prix sans code.
+  void _continueWithoutCode() {
+    _change((PromoController controller) => controller.reset());
+    ref.read(priceEstimateProvider.notifier).retry();
   }
 
   void _apply() {
@@ -152,24 +159,39 @@ class _PromoSectionState extends ConsumerState<PromoSection> {
               PromoNotice.invalid => l10n.promoInvalid,
               PromoNotice.exhausted => l10n.promoExhausted,
               PromoNotice.passengerLimit => l10n.promoAlreadyUsed,
+              PromoNotice.tooManyAttempts => _tooManyAttempts(l10n, promo.retryAfter),
               PromoNotice.offline => l10n.promoOffline,
               PromoNotice.rateLimited => l10n.priceRateLimitedMessage,
               PromoNotice.accountDisabled => l10n.loginErrorAccountDisabled,
               PromoNotice.unverified => l10n.promoUnverified,
             },
-            action: notice == PromoNotice.visitor
-                ? FidjuButton(
-                    key: const ValueKey<String>('promo-login'),
-                    label: l10n.priceOrderLogin,
-                    variant: FidjuButtonVariant.secondary,
-                    onPressed: () => pushLogin(context, returnTo: priceRoutePath),
-                  )
-                : null,
+            action: switch (notice) {
+              PromoNotice.visitor => FidjuButton(
+                key: const ValueKey<String>('promo-login'),
+                label: l10n.priceOrderLogin,
+                variant: FidjuButtonVariant.secondary,
+                onPressed: () => pushLogin(context, returnTo: priceRoutePath),
+              ),
+              PromoNotice.tooManyAttempts when !sending => FidjuButton(
+                key: const ValueKey<String>('promo-continue-without'),
+                label: l10n.promoContinueWithout,
+                variant: FidjuButtonVariant.secondary,
+                onPressed: _continueWithoutCode,
+              ),
+              _ => null,
+            },
           ),
         ],
       ],
     );
   }
+}
+
+/// Refus après trop d'essais, avec le délai arrondi à la minute supérieure quand
+/// le cœur le donne.
+String _tooManyAttempts(AppLocalizations l10n, Duration? wait) {
+  if (wait == null || wait <= Duration.zero) return l10n.promoTooManyAttempts;
+  return l10n.promoTooManyAttemptsWait((wait.inSeconds / 60).ceil().clamp(1, 1 << 31));
 }
 
 /// Ligne « Ajouter un code promo ».

@@ -93,8 +93,12 @@
  * ({@code WaveRefundGateway}, bouchon ou fermée), {@code UNCONFIRMED} à la reprise ({@code RefundRecovery}),
  * remboursements réussis sur le reçu, événement {@link RefundSucceeded}.
  *
- * <p>Pas encore : renvoi d'une demande sans réponse et saisie de son issue, résultat d'un remboursement notifié,
- * {@code getRefund}, SMS du remboursement.
+ * <p>L1-PAY-03, saisie de l'issue : {@code recordRefundOutcome} ({@code POST /api/v1/refunds/{refundId}/outcome},
+ * support seul, migration V79), ouverte pour un remboursement {@code UNCONFIRMED} dont les renvois sont épuisés
+ * ({@code supportCheckRequiredAt}).
+ *
+ * <p>Pas encore : renvoi d'une demande sans réponse (qui renseignera {@code supportCheckRequiredAt}), alerte
+ * {@code REFUND_UNCONFIRMED}, résultat d'un remboursement notifié, {@code getRefund}, SMS du remboursement.
  *
  * <p>L1-PAY-04, partie 1 : reçu d'une course {@code PAYEE} ({@code GET /api/v1/rides/{rideId}/receipt},
  * {@code getRideReceipt}, {@code PaymentReceiptService}), enregistré une fois par course dans {@code payment_receipts}

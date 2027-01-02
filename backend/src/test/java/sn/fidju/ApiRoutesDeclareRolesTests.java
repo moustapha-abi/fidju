@@ -45,7 +45,10 @@ class ApiRoutesDeclareRolesTests {
      */
     static final Set<String> PUBLIC_API_ROUTES =
             Set.of(
-                    "/api/v1/auth/otp/requests", "/api/v1/auth/otp/verifications", "/api/v1/payments/webhooks/wave");
+                    "/api/v1/auth/otp/requests",
+                    "/api/v1/auth/otp/verifications",
+                    "/api/v1/payments/webhooks/wave",
+                    "/api/v1/shared-rides/{shareToken}");
 
     private static final String API_PREFIX = "/api/";
 
@@ -71,12 +74,13 @@ class ApiRoutesDeclareRolesTests {
     }
 
     @Test
-    void publicRoutesListIsTheOtpRoutesAndTheWaveWebhookOnly() {
+    void publicRoutesListIsTheOtpRoutesTheWaveWebhookAndTheSharedRideOnly() {
         assertThat(PUBLIC_API_ROUTES)
                 .containsExactlyInAnyOrder(
                         "/api/v1/auth/otp/requests",
                         "/api/v1/auth/otp/verifications",
-                        "/api/v1/payments/webhooks/wave");
+                        "/api/v1/payments/webhooks/wave",
+                        "/api/v1/shared-rides/{shareToken}");
     }
 
     // ---------------------------------------------------------------- la règle elle-même, sans contexte Spring

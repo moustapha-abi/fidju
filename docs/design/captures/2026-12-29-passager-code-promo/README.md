@@ -12,3 +12,5 @@ Captures de l'app (golden tests, `mobile/passager/test/features/ride/price/promo
 | `09-sans-reseau`, `10-pas-de-reponse` | Code non vérifié, aucune réduction |
 | `11-refus-a-la-commande` | Code refusé au moment de commander |
 | `12-*`, `13-*` | Texte à 130 % et 200 % ; `-bas` : même écran défilé jusqu'au bouton |
+| `14-trop-d-essais` | Trop de codes essayés : message avec le délai, « Continuer sans code » |
+| `15-trop-d-essais-a-la-commande` | Même limite constatée à la commande : aucune course créée, prix sans réduction |

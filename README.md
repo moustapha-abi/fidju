@@ -29,7 +29,7 @@ Plateforme de transport de passagers en tricycle à petit prix, à Ziguinchor (S
 
 ## Fonctionnement de l'équipe
 
-La réalisation est confiée à une équipe de huit agents spécialisés, définis dans `.claude/agents/` : product owner délégué, architecte, back-end, mobile, back-office, QA, DevOps, conformité et sécurité. Leurs règles communes sont dans `CLAUDE.md`.
+La réalisation est confiée à une équipe de dix agents spécialisés, définis dans `.claude/agents/` : product owner délégué, architecte, back-end, mobile, back-office, QA, DevOps, conformité, design UX/UI et cybersécurité. Leurs règles communes sont dans `CLAUDE.md`.
 
 Chaque contribution suit le même chemin : une story du backlog devient une issue, puis une branche, puis une pull request testée. Un point d'avancement est rédigé chaque matin dans `docs/rapports/`.
 

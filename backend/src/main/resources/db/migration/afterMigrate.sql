@@ -72,6 +72,19 @@ $$;
 -- renommerait ride_events adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_events FROM fidju_app;
 
+-- Seule exception (L1-ACC-03, V80) : le retrait du compte d'un passager auteur à l'effacement de son compte. fidju_app ne
+-- reçoit que UPDATE des colonnes actor_user_id et actor_detached_at ; le déclencheur ride_events_actor_guard refuse,
+-- à tous les rôles, toute autre écriture de ces colonnes. Droit conditionnel, pour une base migrée en deçà de V80.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = '${flyway:defaultSchema}' AND table_name = 'ride_events'
+                 AND column_name = 'actor_detached_at') THEN
+        GRANT UPDATE (actor_user_id, actor_detached_at) ON TABLE "${flyway:defaultSchema}".ride_events TO fidju_app;
+    END IF;
+END
+$$;
+
 -- Journal des créneaux planifiés (L1-DRV-04, partie 1, V12). Une action sur un créneau (création, modification,
 -- annulation) est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et DELETE (purge future, durée de
 -- conservation à fixer), perd UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, l'auteur, l'heure ou les
@@ -525,6 +538,20 @@ BEGIN
         GRANT UPDATE (status, provider_reference, failure_reason, unconfirmed_reason, provider_answered, completed_at)
             ON TABLE "${flyway:defaultSchema}".payment_refunds TO fidju_app;
         REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_refund_journal FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Saisie de l'issue d'un remboursement par le support (L1-PAY-03, V79) : colonnes de l'issue ajoutées à celles que
+-- fidju_app réécrit. Bloc à part, conditionné à la colonne, pour une base migrée en deçà de V79.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = '${flyway:defaultSchema}' AND table_name = 'payment_refunds'
+            AND column_name = 'support_check_required_at') THEN
+        GRANT UPDATE (support_check_required_at, outcome_recorded_by_user_id, outcome_recorded_by_role, outcome_comment)
+            ON TABLE "${flyway:defaultSchema}".payment_refunds TO fidju_app;
     END IF;
 END
 $$;

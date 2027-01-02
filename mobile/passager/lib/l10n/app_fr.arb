@@ -657,6 +657,32 @@
   "@promoAlreadyUsed": {
     "description": "Refus PROMO_CODE_PASSENGER_LIMIT_REACHED."
   },
+  "promoTooManyAttempts": "Vous avez essayé trop de codes. Réessayez plus tard. Vous pouvez commander sans réduction.",
+  "@promoTooManyAttempts": {
+    "description": "Trop de codes refusés (429 avec un code), délai inconnu."
+  },
+  "promoTooManyAttemptsWait": "Vous avez essayé trop de codes. Réessayez dans {minutes, plural, =1{1 minute} other{{minutes} minutes}}. Vous pouvez commander sans réduction.",
+  "@promoTooManyAttemptsWait": {
+    "description": "Trop de codes refusés (429 avec un code), délai connu, arrondi à la minute supérieure.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "promoTooManyAttemptsAtOrder": "Vous avez essayé trop de codes. La course n'est pas commandée. Sans réduction, le prix est de {amount} FCFA.",
+  "@promoTooManyAttemptsAtOrder": {
+    "description": "Trop de codes refusés, constaté au moment de commander avec un code.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "promoContinueWithout": "Continuer sans code",
+  "@promoContinueWithout": {
+    "description": "Bouton après trop de codes refusés : retire le code et redemande le prix."
+  },
   "promoOffline": "Sans réseau, le code ne peut pas être vérifié. Aucune réduction n'est appliquée.",
   "@promoOffline": {
     "description": "Code saisi sans réseau."

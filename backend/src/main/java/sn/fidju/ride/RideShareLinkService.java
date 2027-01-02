@@ -29,7 +29,7 @@ import sn.fidju.shared.PhoneNumber;
  * ({@link RideShareLinkResponseErasure}).
  *
  * <p>Échéance : création plus la durée de validité, fixée ici et jamais modifiée. L'arrêt anticipé, après la fin de
- * la course, relève de la lecture ({@code getSharedRide}, pas encore réalisée).
+ * la course, relève de la lecture ({@link SharedRideService}).
  *
  * <p>Le SMS part pendant la requête (choix 135 A), après l'écriture du lien et avant la validation de la transaction : si
  * la validation échouait ensuite, le proche recevrait un lien sans effet et le passager, une erreur.

@@ -35,6 +35,10 @@ class PaymentException extends RuntimeException {
         return new PaymentException(PaymentErrorCode.RESOURCE_NOT_FOUND, "Paiement inconnu.");
     }
 
+    static PaymentException refundNotFound() {
+        return new PaymentException(PaymentErrorCode.RESOURCE_NOT_FOUND, "Remboursement inconnu.");
+    }
+
     PaymentErrorCode code() {
         return code;
     }

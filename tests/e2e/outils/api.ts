@@ -51,6 +51,8 @@ export interface Course {
   finalPriceXof?: number | null;
   paymentStatus?: string | null;
   paidAt?: string | null;
+  /** Total remboursé : servi au passager seulement, clé absente des autres vues (contrat 3.39.0). */
+  refundedAmountXof?: number;
   cancellation?: {
     cancelledBy: { role: string; userId?: string | null };
     reason?: string;
@@ -413,6 +415,21 @@ export class ClientApi {
     return this.get<Paiement>(`/api/v1/payments/${paymentId}`);
   }
 
+  /** `createRefund` (support ou administrateur) : remboursement total d'un paiement réussi. */
+  rembourser(paymentId: string, corps: CorpsRemboursement, cle?: string): Promise<ReponseApi<Remboursement>> {
+    return this.post<Remboursement>(`/api/v1/payments/${paymentId}/refunds`, corps, cle);
+  }
+
+  /** `listRefunds` (support ou administrateur) : une page, filtrée par course. */
+  listerRemboursements(rideId: string): Promise<ReponseApi<{ items: Remboursement[]; nextCursor: string | null }>> {
+    return this.get('/api/v1/refunds', { rideId, limit: 100 });
+  }
+
+  /** `getRideReceipt` */
+  lireRecu(rideId: string): Promise<ReponseApi<Recu>> {
+    return this.get<Recu>(`/api/v1/rides/${rideId}/receipt`);
+  }
+
   /** `listRidePayments` */
   listerPaiementsCourse(rideId: string): Promise<ReponseApi<{ items: Paiement[]; nextCursor: string | null }>> {
     return this.get(`/api/v1/rides/${rideId}/payments`, { limit: 100 });
@@ -714,6 +731,42 @@ export interface Paiement {
   channel?: string | null;
   expiresAt?: string | null;
   checkoutUrl?: string | null;
+}
+
+/** Corps de `createRefund` (schéma `RefundCreate`). */
+export interface CorpsRemboursement {
+  amountXof: number;
+  reason: string;
+  mode: 'PROVIDER' | 'MANUAL';
+  manualDetails?: string;
+}
+
+/** Extrait du schéma `Refund`. */
+export interface Remboursement {
+  id: string;
+  paymentId: string;
+  rideId: string;
+  method: string;
+  mode: string;
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'UNCONFIRMED';
+  amountXof: number;
+  reason: string;
+  manualDetails?: string | null;
+  providerReference?: string | null;
+  failureReason?: string | null;
+  unconfirmedReason?: string | null;
+  requestedBy: { role: string; userId?: string | null };
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+/** Extrait du schéma `Receipt`. */
+export interface Recu {
+  rideId: string;
+  amountPaidXof: number;
+  refundedAmountXof: number;
+  refunds: Array<{ amountXof: number; refundedAt: string }>;
+  paymentMethod: string;
 }
 
 /** Extrait du schéma `ShiftSummary` (réponse de `closeShift` et de `getShiftSummary`). */

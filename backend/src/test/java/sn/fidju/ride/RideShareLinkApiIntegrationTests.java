@@ -472,7 +472,8 @@ class RideShareLinkApiIntegrationTests {
                 property.equals("url-template") ? null : configured.urlTemplate(),
                 property.equals("max-links-per-ride") ? null : configured.maxLinksPerRide(),
                 property.equals("max-links-per-passenger") ? null : configured.maxLinksPerPassenger(),
-                property.equals("limit-window") ? null : configured.limitWindow());
+                property.equals("limit-window") ? null : configured.limitWindow(),
+                configured.afterRideEnd());
     }
 
     /** Course d'app écrite directement ; une course annulée porte son annulation (rides_cancellation_ck). */
