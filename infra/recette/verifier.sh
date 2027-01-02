@@ -31,11 +31,14 @@
 #     sans compression), type, CSP fermée, Cross-Origin-Resource-Policy, ETag et cache ; glyphes
 #     servis pour toute pile de polices, plage absente servie vide ; rien d'autre sous /carte/ ;
 #     provenance (source.json) avec l'attribution OpenStreetMap ;
-#   - avec --journal-compose, journal d'accès du frontal (C61, C70) : id_token_hint supprimé,
-#     code, state et session_state masqués, dans l'adresse demandée, l'en-tête Referer et
-#     l'en-tête Location des redirections (essai prompt=none avec un state repérable) ; numéro du
-#     client (customerPhone, C8) masqué dans l'adresse demandée et l'en-tête Referer ; aucune
-#     requête /carte/ au journal.
+#   - lien de partage du trajet (L1-RID-04, ADR 0097), avec un jeton fictif tiré au sort (jamais un
+#     vrai jeton) : réponse 404 (lien inconnu) ou 429 (limite non réglée), Cache-Control no-store,
+#     Referrer-Policy no-referrer, pas d'indexation ni de cadre, politique de contenu fermée ;
+#   - avec --journal-compose, journaux du frontal (C61, C70) : id_token_hint, code, state et
+#     session_state masqués dans l'adresse demandée, l'en-tête Referer et l'en-tête Location des
+#     redirections (essai prompt=none avec un state repérable) ; numéro du client (customerPhone,
+#     C8) masqué de même ; jeton de partage masqué dans les trois (ADR 0097, dont la redirection de
+#     HTTP vers HTTPS), absent de tout le journal du conteneur ; aucune requête /carte/ au journal.
 # Outils : curl, jq, openssl.
 set -uo pipefail
 
@@ -169,6 +172,19 @@ if http "$base/carte/source.json" | jq -e '.tuiles > 0 and (.attribution | test(
 else
   ko "carte : source.json absent ou incomplet"
 fi
+# Lien de partage du trajet (L1-RID-04, ADR 0097) : en-têtes posés par le frontal, vus avec un jeton
+# fictif. Une seule valeur de Cache-Control et de Referrer-Policy : celles du cœur sont remplacées.
+c="$(code --dump-header "$entetes" "$base/api/v1/shared-rides/fictif$(openssl rand -hex 16)")"
+if [[ "$c" == 404 || "$c" == 429 ]] &&
+  [ "$(grep -ci '^cache-control:' "$entetes")" = 1 ] && [ "$(entete cache-control "$entetes")" = no-store ] &&
+  [ "$(grep -ci '^referrer-policy:' "$entetes")" = 1 ] && [ "$(entete referrer-policy "$entetes")" = no-referrer ] &&
+  [ "$(entete x-robots-tag "$entetes")" = "noindex, nofollow" ] && [ "$(entete x-frame-options "$entetes")" = DENY ] &&
+  [ "$(entete content-security-policy "$entetes")" = "default-src 'none'; frame-ancestors 'none'" ] &&
+  [ "$(entete permissions-policy "$entetes")" = "geolocation=(), camera=(), microphone=()" ]; then
+  ok "lien de partage : jeton fictif refusé ($c), no-store, no-referrer, ni indexation ni cadre"
+else
+  ko "lien de partage : réponse ou en-têtes inattendus ($c, Cache-Control : $(entete cache-control "$entetes"), Referrer-Policy : $(entete referrer-policy "$entetes"))"
+fi
 rm -f "$entetes"
 
 redirection="$(curl --silent --max-time 20 --noproxy "$hote" --output /dev/null \
@@ -293,13 +309,13 @@ if [ "$journal_compose" = 1 ]; then
     [ -z "$ligne" ] || break
     sleep 1
   done
-  attendu="$chemin?code=REDACTED&customerPhone=REDACTED&iss=verification&session_state=REDACTED&state=REDACTED"
+  attendu="$chemin?code=REDACTED&state=REDACTED&session_state=REDACTED&id_token_hint=REDACTED&customerPhone=REDACTED&iss=verification"
   if [ -z "$ligne" ]; then
     ko "journal du frontal : requête de contrôle absente du journal"
   elif journal="$(docker compose logs --no-color frontal 2>/dev/null)"; grep -qF -- "$valeur" <<<"$journal"; then
     ko "journal du frontal : paramètres visibles (code, state, session_state, id_token_hint ou customerPhone)"
   elif [[ "$ligne" == *"\"uri\":\"$attendu\""* && "$ligne" == *"\"Referer\":[\"$base$attendu\"]"* ]]; then
-    ok "journal du frontal : id_token_hint supprimé, code, state, session_state et customerPhone masqués (adresse et Referer)"
+    ok "journal du frontal : id_token_hint, code, state, session_state et customerPhone masqués (adresse et Referer)"
   else
     ko "journal du frontal : filtrage inattendu"
   fi
@@ -323,6 +339,71 @@ if [ "$journal_compose" = 1 ]; then
   else
     ko "journal du frontal : redirection prompt=none absente du journal"
   fi
+  # Lien de partage (ADR 0097) : jetons fictifs dans l'adresse demandée et dans Referer, sous la
+  # forme exacte de la route et sous les autres écritures que le cœur reconnaît (SharedRidePath :
+  # segment encodé, paramètres `;...`, segments vides ou `.`) ou proches (barre encodée %2F).
+  # Chaque jeton est cherché dans tout le journal, sortie d'erreur comprise ; un échec nomme
+  # l'écriture, jamais le jeton.
+  marque="partage$(openssl rand -hex 6)"
+  # « écriture envoyée avant le jeton|écriture attendue au journal avant REDACTED »
+  ecritures=(
+    "/api/v1/shared-rides/|/api/v1/shared-rides/"
+    "//api/v1/shared-rides/|//api/v1/shared-rides/"
+    "/api/v1/shared-rides%2F|/api/v1/shared-rides%2F"
+    "/api/v1/shared-r%69des/|/api/v1/shared-r%69des/"
+    "/api/v1/%73hared-rides/|/api/v1/%73hared-rides/"
+    "/api/v1/%73%68%61%72%65%64%2D%72%69%64%65%73/|/api/v1/%73%68%61%72%65%64%2D%72%69%64%65%73/"
+    "/api/v1/shared-rides;x=1/|/api/v1/shared-rides;x=1/"
+    "/api/v1/shared-rides/./|/api/v1/shared-rides/"
+    "/api/v1/shared-rides//|/api/v1/shared-rides//"
+    "/api/./v1//shared-r%69des;x=1/|/api/./v1//shared-r%69des;x=1/"
+    "/api/v1/shared-r%69des%2F|/api/v1/shared-r%69des%2F"
+  )
+  jetons=()
+  attendues=()
+  for i in "${!ecritures[@]}"; do
+    envoyee="${ecritures[$i]%|*}"
+    masquee="${ecritures[$i]#*|}REDACTED"
+    jetons[i]="fictif$(openssl rand -hex 16)"
+    http --output /dev/null --path-as-is --header "Referer: $base$envoyee${jetons[i]}" \
+      "$base$envoyee${jetons[i]}?verification=$marque-$i"
+    attendues+=("\"uri\":\"$masquee?verification=$marque-$i\"" "\"Referer\":[\"$base$masquee\"]")
+  done
+  # Referer d'une autre page.
+  http --output /dev/null --header "Referer: $base/api/v1/shared-rides/${jetons[0]}" "$base$chemin-partage?verification=$marque"
+  attendues+=("\"uri\":\"$chemin-partage?verification=$marque\"")
+  # Redirection de HTTP vers HTTPS : le chemin, donc le jeton, est recopié dans Location (forme
+  # exacte et segment encodé avec paramètres).
+  for i in 0 encodee; do
+    envoyee="/api/v1/shared-rides/"
+    [ "$i" = 0 ] || envoyee="/api/v1/shared-r%69des;x=1/"
+    jeton="fictif$(openssl rand -hex 16)"
+    jetons+=("$jeton")
+    curl --silent --max-time 20 --noproxy "$hote" --path-as-is --output /dev/null "http://$hote$envoyee$jeton?verification=$marque-http-$i"
+    attendues+=("\"Location\":[\"https://$hote${envoyee}REDACTED?verification=$marque-http-$i\"]")
+    ecritures+=("$envoyee (redirection HTTP)|")
+  done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    journal="$(docker compose logs --no-color frontal 2>&1)"
+    manquantes=0
+    for attendue in "${attendues[@]}"; do
+      grep -qF -- "$attendue" <<<"$journal" || manquantes=$((manquantes + 1))
+    done
+    [ "$manquantes" != 0 ] || break
+    sleep 1
+  done
+  visibles=""
+  for i in "${!jetons[@]}"; do
+    ! grep -qF -- "${jetons[i]}" <<<"$journal" || visibles+=" ${ecritures[$i]%|*}"
+  done
+  if [ -n "$visibles" ]; then
+    ko "journal du frontal : jeton du lien de partage visible, écritures :$visibles"
+  elif [ "$manquantes" = 0 ]; then
+    ok "journal du frontal : jeton du lien de partage masqué sous toutes les écritures (adresse, Referer et Location)"
+  else
+    ko "journal du frontal : requêtes du lien de partage absentes du journal ($manquantes ligne(s) attendue(s) manquante(s))"
+  fi
+
   # Fond de carte (L1-TRK-03) : aucune requête /carte/ au journal ; le chemin de contrôle du
   # début, servi par le back-office, y est bien (journal lisible).
   repere="carte$(openssl rand -hex 6)"
