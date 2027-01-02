@@ -26,7 +26,9 @@ class DriverDocumentAccessTrace {
         VIEWED,
         DOWNLOADED,
         ADDED,
-        REPLACED
+        REPLACED,
+        UPDATED,
+        DELETED
     }
 
     private final NamedParameterJdbcTemplate jdbc;

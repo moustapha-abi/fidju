@@ -114,6 +114,49 @@ class DriverDocumentStore {
                 .findFirst();
     }
 
+    /**
+     * Comme {@link #find}, la fiche restant verrouillée jusqu'à la fin de la transaction : une correction part de l'état
+     * courant, même face à une autre correction, un remplacement ou une suppression simultanés.
+     */
+    Optional<Row> findForUpdate(UUID driverId, UUID documentId) {
+        return jdbc
+                .query(
+                        "SELECT " + COLUMNS
+                                + " FROM fidju.driver_documents WHERE id = :id AND driver_id = :driverId FOR UPDATE",
+                        new MapSqlParameterSource("id", documentId).addValue("driverId", driverId),
+                        ROW)
+                .stream()
+                .findFirst();
+    }
+
+    /** Écrit les seules métadonnées corrigeables : numéro (chiffré), dates de délivrance et d'expiration. */
+    void updateMetadata(Row row) {
+        jdbc.update(
+                "UPDATE fidju.driver_documents SET document_number = :documentNumber, issued_on = :issuedOn,"
+                        + " expires_on = :expiresOn WHERE id = :id AND driver_id = :driverId",
+                new MapSqlParameterSource()
+                        .addValue("id", row.id())
+                        .addValue("driverId", row.driverId())
+                        .addValue("documentNumber", row.documentNumber(), Types.BINARY)
+                        .addValue("issuedOn", row.issuedOn(), Types.DATE)
+                        .addValue("expiresOn", row.expiresOn(), Types.DATE));
+    }
+
+    /**
+     * Supprime définitivement la pièce de ce chauffeur, son fichier avec elle (clé étrangère en cascade), et rend son
+     * type ; vide si ce chauffeur n'a pas cette pièce.
+     */
+    Optional<DriverDocumentType> delete(UUID driverId, UUID documentId) {
+        return jdbc
+                .queryForList(
+                        "DELETE FROM fidju.driver_documents WHERE id = :id AND driver_id = :driverId RETURNING type",
+                        new MapSqlParameterSource("id", documentId).addValue("driverId", driverId),
+                        String.class)
+                .stream()
+                .map(DriverDocumentType::valueOf)
+                .findFirst();
+    }
+
     /** Fichier chiffré d'une pièce ; à n'appeler qu'après {@link #find}, qui vérifie son chauffeur. */
     byte[] file(UUID documentId) {
         return jdbc.queryForObject(

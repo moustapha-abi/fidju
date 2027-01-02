@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -100,6 +101,7 @@ class ShiftIdempotency {
         }
     };
 
+    /** @param action opération ; sa valeur est le corps du succès, {@code null} pour une réponse {@code 204}. */
     ResponseEntity<JsonNode> execute(Call call, Supplier<?> action) {
         return execute(call, action, CLEAR);
     }
@@ -135,11 +137,9 @@ class ShiftIdempotency {
                     call.operation(),
                     hash,
                     responseStatus,
-                    protection.seal(body.toString()),
+                    protection.seal(body == null ? "null" : body.toString()),
                     clock.instant().truncatedTo(ChronoUnit.MILLIS)));
-            return ResponseEntity.status(responseStatus)
-                    .contentType(DriverProblems.contentType(responseStatus))
-                    .body(body);
+            return response(ResponseEntity.status(responseStatus), responseStatus, body);
         });
     }
 
@@ -158,10 +158,18 @@ class ShiftIdempotency {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
         }
-        return ResponseEntity.status(stored.responseStatus())
-                .contentType(DriverProblems.contentType(stored.responseStatus()))
-                .header(REPLAYED_HEADER, "true")
-                .body(body);
+        return response(
+                ResponseEntity.status(stored.responseStatus()).header(REPLAYED_HEADER, "true"),
+                stored.responseStatus(),
+                body);
+    }
+
+    /** Une réponse {@code 204} n'a ni corps ni type de contenu. */
+    private static ResponseEntity<JsonNode> response(ResponseEntity.BodyBuilder response, int status, JsonNode body) {
+        if (status == HttpStatus.NO_CONTENT.value()) {
+            return response.build();
+        }
+        return response.contentType(DriverProblems.contentType(status)).body(body);
     }
 
     private ResponseEntity<JsonNode> problem(DriverException e, String instance) {

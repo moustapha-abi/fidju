@@ -3,8 +3,10 @@ package sn.fidju.driver;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -138,6 +140,8 @@ class DriverDocumentApiIntegrationTests {
                 get(documents(driver)),
                 get(documents(driver) + "/" + UUID.randomUUID()),
                 get(file(driver, UUID.randomUUID())),
+                change(driver, UUID.randomUUID(), "{\"documentNumber\":\"X\"}"),
+                delete(documents(driver) + "/" + UUID.randomUUID()),
                 upload(driver, "ID_CARD", PDF))) {
             mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isForbidden());
         }
@@ -149,6 +153,9 @@ class DriverDocumentApiIntegrationTests {
         mvc.perform(get(documents(driver))).andExpect(status().isUnauthorized());
         mvc.perform(get(file(driver, UUID.randomUUID()))).andExpect(status().isUnauthorized());
         mvc.perform(upload(driver, "ID_CARD", PDF)).andExpect(status().isUnauthorized());
+        mvc.perform(change(driver, UUID.randomUUID(), "{\"documentNumber\":\"X\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete(documents(driver) + "/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
         assertCounts(0, 0, 0);
     }
 
@@ -571,7 +578,185 @@ class DriverDocumentApiIntegrationTests {
                 .doesNotContain(NUMBER);
     }
 
+    // ---------------------------------------------------------------- correction et suppression
+
+    /** Une pièce existante : le refus vient du rôle, et rien n'est modifié ni journalisé. */
+    @ParameterizedTest
+    @MethodSource("refusedRoles")
+    void everyOtherRoleCanNeitherCorrectNorDeleteAnExistingPiece(String role) throws Exception {
+        UUID id = create(driver, "ID_CARD", NUMBER);
+        String bearer = TestTokens.tokenFor(role).bearer();
+
+        mvc.perform(change(driver, id, "{\"documentNumber\":null}").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(documents(driver) + "/" + id).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isForbidden());
+
+        assertCounts(1, 1, 1);
+        assertThat(jdbc.queryForObject(
+                        "SELECT document_number FROM fidju.driver_documents WHERE id = ?", byte[].class, id))
+                .isNotNull();
+    }
+
+    @Test
+    void aCorrectionChangesOnlyTheSentFieldsAndNullClearsThem(CapturedOutput output) throws Exception {
+        UUID id = create(driver, "ID_CARD", NUMBER);
+
+        asManager(change(driver, id, "{\"issuedOn\":\"2024-05-02\",\"expiresOn\":\"2034-05-01\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.status").value("CURRENT"))
+                .andExpect(jsonPath("$.documentNumber").value(NUMBER))
+                .andExpect(jsonPath("$.issuedOn").value("2024-05-02"))
+                .andExpect(jsonPath("$.expiresOn").value("2034-05-01"));
+        asManager(change(driver, id, "{\"documentNumber\":\"AUTRE-FICTIF-12\",\"expiresOn\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentNumber").value("AUTRE-FICTIF-12"))
+                .andExpect(jsonPath("$.issuedOn").value("2024-05-02"))
+                .andExpect(jsonPath("$.expiresOn").value(nullValue()));
+
+        byte[] stored = jdbc.queryForObject(
+                "SELECT document_number FROM fidju.driver_documents WHERE id = ?", byte[].class, id);
+        assertThat(cipher.decrypt(stored, DriverDocumentService.numberContext(driver, id)))
+                .isEqualTo("AUTRE-FICTIF-12".getBytes(StandardCharsets.UTF_8));
+        asManager(get(file(driver, id))).andExpect(content().bytes(PDF));
+        assertThat(actions(id)).containsOnly("ADDED", "UPDATED", "DOWNLOADED");
+        assertThat(actions(id).stream().filter("UPDATED"::equals)).hasSize(2);
+        assertThat(output.getAll()).doesNotContain(NUMBER).doesNotContain("AUTRE-FICTIF-12");
+    }
+
+    @Test
+    void aRefusedCorrectionChangesNothing() throws Exception {
+        UUID license = create(driver, "DRIVING_LICENSE", null);
+
+        asManager(change(driver, license, "{\"expiresOn\":null}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_EXPIRY_REQUIRED"));
+        for (String body : List.of("{}", "[]", "{\"expiresOn\":\"\"}", "{\"issuedOn\":\"hier\"}",
+                "{\"documentNumber\":12}", "{\"documentNumber\":\"" + "9".repeat(51) + "\"}")) {
+            asManager(change(driver, license, body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT expires_on::text FROM fidju.driver_documents WHERE id = ?", String.class, license))
+                .isEqualTo("2028-01-31");
+        assertThat(actions(license)).containsExactly("ADDED");
+    }
+
+    @Test
+    void aDeletedPieceLosesItsFileAndKeepsItsJournal() throws Exception {
+        UUID replaced = create(driver, "ID_CARD", null);
+        UUID current = create(driver, "ID_CARD", NUMBER);
+
+        asManager(delete(documents(driver) + "/" + current))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertThat(count("fidju.driver_documents")).isEqualTo(1);
+        assertThat(count("fidju.driver_document_files")).isEqualTo(1);
+        assertThat(actions(current)).containsExactlyInAnyOrder("ADDED", "DELETED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT status FROM fidju.driver_documents WHERE id = ?", String.class, replaced))
+                .isEqualTo("REPLACED");
+        asManager(get(documents(driver) + "/" + current)).andExpect(status().isNotFound());
+        asManager(get(file(driver, current))).andExpect(status().isNotFound());
+        asManager(delete(documents(driver) + "/" + current))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
+    void aPieceOfAnotherDriverOrUnknownIsNeitherCorrectedNorDeleted() throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+
+        for (String path : List.of(
+                documents(otherDriver) + "/" + id,
+                documents(UUID.randomUUID()) + "/" + id,
+                documents(driver) + "/" + UUID.randomUUID(),
+                documents(driver) + "/pas-un-uuid")) {
+            asManager(patch(path).contentType(MediaType.APPLICATION_JSON).content("{\"documentNumber\":\"X\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+            asManager(delete(path))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        }
+
+        assertCounts(1, 1, 1);
+    }
+
+    @Test
+    void aReplayedCorrectionIsWrittenOnceAndKeepsNoClearNumber() throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+        UUID key = UUID.randomUUID();
+        String body = "{\"documentNumber\":\"" + NUMBER + "\"}";
+
+        asManager(change(driver, id, body).header(KEY, key)).andExpect(status().isOk());
+        asManager(change(driver, id, body).header(KEY, key))
+                .andExpect(status().isOk())
+                .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(jsonPath("$.documentNumber").value(NUMBER));
+        asManager(change(driver, id, "{\"documentNumber\":null}").header(KEY, key))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+
+        assertThat(actions(id)).containsExactlyInAnyOrder("ADDED", "UPDATED");
+        assertThat(jdbc.queryForObject("SELECT response_body FROM fidju.driver_idempotent_requests", String.class))
+                .doesNotContain(NUMBER);
+    }
+
+    @Test
+    void aReplayedDeletionAnswers204AgainAndIsRecordedOnce() throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+        UUID other = create(driver, "PHOTO", null);
+        UUID key = UUID.randomUUID();
+
+        asManager(delete(documents(driver) + "/" + id).header(KEY, key))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
+                .andExpect(content().string(""));
+        asManager(delete(documents(driver) + "/" + id).header(KEY, key))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(content().string(""));
+        asManager(delete(documents(driver) + "/" + other).header(KEY, key))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+
+        assertThat(actions(id)).containsExactlyInAnyOrder("ADDED", "DELETED");
+        assertThat(count("fidju.driver_documents")).isEqualTo(1);
+    }
+
+    @Test
+    void withoutJournalNothingIsCorrectedNorDeleted() throws Exception {
+        UUID id = create(driver, "ID_CARD", NUMBER);
+        JdbcTemplate owner = TestDatabase.owner();
+        owner.execute("REVOKE INSERT ON fidju.driver_document_access_traces FROM fidju_app");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> asManager(change(driver, id, "{\"documentNumber\":null}")))
+                    .isNotNull();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> asManager(delete(documents(driver) + "/" + id)))
+                    .isNotNull();
+        } finally {
+            owner.execute("GRANT INSERT ON fidju.driver_document_access_traces TO fidju_app");
+        }
+        assertCounts(1, 1, 1);
+        assertThat(jdbc.queryForObject(
+                        "SELECT document_number FROM fidju.driver_documents WHERE id = ?", byte[].class, id))
+                .isNotNull();
+    }
+
     // ---------------------------------------------------------------- aides
+
+    private static AbstractMockHttpServletRequestBuilder<?> change(UUID driverId, UUID documentId, String body) {
+        return patch(documents(driverId) + "/" + documentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
 
     private static String documents(UUID driverId) {
         return "/api/v1/drivers/" + driverId + "/documents";
