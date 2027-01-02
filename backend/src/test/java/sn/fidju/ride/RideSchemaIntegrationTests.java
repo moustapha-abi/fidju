@@ -117,10 +117,17 @@ class RideSchemaIntegrationTests {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
-        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.ride_events SET actor_user_id = NULL"))
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.ride_events SET actor_role = 'SYSTEM'"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
+        // Depuis V80 (L1-ACC-03), fidju_app peut seulement retirer un passager auteur : le déclencheur refuse le reste.
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.ride_events SET actor_user_id = NULL"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining("ride_events_actor_guard");
+        assertThat(jdbc.queryForObject("SELECT actor_user_id FROM fidju.ride_events", UUID.class))
+                .isEqualTo(driver);
         assertThatThrownBy(() -> jdbc.execute("TRUNCATE fidju.ride_events"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
