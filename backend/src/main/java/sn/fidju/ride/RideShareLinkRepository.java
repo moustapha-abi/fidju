@@ -27,7 +27,18 @@ class RideShareLinkRepository {
             + " JOIN fidju.rides r ON r.id = l.ride_id"
             + " WHERE r.passenger_id = :id AND l.created_at > :since ORDER BY l.created_at DESC OFFSET :skip LIMIT 1";
 
+    private static final String FIND_BY_TOKEN_HASH = "SELECT l.ride_id, l.expires_at,"
+            + " (SELECT max(e.recorded_at) FROM fidju.ride_events e WHERE e.ride_id = l.ride_id) AS updated_at"
+            + " FROM fidju.ride_share_links l WHERE l.token_hash = :tokenHash";
+
     private final NamedParameterJdbcTemplate jdbc;
+
+    /**
+     * Lien retrouvé par le condensat de son jeton.
+     *
+     * @param lastTransitionAt heure de la dernière transition journalisée de la course, ou {@code null}
+     */
+    record StoredShareLink(UUID rideId, Instant expiresAt, Instant lastTransitionAt) {}
 
     RideShareLinkRepository(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -58,6 +69,19 @@ class RideShareLinkRepository {
                 .addValue("tokenHash", tokenHash, Types.BINARY)
                 .addValue("createdAt", utc(createdAt), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("expiresAt", utc(expiresAt), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    Optional<StoredShareLink> findByTokenHash(byte[] tokenHash) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource().addValue("tokenHash", tokenHash, Types.BINARY);
+        return jdbc.query(FIND_BY_TOKEN_HASH, parameters, (rs, row) -> {
+                    OffsetDateTime updatedAt = rs.getObject("updated_at", OffsetDateTime.class);
+                    return new StoredShareLink(
+                            rs.getObject("ride_id", UUID.class),
+                            rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                            updatedAt == null ? null : updatedAt.toInstant());
+                })
+                .stream()
+                .findFirst();
     }
 
     private Optional<Instant> nthRecent(String query, UUID id, int rank, Instant since) {

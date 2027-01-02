@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import sn.fidju.shared.GeoPoint;
 
@@ -39,6 +40,15 @@ public interface PositionQueries {
      * @param radiusMeters rayon en mètres, au moins 1
      */
     List<VehiclePosition> findOnDutyWithin(Collection<ShiftOnVehicle> shifts, GeoPoint center, int radiusMeters);
+
+    /**
+     * Dernière position en service rattachée à ce service (mesurée pas avant son ouverture), quelle que soit son
+     * ancienneté : c'est à l'appelant de montrer l'heure du relevé. Jamais la position d'un autre service du véhicule, ni
+     * une position hors service. Lue pour le suivi public d'une course partagée ({@code getSharedRide}, L1-RID-04).
+     *
+     * @return vide si aucune position de ce service n'a été reçue
+     */
+    Optional<VehiclePosition> findLatestOfShift(ShiftOnVehicle shift);
 
     /**
      * Service ouvert d'un véhicule, tel que le module {@code driver} le donne à lire.

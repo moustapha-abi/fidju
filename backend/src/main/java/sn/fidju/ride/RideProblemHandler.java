@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +30,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
             RideController.class,
             OperatorDispatchController.class,
             LandmarkController.class,
-            RideShareLinkController.class
+            RideShareLinkController.class,
+            SharedRideController.class
         })
 class RideProblemHandler {
 
@@ -107,7 +109,11 @@ class RideProblemHandler {
 
     private static ResponseEntity<Map<String, Object>> problem(
             RideErrorCode code, String detail, String field, HttpServletRequest request) {
-        return ResponseEntity.status(code.httpStatus())
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(code.httpStatus());
+        if (code == RideErrorCode.SHARE_LINK_NOT_FOUND) {
+            response.cacheControl(CacheControl.noStore());
+        }
+        return response
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(RideProblems.body(code, detail, field, request.getRequestURI()));
     }
