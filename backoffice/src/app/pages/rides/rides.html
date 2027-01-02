@@ -43,7 +43,11 @@
 </header>
 
 <!-- Alertes du support (paiements Wave à rapprocher) : rien pour les autres rôles. -->
-<fj-reconciliation-alerts (openRide)="openDetail($event)" />
+<fj-reconciliation-alerts
+  (openRide)="openDetail($event)"
+  (acknowledgementStarted)="notice.set(null)"
+  (alertClosed)="notice.set('rides.notice.reconciliationAcknowledged')"
+/>
 
 <fj-rides-tabs active="all" />
 

@@ -15,7 +15,6 @@ import {
   ALERT_REFUNDS_TOPIC,
   REALTIME_DESTINATION_ROLES,
 } from '../../../realtime/realtime.service';
-import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
 import { ReconciliationAlerts } from './reconciliation-alerts';
 
 /** Alerte fictive ; les champs hors contrat (montant, numéro) ne doivent jamais sortir. */
@@ -39,6 +38,7 @@ describe('Bandeau des paiements à rapprocher', () => {
   let realtime: FakeRealtimeService;
   let root: HTMLElement;
   let opened: Ride[];
+  let closed: number;
 
   async function settle() {
     fixture.detectChanges();
@@ -64,6 +64,8 @@ describe('Bandeau des paiements à rapprocher', () => {
     root = fixture.nativeElement as HTMLElement;
     opened = [];
     fixture.componentInstance.openRide.subscribe((value) => opened.push(value));
+    closed = 0;
+    fixture.componentInstance.alertClosed.subscribe(() => closed++);
     await settle();
   }
 
@@ -124,6 +126,15 @@ describe('Bandeau des paiements à rapprocher', () => {
 
   it('réserve la destination des paiements au support', () => {
     expect(REALTIME_DESTINATION_ROLES[ALERT_REFUNDS_TOPIC]).toEqual(['SUPPORT']);
+  });
+
+  it('demande au serveur les seules alertes ouvertes de ce type', async () => {
+    await create();
+    const request = expectList();
+
+    expect(request.request.params.getAll('type')).toEqual(['PAYMENT_RECONCILIATION_REQUIRED']);
+    expect(request.request.params.getAll('status')).toEqual(['OPEN']);
+    request.flush({ items: [], nextCursor: null });
   });
 
   it('propose une ligne « Ouvrir la course » sans montant, numéro ni donnée Wave', async () => {
@@ -197,20 +208,38 @@ describe('Bandeau des paiements à rapprocher', () => {
 
     expect(lines()).toHaveLength(0);
     expect(byId('alert-ack-form')).toBeNull();
+    expect(closed).toBe(1);
     expectList().flush({ items: [], nextCursor: null });
-    await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
-    await settle();
-    expect(text(byId('reconciliation-announce'))).toContain('L’alerte est fermée.');
   });
 
-  const failures: [string, number, string, string][] = [
-    ['403', 403, 'FORBIDDEN', 'Accès refusé'],
-    ['404', 404, 'RESOURCE_NOT_FOUND', 'Cette alerte est introuvable'],
-    ['409', 409, 'ALERT_ALREADY_ACKNOWLEDGED', 'elle est déjà fermée'],
-    ['500', 500, 'INTERNAL_ERROR', 'n’est peut-être pas enregistré'],
-  ];
-  for (const [name, status, code, message] of failures) {
-    it(`accusé refusé (${name}) : message, « Réessayer » et ligne gardée`, async () => {
+  for (const [status, code, message] of [
+    [500, 'INTERNAL_ERROR', 'n’est peut-être pas enregistré'],
+    [400, 'VALIDATION_ERROR', 'le serveur a refusé le commentaire'],
+    [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS', ''],
+  ] as const) {
+    it(`accusé en échec (${status} ${code}) : « Réessayer » et ligne gardée`, async () => {
+      await render();
+      await click(byId('reconciliation-acknowledge')!);
+      await click(byId('alert-ack-submit')!);
+      await reply(status, code);
+
+      expect(text(byId('alert-ack-form'))).toContain(message);
+      expect(text(byId('alert-ack-submit'))).toBe('Réessayer');
+      expect(lines()).toHaveLength(1);
+      // Aucune relecture tant que le volet est ouvert (`http.verify`).
+      await click(byId('alert-ack-submit')!);
+      http.expectOne(ACK_URL).flush(RESOLVED);
+      await settle();
+      expectList().flush({ items: [], nextCursor: null });
+    });
+  }
+
+  for (const [status, code, message] of [
+    [403, 'FORBIDDEN', 'Accès refusé'],
+    [404, 'RESOURCE_NOT_FOUND', 'Cette alerte est introuvable'],
+    [409, 'ALERT_ALREADY_ACKNOWLEDGED', 'elle est déjà fermée'],
+  ] as const) {
+    it(`accusé refusé définitivement (${status}) : « Fermer » seul, sans « Réessayer »`, async () => {
       await render();
       await click(byId('reconciliation-acknowledge')!);
       await click(byId('alert-ack-submit')!);
@@ -222,13 +251,14 @@ describe('Bandeau des paiements à rapprocher', () => {
       } else {
         expect(form.querySelector('fj-error-alert')?.textContent?.trim()).toBeTruthy();
       }
-      expect(text(byId('alert-ack-submit'))).toBe('Réessayer');
-      expect(lines()).toHaveLength(1);
-      // Aucune relecture tant que le volet est ouvert (`http.verify`).
-      await click(byId('alert-ack-submit')!);
-      http.expectOne(ACK_URL).flush(RESOLVED);
-      await settle();
-      expectList().flush({ items: [], nextCursor: null });
+      expect(byId('alert-ack-submit')).toBeNull();
+      expect(text(form)).not.toContain('Réessayer');
+      expect(closed).toBe(0);
+      await click(button('Fermer', form));
+      expect(byId('alert-ack-form')).toBeNull();
+      if (status !== 403) {
+        expectList().flush({ items: [], nextCursor: null });
+      }
     });
   }
 
@@ -255,7 +285,7 @@ describe('Bandeau des paiements à rapprocher', () => {
     await click(byId('reconciliation-acknowledge')!);
     await click(byId('alert-ack-submit')!);
     await reply(409, 'ALERT_ALREADY_ACKNOWLEDGED');
-    await click(button('Annuler', byId('alert-ack-form')!));
+    await click(button('Fermer', byId('alert-ack-form')!));
 
     expectList().flush({ items: [], nextCursor: null });
     await settle();
@@ -264,11 +294,12 @@ describe('Bandeau des paiements à rapprocher', () => {
 
   for (const [name, status, code] of [
     ['réseau', 0, ''],
-    ['403', 403, 'FORBIDDEN'],
+    ['401', 401, 'UNAUTHORIZED'],
     ['404', 404, 'RESOURCE_NOT_FOUND'],
     ['409', 409, 'CONFLICT'],
+    ['500', 500, 'INTERNAL_ERROR'],
   ] as const) {
-    it(`liste en échec (${name}) : message, « Réessayer » et lignes gardées`, async () => {
+    it(`liste en échec (${name}) : message et lignes gardées`, async () => {
       await render();
       realtime.open();
       const request = expectList();
@@ -282,12 +313,32 @@ describe('Bandeau des paiements à rapprocher', () => {
       expect(lines()).toHaveLength(1);
       const failure = byId('reconciliation-error')!;
       expect(text(failure)).toContain('Les paiements à rapprocher n’ont pas pu être lus.');
+      if (status === 401) {
+        expect(button('Se reconnecter', failure)).toBeDefined();
+        return;
+      }
       await click(button('Réessayer', failure));
       expectList().flush({ items: [ALERT], nextCursor: null });
       await settle();
       expect(byId('reconciliation-error')).toBeNull();
     });
   }
+
+  it('liste refusée (403) : lignes retirées, message et « Réessayer »', async () => {
+    await render();
+    realtime.open();
+    expectList().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Erreur' });
+    await settle();
+
+    expect(lines()).toHaveLength(0);
+    expect(byId('reconciliation-alerts')).toBeNull();
+    const failure = byId('reconciliation-error')!;
+    expect(text(failure)).toContain('Les paiements à rapprocher n’ont pas pu être lus.');
+    await click(button('Réessayer', failure));
+    expectList().flush({ items: [ALERT], nextCursor: null });
+    await settle();
+    expect(lines()).toHaveLength(1);
+  });
 
   it('suit la destination : alerte ajoutée, puis retirée une fois RESOLVED', async () => {
     await render([]);

@@ -1425,6 +1425,7 @@
       "unpaid": "Non payées"
     },
     "notice": {
+      "reconciliationAcknowledged": "Accusé de réception enregistré. L’alerte est fermée.",
       "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
       "cancelled": "Course annulée. Elle reste dans la liste avec le statut «\u00a0Annulée\u00a0». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
     },
@@ -1835,7 +1836,7 @@
     "reconciliation": {
       "titleOne": "1 paiement à rapprocher",
       "titleMany": "{{count}} paiements à rapprocher",
-      "text": "Paiement Wave mis en rapprochement. Quand il est traité (remboursé, ou rien à rembourser après rapprochement avec le relevé Wave), accusez réception.",
+      "text": "Pour chaque paiement Wave mis en rapprochement\u00a0: une fois traité (remboursé, ou rien à rembourser après rapprochement avec le relevé Wave), accusez réception.",
       "listLabel": "Paiements à rapprocher, du plus récent au plus ancien",
       "line": "Signalé le {{at}}",
       "open": "Ouvrir la course",
@@ -1848,8 +1849,7 @@
       "loadFailed": "Les paiements à rapprocher n’ont pas pu être lus.",
       "announce": {
         "one": "1 paiement à rapprocher.",
-        "many": "{{count}} paiements à rapprocher.",
-        "acknowledged": "Accusé de réception enregistré. L’alerte est fermée."
+        "many": "{{count}} paiements à rapprocher."
       }
     }
   },
@@ -2502,7 +2502,7 @@
       "heldExpiredKept": "L'accusé de réception est enregistré avec votre compte et l'heure. L'alerte reste affichée tant que le téléphone garde des actions. Une nouvelle suppression ouvre une nouvelle alerte.",
       "heldSafety": "La prise en charge est enregistrée avec votre compte et l'heure. L'alerte reste affichée. Elle se ferme d'elle-même quand l'alerte de sécurité arrive. Si elle est perdue, un accusé de réception sera demandé. Aucun SMS n'est envoyé pour cette alerte gardée.",
       "heldSafetyLost": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire du bandeau.",
-      "PAYMENT_RECONCILIATION_REQUIRED": "L’accusé de réception est enregistré avec votre compte et l’heure. Il ferme cette alerte et la retire de la liste. Le paiement reste parmi les paiements à rapprocher."
+      "PAYMENT_RECONCILIATION_REQUIRED": "Accusez réception seulement quand le paiement est traité. L’accusé de réception est enregistré avec votre compte et l’heure. Il ferme cette alerte, sans retour possible. Le paiement reste inscrit au registre des rapprochements, que le back-office n’affiche pas encore."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",

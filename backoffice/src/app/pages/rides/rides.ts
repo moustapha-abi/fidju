@@ -291,7 +291,7 @@ export class Rides implements OnInit {
   protected readonly savingRefund = signal(false);
   protected readonly refundOutcomeKey = signal<string | null>(null);
 
-  /** Dernière création ou annulation réussie, annoncée par la zone d'état de la page. */
+  /** Dernière création, annulation ou alerte fermée, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<string | null>(null);
 
   protected readonly errorKey = errorMessageKey;

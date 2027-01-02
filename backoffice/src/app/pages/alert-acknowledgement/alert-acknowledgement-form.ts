@@ -82,7 +82,9 @@ function thousands(value: number): string {
  * le commentaire, saisie gardée, focus sur le champ. Aucun texte reçu du serveur n'est affiché.
  *
  * Paiement à rapprocher (`PAYMENT_RECONCILIATION_REQUIRED`) : la consigne du contrat remplace
- * l'aide générale, et le bouton reste « Réessayer » après tout échec, refus compris.
+ * l'aide générale, et le bouton devient « Réessayer » après un échec qui permet un nouvel envoi
+ * (erreur serveur, absence de réponse, refus corrigeable). Un refus définitif le retire, comme pour
+ * les autres alertes.
  *
  * Alerte de sécurité (`SAFETY`) : l'accusé de réception arrête l'escalade par SMS ; sous le champ,
  * « Ne notez aucun détail médical » (issue #59) ; pas de compte rendu structuré (question ouverte
@@ -238,7 +240,7 @@ export class AlertAcknowledgementForm {
     }
     const onComment = error.status === 400 || error.status === 422;
     this.commentRefused.set(onComment && error.code !== 'IDEMPOTENCY_KEY_REUSED');
-    if (isFinalRefusal(error) && !this.reconciliation()) {
+    if (isFinalRefusal(error)) {
       this.closedOut.set(true);
     }
     // Les messages reçus ne sont jamais affichés tels quels.

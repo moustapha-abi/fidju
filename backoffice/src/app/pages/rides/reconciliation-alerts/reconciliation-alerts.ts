@@ -54,12 +54,13 @@ interface Notice {
  * avec « Ouvrir la course » et « Accuser réception » : l'alerte ne porte ni montant, ni numéro,
  * ni donnée du compte Wave, et rien n'en est affiché.
  *
- * État initial par `GET /api/v1/alerts?status=OPEN` (`websocket.md`, section 3.9), sans filtre de
- * type : les autres types sont écartés ici. Puis `/topic/alerts/refunds` ; sans direct, relecture
+ * État initial par `GET /api/v1/alerts?status=OPEN&type=PAYMENT_RECONCILIATION_REQUIRED`
+ * (`websocket.md`, section 3.9) ; un autre type reçu malgré le filtre est écarté ici. Puis `/topic/alerts/refunds` ; sans direct, relecture
  * toutes les `RECONCILIATION_REFRESH_SECONDS` secondes.
  *
- * Un échec (liste, ouverture ou accusé) donne un message et « Réessayer » sans retirer de ligne.
- * Après un refus de l'accusé (`404`, `409`), la liste n'est relue qu'à la fermeture du volet.
+ * Un échec (liste ou ouverture) donne un message et « Réessayer » sans retirer de ligne, sauf un
+ * `403` sur la liste : le compte n'a plus le droit de la lire, les lignes sont retirées. Après un
+ * `401`, elles restent et la reconnexion est proposée. Après un refus de l'accusé (`404`, `409`), la liste n'est relue qu'à la fermeture du volet.
  *
  * Pour un autre rôle, rien n'est affiché, demandé ni suivi. L'API reste la seule garantie.
  */
@@ -73,6 +74,10 @@ interface Notice {
 export class ReconciliationAlerts implements OnInit {
   /** Course relue à ouvrir dans le volet de détail de la page. */
   readonly openRide = output<Ride>();
+  /** Volet d'accusé ouvert : la page efface son avis précédent. */
+  readonly acknowledgementStarted = output<void>();
+  /** Accusé enregistré, alerte fermée : la page le dit dans sa zone d'avis. */
+  readonly alertClosed = output<void>();
 
   private readonly alerts = inject(AlertApi);
   private readonly rides = inject(RideApi);
@@ -137,7 +142,7 @@ export class ReconciliationAlerts implements OnInit {
     this.request?.unsubscribe();
     this.reading.set(true);
     this.feed.beginRead();
-    this.request = this.alerts.listAllAlerts({ status: ['OPEN'] }).subscribe({
+    this.request = this.alerts.listAllAlerts({ status: ['OPEN'], type: [TYPE] }).subscribe({
       next: (response) => {
         const before = this.items();
         const items = this.feed
@@ -150,8 +155,12 @@ export class ReconciliationAlerts implements OnInit {
       error: (failure: unknown) => {
         this.feed.endRead();
         this.reading.set(false);
-        // Les lignes déjà affichées restent.
-        this.error.set(toApiError(failure));
+        const refusal = toApiError(failure);
+        this.error.set(refusal);
+        // Accès refusé : les lignes sont retirées. Tout autre échec les garde.
+        if (refusal.status === 403) {
+          this.removeLines();
+        }
       },
     });
   }
@@ -180,6 +189,7 @@ export class ReconciliationAlerts implements OnInit {
     this.rereadOnClose = false;
     this.acknowledgeBusy.set(false);
     this.acknowledging.set(alert);
+    this.acknowledgementStarted.emit();
   }
 
   protected closeAcknowledgement(): void {
@@ -203,7 +213,7 @@ export class ReconciliationAlerts implements OnInit {
     if (retained) {
       this.items.set(applyAlert(this.items(), retained).items);
     }
-    this.announcement.set({ key: 'rides.reconciliation.announce.acknowledged' });
+    this.alertClosed.emit();
     this.read();
     this.focusLine(alert.id);
   }
@@ -232,13 +242,29 @@ export class ReconciliationAlerts implements OnInit {
     if (outcome.change === 'none') {
       return;
     }
-    const focused = this.host.nativeElement.contains(this.document.activeElement);
-    const alertId =
-      this.document.activeElement?.closest<HTMLElement>('[data-alert]')?.dataset['alert'] ?? null;
+    const focus = this.focusedLine();
     this.update(before, outcome.items);
-    if (focused) {
-      this.focusLine(alertId);
+    if (focus) {
+      this.focusLine(focus.alertId);
     }
+  }
+
+  private removeLines(): void {
+    const focus = this.focusedLine();
+    this.items.set([]);
+    this.announcement.set(null);
+    if (focus) {
+      this.focusLine(focus.alertId);
+    }
+  }
+
+  /** Focus placé dans le bandeau : l'alerte de sa ligne ; `null` s'il est ailleurs. */
+  private focusedLine(): { alertId: string | null } | null {
+    const active = this.document.activeElement;
+    if (!this.host.nativeElement.contains(active)) {
+      return null;
+    }
+    return { alertId: active?.closest<HTMLElement>('[data-alert]')?.dataset['alert'] ?? null };
   }
 
   /** Nouvelle liste ; un changement du nombre d'alertes est annoncé. */

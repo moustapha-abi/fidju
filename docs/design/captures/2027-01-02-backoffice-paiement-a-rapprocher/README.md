@@ -16,8 +16,10 @@ capture (Playwright). Le cœur n'est pas sollicité. Le script de capture n'est 
 | `02-accuse-consigne` | Accusé de réception, avec la consigne du champ commentaire |
 | `03-accuse-en-cours` | Accusé en cours d'envoi |
 | `04-accuse-echec` | Accusé en échec (erreur 500), « Réessayer » |
-| `05-accuse-deja-fermee` | Refus 409 : alerte déjà fermée |
-| `06-alerte-fermee` | Alerte accusée, retirée de la liste |
+| `05-accuse-deja-fermee` | Refus 409 : alerte déjà fermée, « Fermer » seul, sans « Réessayer » |
+| `06-alerte-fermee` | Alerte accusée, retirée du bandeau, message de succès dans la zone d'avis |
 | `07-liste-illisible` | Liste des alertes illisible, « Réessayer » |
 | `08-cause-paiement` | Cause d'échec d'un paiement, dans le détail de la course |
 | `09-cause-remboursement` | Cause d'échec d'un remboursement, dans le détail de la course |
+| `10-ouverture-en-cours` | Ouverture de la course en cours (« Ouverture… ») |
+| `11-ouverture-echec` | Course qui n'a pas pu être ouverte, « Réessayer » |
