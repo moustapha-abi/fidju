@@ -42,6 +42,7 @@ Une ressource encore attendue est notée dans l'issue concernée avec la personn
 | `backoffice/` | Back-office Angular, carte MapLibre | `backoffice` |
 | `infra/` | Docker, docker compose, CI, déploiement OVHcloud, supervision | `devops` |
 | `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
+| `docs/securite/` | Rapports d'audit publiables, sans détail exploitable (ADR 0098) | `securite` |
 | `docs/design/` | Charte, maquettes détaillées, prototype cliquable | `design` |
 | `tests/e2e/` | Scénarios de bout en bout (à créer) | `qa` |
 | `site/` | Site public `fidju.sn` publié par GitHub Pages (ADR 0029) : pages, feuille de style, police, politique de confidentialité | `design` (pages), `conformite` (texte de la politique), `devops` (publication, `.github/workflows/site.yml`) |
@@ -59,7 +60,8 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 | Back-office | `.claude/agents/backoffice.md` | Interface Angular d'exploitation |
 | QA | `.claude/agents/qa.md` | Tests automatisés, scénarios bout en bout, recette des lots |
 | DevOps | `.claude/agents/devops.md` | Conteneurs, CI, environnements, sauvegardes, supervision |
-| Conformité et sécurité | `.claude/agents/conformite.md` | Revue sécurité, données personnelles, CDP, règles des stores |
+| Conformité et sécurité | `.claude/agents/conformite.md` | Revue des pull requests sensibles, données personnelles, CDP, règles des stores |
+| Cybersécurité | `.claude/agents/securite.md` | Contrôle hebdomadaire de l'ensemble (dépendances, images, CI, serveur, accès, apps), audit avant le pilote (ADR 0098) |
 | Design UX/UI | `.claude/agents/design.md` | Maquettes, prototype cliquable, charte des applications, relecture des écrans |
 
 ## Mise en route d'un poste
@@ -110,7 +112,7 @@ Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une m
 
 - Ne jamais lire `docs/api/openapi.yaml` en entier (340 Ko) : chercher la route avec `grep`, puis lire la plage de lignes utile.
 - Pour `docs/conception/dossier-conception.md` et `docs/conception/evenements-modules.md`, lire seulement la section utile à la story.
-- Chaque fichier de `.claude/agents/` fixe son modèle : `opus` pour `architecte` et `conformite`, `sonnet` pour les autres.
+- Chaque fichier de `.claude/agents/` fixe son modèle : `opus` pour `architecte`, `conformite` et `securite`, `sonnet` pour les autres.
 
 ## Fusion et actions humaines (ADR 0008)
 
@@ -126,6 +128,7 @@ Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une m
 - Déployer en production, publier sur Google Play ou l'App Store, envoyer des SMS ou des notifications à de vrais utilisateurs.
 - Utiliser les clés de production de Wave ou d'Orange Money. Uniquement leurs environnements de test.
 - Signer, accepter ou modifier un contrat, des conditions générales ou une déclaration administrative (CDP, stores, opérateurs).
+- Décrire dans ce dépôt public une faille exploitable non corrigée ou un secret exposé : canal privé vers le product owner titulaire (ADR 0098).
 - Changer une décision de `docs/decisions/` ou le périmètre d'un lot. Proposer, puis attendre la validation du product owner.
 
 Toute pull request qui touche au **paiement**, à l'**authentification**, aux **données personnelles** ou aux **positions GPS** porte le label `validation-humaine` : revue de l'agent `conformite` et accord écrit du product owner titulaire avant fusion. Une relecture par un développeur expérimenté reste recommandée avant l'ouverture au public.
