@@ -1,7 +1,8 @@
 name: Back-end
 
 # Compile et teste le cœur Spring Boot (backend/) sur chaque pull request
-# qui touche le back-end ou ce workflow (story L0-04, issue #40).
+# qui touche le back-end, le contrat d'API ou ce workflow (story L0-04,
+# issue #40).
 # Fusion sur main : rien (issue #908). La nuit (schedule), une vérification de
 # main, sautée si backend/ et ce workflow n'ont pas changé depuis la dernière
 # exécution planifiée réussie. workflow_dispatch : toujours.
@@ -10,6 +11,8 @@ on:
   pull_request:
     paths:
       - 'backend/**'
+      # Les tests du back-end lisent le contrat (L1-SEC-01, issue #923).
+      - 'docs/api/openapi.yaml'
       - '.github/workflows/backend.yml'
   # Nuit, hors de l'heure pleine. GitHub exécute la version de main.
   schedule:
