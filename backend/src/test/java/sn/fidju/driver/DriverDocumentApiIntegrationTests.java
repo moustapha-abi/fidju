@@ -37,6 +37,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -705,6 +706,36 @@ class DriverDocumentApiIntegrationTests {
         assertThat(actions(id)).containsExactlyInAnyOrder("ADDED", "UPDATED");
         assertThat(jdbc.queryForObject("SELECT response_body FROM fidju.driver_idempotent_requests", String.class))
                 .doesNotContain(NUMBER);
+    }
+
+    @Test
+    void theStoredFingerprintCannotBeComputedFromTheRequestAlone() throws Exception {
+        UUID id = create(driver, "ID_CARD", null);
+
+        asManager(change(driver, id, "{\"documentNumber\":\"" + NUMBER + "\"}").header(KEY, UUID.randomUUID()))
+                .andExpect(status().isOk());
+
+        byte[] stored = jdbc.queryForObject(
+                "SELECT request_hash FROM fidju.driver_idempotent_requests", byte[].class);
+        String prefix = "updateDriverDocument\n{\"driverId\":\"" + driver + "\",\"documentId\":\"" + id
+                + "\",\"documentNumber\":[\"";
+        assertThat(stored)
+                .isNotEqualTo(ShiftIdempotency.sha256(prefix + NUMBER + "\"]}"))
+                .isEqualTo(ShiftIdempotency.sha256(prefix + cipher.keyedHash(NUMBER) + "\"]}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void anEmptyOrBlankNumberClearsIt(String number) throws Exception {
+        UUID id = create(driver, "ID_CARD", NUMBER);
+
+        asManager(change(driver, id, "{\"documentNumber\":\"" + number + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentNumber").value(nullValue()));
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT document_number FROM fidju.driver_documents WHERE id = ?", byte[].class, id))
+                .isNull();
     }
 
     @Test

@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
@@ -29,6 +31,9 @@ class DriverDocumentCipher {
     private static final int IV_LENGTH = 12;
     private static final int TAG_BITS = 128;
     private static final int KEY_LENGTH = 32;
+    private static final String MAC = "HmacSHA256";
+    /** Sépare la clé d'empreinte, dérivée de la clé du dossier, de la clé de chiffrement. */
+    private static final String FINGERPRINT_LABEL = "fidju.driver.documents.fingerprint.v1";
 
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
@@ -97,12 +102,36 @@ class DriverDocumentCipher {
         return new String(decrypt(Base64.getDecoder().decode(stored), context), StandardCharsets.UTF_8);
     }
 
-    private Cipher cipher(int mode, byte[] iv, String context) throws GeneralSecurityException {
+    /**
+     * Empreinte à clé secrète (HMAC-SHA-256, en hexadécimal) d'une donnée à comparer sans la conserver : sans la clé du
+     * dossier, elle ne se calcule pas à partir de la donnée. La clé d'empreinte est dérivée de la clé de chiffrement.
+     */
+    String keyedHash(String clear) {
+        byte[] derived = hmac(requireKey().getEncoded(), FINGERPRINT_LABEL);
+        return HexFormat.of().formatHex(hmac(derived, clear));
+    }
+
+    private static byte[] hmac(byte[] secret, String text) {
+        try {
+            Mac mac = Mac.getInstance(MAC);
+            mac.init(new SecretKeySpec(secret, MAC));
+            return mac.doFinal(text.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Empreinte à clé non calculable.", e);
+        }
+    }
+
+    private SecretKeySpec requireKey() {
         if (key == null) {
             throw new IllegalStateException("Clé de chiffrement des pièces du dossier chauffeur non configurée.");
         }
+        return key;
+    }
+
+    private Cipher cipher(int mode, byte[] iv, String context) throws GeneralSecurityException {
+        SecretKeySpec secret = requireKey();
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(mode, key, new GCMParameterSpec(TAG_BITS, iv));
+        cipher.init(mode, secret, new GCMParameterSpec(TAG_BITS, iv));
         cipher.updateAAD(context.getBytes(StandardCharsets.UTF_8));
         return cipher;
     }

@@ -132,7 +132,7 @@ class DriverDocumentController {
                         authorId,
                         idempotencyKey,
                         "deleteDriverDocument",
-                        fingerprint(driverId, documentId),
+                        deletionFingerprint(driverId, documentId),
                         HttpStatus.NO_CONTENT.value(),
                         http.getRequestURI()),
                 () -> {
@@ -215,14 +215,16 @@ class DriverDocumentController {
 
     /**
      * Chemin et champs présents ; un champ présent à {@code null} (liste d'une valeur nulle) diffère d'un champ absent.
-     * Seul le SHA-256 de ce texte est gardé.
+     * Seul le SHA-256 de ce texte est gardé. Le numéro n'y entre que par son empreinte à clé secrète
+     * ({@link DriverDocumentCipher#keyedHash}) : l'empreinte conservée ne permet pas de le retrouver sans la clé.
      */
     private String fingerprint(UUID driverId, UUID documentId, Changes changes) {
         Map<String, Object> fingerprint = new LinkedHashMap<>();
         fingerprint.put("driverId", driverId);
         fingerprint.put("documentId", documentId);
         if (changes.hasNumber()) {
-            fingerprint.put("documentNumber", Arrays.asList(changes.number()));
+            String number = changes.number();
+            fingerprint.put("documentNumber", Arrays.asList(number == null ? null : cipher.keyedHash(number)));
         }
         if (changes.hasIssuedOn()) {
             fingerprint.put("issuedOn", String.valueOf(changes.issuedOn()));
@@ -233,7 +235,7 @@ class DriverDocumentController {
         return json(fingerprint);
     }
 
-    private String fingerprint(UUID driverId, UUID documentId) {
+    private String deletionFingerprint(UUID driverId, UUID documentId) {
         Map<String, Object> fingerprint = new LinkedHashMap<>();
         fingerprint.put("driverId", driverId);
         fingerprint.put("documentId", documentId);

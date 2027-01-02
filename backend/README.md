@@ -968,7 +968,8 @@ Créneaux planifiés par le gestionnaire de flotte ou l'administrateur, et plann
 
 Routes réservées à `FLEET_MANAGER` et `ADMIN` : `uploadDriverDocument`, `listDriverDocuments`, `getDriverDocument`, `downloadDriverDocumentFile` (fichier déchiffré avec son type d'origine, `Cache-Control: no-store`, pièce en vigueur ou remplacée ; aucune migration), `updateDriverDocument` et `deleteDriverDocument`.
 
-- **Correction** (`updateDriverDocument`) : numéro, date de délivrance, date d'expiration ; champ absent inchangé, `null` efface ; le permis garde une date d'expiration (`422 DOCUMENT_EXPIRY_REQUIRED`). Une pièce remplacée est modifiable (le contrat ne l'interdit pas).
+- **Correction** (`updateDriverDocument`) : numéro, date de délivrance, date d'expiration ; champ absent inchangé ; `null`, ou pour le numéro une chaîne vide ou faite d'espaces, efface ; le permis garde une date d'expiration (`422 DOCUMENT_EXPIRY_REQUIRED`). Une pièce remplacée est modifiable (le contrat ne l'interdit pas).
+- **Empreinte d'idempotence de la correction** : le numéro n'y entre que par une empreinte à clé secrète (HMAC-SHA-256, clé dérivée de `FIDJU_DRIVER_DOCUMENTS_ENCRYPTION_KEY` ; aucune variable nouvelle).
 - **Suppression** (`deleteDriverDocument`) : fiche et fichier effacés définitivement (`204`) ; le journal reste. Une pièce remplacée ne redevient pas en vigueur. La réponse mémorisée d'un téléversement ou d'une correction avec `Idempotency-Key`, chiffrée et portant le numéro, reste jusqu'à sa purge (30 jours).
 - **Permis** : toute correction ou suppression appelle `DriverLicenses.licenseChanged` ; l'alerte d'échéance est fermée, ou remplacée si la date d'expiration change et reste à signaler.
 

@@ -87,6 +87,8 @@ class DriverDocumentRulesTests {
         assertThat(changes("{\"issuedOn\":\"2026-02-03\",\"documentNumber\":\" \"}"))
                 .isEqualTo(new DriverDocumentRules.Changes(
                         true, null, true, LocalDate.of(2026, 2, 3), false, null));
+        assertThat(changes("{\"documentNumber\":\"\"}"))
+                .isEqualTo(new DriverDocumentRules.Changes(true, null, false, null, false, null));
     }
 
     @Test
