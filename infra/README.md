@@ -292,7 +292,7 @@ Minutes GitHub Actions (issue #908) : aucune suite complète n'est relancée à 
 
 | Workflow | Pull request | Fusion sur `main` | Nuit sur `main` | À la demande |
 | --- | --- | --- | --- | --- |
-| `backend.yml` | `backend/` | non | 03 h 19 UTC, si `backend/` ou le workflow a changé | oui |
+| `backend.yml` | `backend/`, `docs/api/openapi.yaml` | non | 03 h 19 UTC, si `backend/` ou le workflow a changé | oui |
 | `mobile.yml` | paquets touchés | non | 02 h 37 UTC, si `mobile/` ou le workflow a changé ; APK de recette | oui (branche : paquets touchés) |
 | `mobile-ios.yml` | étiquette `ci-ios` | non | non | oui |
 | `recette.yml` | non | oui, si la pile ou une image change | non | oui |
