@@ -40,6 +40,8 @@ Décisions du product owner titulaire du 23 novembre 2026 : ADR 0069. Une seule 
 
 Décision du product owner titulaire du 27 décembre 2026 : ADR 0094, **lot 1 complet** (issue #805). Les reports de L1-PRC-02 et de L1-PAY-03 (ADR 0052, D2), de L1-DRV-03, de la fin de L1-DRV-04 et de L1-PAY-04 (ADR 0064) et du partage du trajet par lien SMS de L1-RID-04 (#745) sont levés, et la date du 22 décembre 2026 est remplacée (cibles : `planning-lot-1.md`, section 00). **Restent suspendus** : la collecte des positions hors service (L1-TRK-01, ADR 0065) et l'alerte de circulation hors service (fin de L1-TRK-03). Les mentions de report plus haut et dans les stories se lisent avec ce paragraphe ; aucun critère d'acceptation n'est modifié.
 
+Décision du product owner titulaire du 2 janvier 2027, 18 h 02 UTC : « oui » à l'ajout au lot 1 de tests automatiques des refus. **Story L1-SEC-01 ajoutée au lot 1** (issue #923), priorité rang 2 (issue #805).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -856,6 +858,38 @@ Critères d'acceptation
 - Une note, un commentaire ou un signalement est horodaté par le serveur à sa réception, jamais par l'appareil ; une note rejouée avec la même clé d'idempotence n'est comptée qu'une fois par le cœur. L'app passager ne met pas la note en file hors ligne (ADR 0088, décision 2).
 - Conservation : notes et commentaires 12 mois après leur enregistrement (politique de confidentialité publiée, PR #92) ; signalements 12 mois après leur dépôt (arbitrage du 31 octobre 2026). Test de purge avec horloge simulée : au passage de minuit, une note enregistrée plus de 12 mois avant est supprimée avec son commentaire, une note enregistrée moins de 12 mois avant est gardée et reste comptée dans la moyenne ; un signalement déposé plus de 12 mois avant est supprimé, un signalement plus récent est gardé.
 - Le cœur refuse de démarrer si le seuil est inférieur à 1 ou si la fenêtre de calcul dépasse la durée de conservation des notes (test de démarrage).
+
+### L1-SEC-01 — Tests automatiques des refus
+
+- Module : transverse (cœur : rôles, données d'autrui, connexion et paiement)
+- Agents : securite, backend, qa, conformite
+- Priorité : rang 2 (issue #805), avec ce qui bloque la recette
+- Validation humaine : oui
+
+En tant que product owner, je veux que des tests automatiques prouvent que FIDJU refuse les accès et les actions interdits, afin de ne pas découvrir ces défauts pendant le pilote.
+
+Décision écrite du product owner titulaire, 2 janvier 2027, 18 h 02 UTC : « oui », à l'ajout de ces tests au lot 1. Le test d'intrusion par un professionnel reste une étape séparée, avant l'ouverture au public (#921).
+
+Déjà en place (relevé sur `main`, à ne pas refaire)
+- `ApiRoutesDeclareRolesTests` et les annotations de rôle des contrôleurs ; tests de jeton, d'émetteur et de limites anonymes dans `account/security` ; accès WebSocket (`StompAccessInterceptor*Tests`) ; `WaveSignatureVerifierTests` ; limite du lien de partage ; nombreux refus `401` et `403` dans les tests de chaque module ; masquages dans `tests/e2e` (G2-9.2, G2-9.4).
+
+À livrer, en trois petites parties
+1. **Inventaire et matrice** (`securite`, `backend`) : pour chaque route du contrat, rôles admis et refusés, et règle de propriété (« sa course », « son service »), avec le test qui la prouve ou « manquant ». Un test générique appelle chaque route avec chaque rôle et sans jeton, et compare au contrat : une route ajoutée sans règle fait échouer la CI.
+2. **Données d'autrui** (`backend`) : pour chaque route qui prend un identifiant, un passager ou un chauffeur vise l'objet d'un autre ; réponse attendue du contrat (`403` ou `404`), sans donnée dans le corps ni dans les journaux. Mêmes contrôles pour les abonnements WebSocket.
+3. **Connexion et paiement** (`backend`, `qa`) : codes de connexion essayés en série, code déjà utilisé ou expiré ; notification Wave sans signature, mal signée, trop ancienne, rejouée, ou d'un autre montant ; jeton expiré, d'un autre émetteur ou d'un compte désactivé ; téléphone révoqué ; une même clé d'idempotence reprise par un autre compte.
+
+Critères d'acceptation
+- Chaque route du contrat servie par le cœur a au moins un refus prouvé, ou une ligne « publique par décision » avec sa référence.
+- Les tests tournent sur la base et la pile jetables de la CI, avec des comptes fictifs : jamais contre la recette ni contre un tiers.
+- Ils sont rejoués à chaque modification du cœur.
+- La story est ajoutée à `docs/backlog/lot-1.md` par `product-owner`, dans la PR de la partie 1.
+
+Règles
+- **Dépôt public (ADR 0098)** : si un test révèle une faille réelle, ne pas publier le test ni la décrire. La remettre à `product-owner`, qui prévient le titulaire par un canal privé ; correctif d'abord, test ensuite.
+- Aucune règle métier nouvelle : si le contrat et le code se contredisent sur un rôle, s'arrêter et poser la question.
+- Label `validation-humaine` : avis `conformite` sur chaque PR, et avis `securite` sur la partie 1.
+
+Références : issue #923 ; priorité : issue #805 ; ADR 0098 ; test d'intrusion : #921.
 
 ## Notifications
 
