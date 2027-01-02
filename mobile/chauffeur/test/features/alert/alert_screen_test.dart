@@ -93,7 +93,7 @@ void main() {
 
       expect(find.text(fr.alertConfirmTitle), findsOneWidget);
       expect(find.text(fr.alertConfirmText), findsOneWidget);
-      // Aucune position n'est transmise par l'app : la ligne n'existe pas.
+      // La confirmation ne nomme pas la position (jointe quand elle est connue) : écran inchangé.
       expect(find.textContaining('position'), findsNothing);
       expect(find.text(fr.alertReceivesRide), findsOneWidget);
       expect(find.text(fr.alertReceivesPeople), findsOneWidget);

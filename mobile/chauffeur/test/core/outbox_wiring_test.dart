@@ -11,6 +11,7 @@ import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/alert/alert_controller.dart';
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
+import 'package:chauffeur/features/alert/alert_position.dart';
 import 'package:chauffeur/features/alert/alert_state.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
@@ -18,8 +19,10 @@ import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/open_shift.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/tracking/driver_position_config.dart';
 import 'package:chauffeur/features/tracking/position_store.dart';
 import 'package:chauffeur/features/tracking/position_tracker.dart';
 import 'package:chauffeur/features/tracking/tracking_models.dart';
@@ -757,6 +760,44 @@ void main() {
       expect(await phone.store.all(), isEmpty);
     });
 
+    test('sans réseau : la position du geste est gardée avec l\'alerte et renvoyée telle quelle, même clé', () async {
+      final FakeLocationReader reader = FakeLocationReader()
+        ..known = const LocationFix(latitude: 12.5833, longitude: -16.2719);
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[
+          trackingConfigRefreshIntervalProvider.overrideWithValue(const Duration(minutes: 1)),
+          trackingLocationReaderProvider.overrideWithValue(reader),
+          openShiftIdProvider.overrideWithValue('shift-1'),
+        ],
+      );
+      await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+      final Map<String, Object?> expected = <String, Object?>{
+        'rideId': rideId,
+        'position': <String, Object?>{'lat': 12.5833, 'lng': -16.2719},
+      };
+
+      final AlertResult queued = await c.read(alertGatewayProvider).send(rideId);
+      final String key = (queued as AlertQueued).idempotencyKey!;
+      expect(jsonDecode((await phone.store.all()).single.body!), expected);
+
+      // Le tricycle a bougé avant le retour du réseau : l'alerte garde la position du geste.
+      reader.known = const LocationFix(latitude: 12.6, longitude: -16.3);
+      phone.offline = false;
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(phone.alertCalls, isNotEmpty);
+      for (final http.Request call in phone.alertCalls) {
+        expect(_key(call), key);
+        expect(jsonDecode(call.body), expected);
+      }
+      expect(reader.reads, 0, reason: 'aucune lecture du GPS pour l\'alerte');
+      expect(reader.requests, 0);
+      expect(await phone.store.all(), isEmpty);
+    });
+
     test('l\'écran dit « en attente », puis « envoyée » seulement sur la réponse du cœur', () async {
       final ProviderContainer c = await phone.start();
       c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
@@ -1010,6 +1051,58 @@ void main() {
       expect(reader.requests, 0);
       expect(core.where((http.Request r) => r.url.path.startsWith('/api/v1/tracking')), isEmpty);
       expect(await tester.runAsync(() => container.read(positionStoreProvider).count()), 0);
+      // L'alerte non plus ne joint rien (L1-SAF-01).
+      reader.known = const LocationFix(latitude: 12.5, longitude: -16.2);
+      expect(container.read(alertPositionProvider)(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(databases.close);
+    });
+
+    testWidgets('positions allumées et service ouvert : l\'alerte reçoit la position du suivi', (
+      WidgetTester tester,
+    ) async {
+      final Directory dir = Directory(p.join(tmp.path, 'fidju_db'));
+      final LocalDatabases? databases = await tester.runAsync(
+        () => LocalDatabases.open(directory: dir, keyStore: FakeSecureStore()),
+      );
+      const LocationFix fix = LocationFix(latitude: 12.5, longitude: -16.2);
+      final FakeLocationReader reader = FakeLocationReader()..known = fix;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            ...chauffeurAppOverrides(
+              authConfig: testConfig,
+              apiConfig: _apiConfig,
+              databases: databases!,
+              positionConfig: DriverPositionConfig.parse('60'),
+            ),
+            apiHttpClientProvider.overrideWithValue(
+              MockClient((http.Request request) async {
+                return http.Response('{}', 200, headers: <String, String>{'content-type': 'application/json'});
+              }),
+            ),
+            sessionControllerProvider.overrideWith(() => FakeSessionController(signedInState())),
+            shiftGatewayProvider.overrideWithValue(FakeShiftGateway(context: ServiceContext(openShift: demoShift()))),
+            closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
+            driverSignOutProvider.overrideWithValue(FakeSignOut().call),
+            rideGatewayProvider.overrideWithValue(FakeRideGateway()),
+            hailedGatewayProvider.overrideWithValue(FakeHailedGateway()),
+            trackingLocationReaderProvider.overrideWithValue(reader),
+            networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+          ],
+          child: const OutboxHost(child: SizedBox.shrink()),
+        ),
+      );
+      final ProviderContainer container = ProviderScope.containerOf(tester.element(find.byType(OutboxHost)));
+      container.read(trackingInputsProvider);
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 10));
+      }
+
+      expect(container.read(openShiftIdProvider), demoShift().id);
+      expect(container.read(alertPositionProvider)(), same(fix));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(databases.close);

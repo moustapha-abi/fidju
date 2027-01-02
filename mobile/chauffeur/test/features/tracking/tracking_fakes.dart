@@ -109,6 +109,12 @@ class FakeLocationReader implements LocationReader, LocationUpdates {
   /// Vrai tant que le suivi continu est demandé (GPS gardé actif).
   bool updating = false;
 
+  /// Position déjà connue rendue sans lecture ; `null` : aucune.
+  LocationFix? known;
+
+  @override
+  LocationFix? get recentFix => known;
+
   @override
   void startUpdates() => updating = true;
 
