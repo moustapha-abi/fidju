@@ -1,0 +1,715 @@
+# Matrice des refus par route (story L1-SEC-01, issue #923, partie 1).
+# Lue par sn.fidju.AccessMatrixTests : une ligne par opération de docs/api/openapi.yaml.
+#
+# Ajouter une route :
+#   1. la décrire au contrat (x-roles, security) ;
+#   2. ajouter ici sa ligne « MÉTHODE /chemin » : allowed = x-roles, refused = les autres des sept rôles,
+#      anonymous = 401, admitted (security: [{}, ...]) ou public (sans jeton par décision), avec reference et
+#      anonymous_status (statuts attendus sans jeton dans le contexte du test) ;
+#   3. served: false tant que le cœur ne la sert pas (à retirer avec le contrôleur) ;
+#   4. ownership : la règle « sa course », « son service »... et les tests qui la prouvent (Classe#méthode sous
+#      sn.fidju), ou « manquant ». Les contrôles de données d'autrui manquants relèvent de la partie 2.
+# not_yet_admitted : rôle admis par le contrat que le cœur refuse encore (403), avec l'écart dans gap.
+# Un écart plus permissif que le contrat ne se note pas ici (dépôt public, ADR 0098) : il se signale en privé.
+roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+routes:
+  - route: "POST /api/v1/auth/otp/requests"
+    allowed: []
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: public
+    reference: "contrat 3.45.0, requestOtp, x-roles vide ; ADR 0010, 0076 et 0078. Fermée (401) sans les réglages de limite"
+    anonymous_status: [401]
+  - route: "POST /api/v1/auth/otp/verifications"
+    allowed: []
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: public
+    reference: "contrat 3.45.0, verifyOtp, x-roles vide ; ADR 0086 et 0090. Fermée (401) sans clé de signature du ticket"
+    anonymous_status: [401]
+  - route: "GET /api/v1/me"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+    not_yet_admitted: [PASSENGER]
+    gap: "le contrat admet PASSENGER ; le cœur le refuse (403) tant que le profil passager n'est pas servi"
+    ownership:
+      - rule: "son profil, déduit du jeton"
+        tests: ["account.MyProfileApiIntegrationTests#eachRoleReadsItsOwnProfileOnly"]
+  - route: "PATCH /api/v1/me"
+    served: false
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/me/deletion-terms"
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/me/deletion-request"
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : son compte, déduit du jeton"
+        tests: ["manquant"]
+  - route: "GET /api/v1/admin/users"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/users"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/users/{userId}"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/admin/users/{userId}"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/users/{userId}/deactivate"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/users/{userId}/activate"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/passenger-accounts/lookup"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/account-deletion-requests"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/account-deletion-requests"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/account-deletion-requests/{deletionRequestId}"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/vehicles"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/vehicles"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/vehicles/{vehicleId}"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/vehicles/{vehicleId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/tablets"
+    allowed: [FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/tablets"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/tablets/{tabletId}"
+    allowed: [FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/tablets/{tabletId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/tablets/{tabletId}/vehicle"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "DELETE /api/v1/tablets/{tabletId}/vehicle"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/tablets/{tabletId}/revoke"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/vehicles/{vehicleId}/odometer-readings"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/vehicles/{vehicleId}/odometer-readings"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/vehicles/{vehicleId}/odometer-readings/{odometerReadingId}/correction"
+    allowed: [FLEET_MANAGER]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/maintenance-plans"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/maintenance-plans"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/maintenance-plans/{maintenancePlanId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/maintenance-plans/{maintenancePlanId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/maintenance-records"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/maintenance-records"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/drivers"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/driver/shifts"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : le véhicule de sa tablette, jamais celui du corps"
+        tests: ["driver.ShiftApiIntegrationTests#theVehicleSentInTheBodyIsIgnored"]
+  - route: "GET /api/v1/driver/shifts/current"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : son service, depuis la tablette de son véhicule"
+        tests: ["driver.ShiftApiIntegrationTests#aShiftIsSeenAndClosedOnlyFromTheTabletOfItsVehicle"]
+  - route: "POST /api/v1/driver/shifts/{shiftId}/close"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : son service, depuis la tablette de son véhicule"
+        tests: ["driver.ShiftApiIntegrationTests#aDriverClosesOnlyHisOwnShift", "driver.ShiftApiIntegrationTests#aShiftIsSeenAndClosedOnlyFromTheTabletOfItsVehicle"]
+  - route: "GET /api/v1/shifts"
+    allowed: [OPERATOR, FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/shifts/{shiftId}/summary"
+    allowed: [DRIVER, FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : son service, depuis la tablette de son véhicule"
+        tests: ["driver.ShiftSummaryApiIntegrationTests#theShiftOfAnotherDriverIsNotFound", "driver.ShiftSummaryApiIntegrationTests#aDriverDoesNotReadHisShiftFromTheTabletOfAnotherVehicle"]
+  - route: "POST /api/v1/shifts/{shiftId}/close"
+    allowed: [FLEET_MANAGER]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/cash-handovers"
+    allowed: [DRIVER, FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : ses remises, sur le véhicule de sa tablette"
+        tests: ["driver.CashHandoverApiIntegrationTests#aDriverReadsOnlyHisOwnHandoversFromTheTabletOfTheirVehicle"]
+  - route: "GET /api/v1/cash-handovers/{cashHandoverId}"
+    allowed: [DRIVER, FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa remise, depuis la tablette de son véhicule"
+        tests: ["driver.CashHandoverApiIntegrationTests#aDriverReadsOnlyHisOwnHandoversFromTheTabletOfTheirVehicle"]
+  - route: "GET /api/v1/cash-handovers/{cashHandoverId}/cash-payments"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/cash-handovers/{cashHandoverId}/validate"
+    allowed: [FLEET_MANAGER]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/drivers/{driverId}/documents"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/drivers/{driverId}/documents"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/drivers/{driverId}/documents/{documentId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/drivers/{driverId}/documents/{documentId}"
+    served: false
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "DELETE /api/v1/drivers/{driverId}/documents/{documentId}"
+    served: false
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/drivers/{driverId}/documents/{documentId}/file"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/planned-shifts"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/planned-shifts"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/planned-shifts/{plannedShiftId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/planned-shifts/{plannedShiftId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/planned-shifts/{plannedShiftId}/cancel"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/driver/planned-shifts"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : ses créneaux"
+        tests: ["driver.PlannedShiftApiIntegrationTests#theDriverSeesOnlyHisOwnCurrentAndUpcomingSlotsWithoutCancelledOnes"]
+  - route: "GET /api/v1/admin/driver/settings"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/admin/driver/settings"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/tracking/positions"
+    allowed: [DRIVER, TABLET]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    anonymous: 401
+    not_yet_admitted: [TABLET]
+    gap: "le contrat admet TABLET (positions hors service, ADR 0011) ; non réalisé, le cœur le refuse"
+    ownership:
+      - rule: "chauffeur : son service, sur le véhicule de sa tablette"
+        tests: ["tracking.PositionApiIntegrationTests#anUnknownShiftOrTheShiftOfAnotherDriverIsNotFound", "tracking.PositionApiIntegrationTests#theShiftMustBeOnTheVehicleOfTheCallingTablet"]
+  - route: "GET /api/v1/tracking/reporting-config"
+    allowed: [DRIVER, TABLET]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    anonymous: 401
+    ownership:
+      - rule: "tablette et chauffeur : le véhicule de la tablette appelante"
+        tests: ["tracking.TabletReportingConfigApiIntegrationTests#theVehicleIsTheOneOfTheCallingTablet"]
+  - route: "PUT /api/v1/tracking/held-driver-actions"
+    allowed: [TABLET]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    anonymous: 401
+    ownership:
+      - rule: "tablette : son propre signalement"
+        tests: ["tracking.HeldDriverActionsApiIntegrationTests#theSameKeyAppliesOnceAndIsBoundToTheTablet"]
+  - route: "GET /api/v1/tracking/vehicles/positions/latest"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/tracking/vehicles/{vehicleId}/positions/latest"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/alerts"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "back-office : les types d'alerte visibles par son rôle"
+        tests: ["tracking.AlertApiIntegrationTests#operatorAndSupportDoNotSeeTheRestrictedTypes"]
+  - route: "GET /api/v1/alerts/{alertId}"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "back-office : les types d'alerte visibles par son rôle"
+        tests: ["tracking.AlertApiIntegrationTests#operatorAndSupportDoNotSeeTheRestrictedTypes"]
+  - route: "POST /api/v1/alerts/{alertId}/acknowledge"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+    not_yet_admitted: [SUPPORT]
+    gap: "le contrat (3.44.0) admet SUPPORT pour la seule alerte PAYMENT_RECONCILIATION_REQUIRED ; le cœur le refuse"
+    ownership:
+      - rule: "back-office : les types d'alerte accusables par son rôle"
+        tests: ["tracking.AlertApiIntegrationTests#restrictedTypesAreAcknowledgedOnlyByTheirRoles"]
+  - route: "GET /api/v1/zones"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/zones"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/zones/{zoneId}"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/zones/{zoneId}"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/tracking/settings"
+    allowed: [FLEET_MANAGER, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/admin/tracking/settings"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/pricing/fare"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/pricing/estimates"
+    allowed: [PASSENGER, DRIVER, OPERATOR]
+    refused: [FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: admitted
+    reference: "ADR 0061, décision 3 (contrat 3.9.0) ; limite de débit par adresse et globale"
+    anonymous_status: [400, 422]
+  - route: "PUT /api/v1/admin/pricing/fare"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/pricing/fares"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/promo-codes"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/admin/promo-codes"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/promo-codes/{promoCodeId}"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PATCH /api/v1/admin/promo-codes/{promoCodeId}"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/promo-codes/{promoCodeId}/redemptions"
+    served: false
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/places/landmarks"
+    allowed: [PASSENGER, DRIVER, OPERATOR]
+    refused: [FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: admitted
+    reference: "ADR 0061, décision 3 (contrat 3.9.0) ; limite de débit par adresse et globale"
+    anonymous_status: [200]
+  - route: "GET /api/v1/places/search"
+    served: false
+    allowed: [PASSENGER, DRIVER, OPERATOR]
+    refused: [FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/rides"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+    refused: [ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : ses courses"
+        tests: ["ride.PassengerRideReadApiIntegrationTests#theListHoldsOnlyTheRidesOfThePassengerNewestFirst"]
+      - rule: "chauffeur : ses courses, sur le véhicule de sa tablette"
+        tests: ["ride.RideListApiIntegrationTests#aDriverSeesOnlyHisRidesOfTheVehicleOfTheCallingTablet"]
+  - route: "POST /api/v1/rides"
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : une estimation de son compte"
+        tests: ["ride.PassengerRideApiIntegrationTests#anEstimateOfAnotherAccountIsRefusedWhateverItsRole"]
+  - route: "POST /api/v1/operator/rides"
+    allowed: [OPERATOR]
+    refused: [PASSENGER, DRIVER, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "opérateur : une estimation qu'il a lui-même demandée"
+        tests: ["ride.OperatorRideApiIntegrationTests#anEstimateOfAnotherOperatorOrAnUnknownEstimateIsRefused"]
+  - route: "POST /api/v1/driver/hailed-rides"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : son service, sur le véhicule de sa tablette"
+        tests: ["ride.RideApiIntegrationTests#aHailedRideNeedsAnOpenShiftOnTheVehicleOfTheCallingTablet"]
+  - route: "GET /api/v1/rides/{rideId}"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+    refused: [ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["ride.PassengerRideReadApiIntegrationTests#aRideOutsideThePassengersPerimeterLooksExactlyLikeAnUnknownRide"]
+      - rule: "chauffeur : sa course"
+        tests: ["ride.RideApiIntegrationTests#anotherDriversRideLooksExactlyLikeAnUnknownRide"]
+  - route: "POST /api/v1/rides/{rideId}/arrive"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["ride.RideDriverTransitionApiIntegrationTests#theRideOfAnotherDriverIsNotFound", "ride.RideDriverTransitionApiIntegrationTests#theAssignedDriverMovesTheRideOnlyFromTheTabletOfItsVehicle"]
+  - route: "POST /api/v1/rides/{rideId}/start"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["ride.RideDriverTransitionApiIntegrationTests#theRideOfAnotherDriverIsNotFound", "ride.RideDriverTransitionApiIntegrationTests#theAssignedDriverMovesTheRideOnlyFromTheTabletOfItsVehicle"]
+  - route: "PUT /api/v1/rides/{rideId}/dropoff"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["ride.RideDropoffApiIntegrationTests#anUnknownOrForeignRideIsNotFound", "ride.RideDropoffApiIntegrationTests#aDriverOnAnotherVehicleTabletIsNotFound"]
+  - route: "POST /api/v1/rides/{rideId}/complete"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["ride.RideCompletionApiIntegrationTests#theRideOfAnotherDriverIsNotFound", "ride.RideCompletionApiIntegrationTests#theAssignedDriverCompletesTheRideOnlyFromTheTabletOfItsVehicle"]
+  - route: "POST /api/v1/rides/{rideId}/cancel"
+    allowed: [PASSENGER, DRIVER, OPERATOR]
+    refused: [FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["ride.PassengerRideCancellationApiIntegrationTests#anotherPassengersRideARideWithoutPassengerAccountAndAnUnknownRideAreTheSameNotFound"]
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["ride.RideCancellationApiIntegrationTests#aDriverCannotCancelTheRideOfAnotherDriverNorAPassengerARideNotHis", "ride.RideCancellationApiIntegrationTests#aDriverCancelsHisRideOnlyFromTheTabletOfItsVehicle"]
+  - route: "PUT /api/v1/rides/{rideId}/payment-method"
+    served: false
+    allowed: [PASSENGER, OPERATOR]
+    refused: [DRIVER, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/rides/{rideId}/events"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+    refused: [ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["ride.PassengerRideReadApiIntegrationTests#theJournalOfARideOfSomeoneElseIsAnUnknownRide"]
+      - rule: "chauffeur : sa course"
+        tests: ["ride.RideEventsApiIntegrationTests#anotherDriversRideLooksExactlyLikeAnUnknownRide"]
+  - route: "POST /api/v1/rides/{rideId}/share-links"
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["ride.RideShareLinkApiIntegrationTests#anUnknownRideAndAnotherPassengersRideGetTheSameAnswer"]
+  - route: "GET /api/v1/shared-rides/{shareToken}"
+    allowed: []
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: public
+    reference: "contrat 3.45.0, getSharedRide, x-roles vide ; décisions du 28 décembre 2026 (L1-RID-04). Protégée par le jeton de partage"
+    anonymous_status: [404]
+  - route: "GET /api/v1/dispatch/offers/current"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa proposition, sur le véhicule de sa tablette"
+        tests: ["dispatch.DispatchOfferApiIntegrationTests#theCurrentOfferIsOnlyTheCallersAndOnlyFromTheTabletOfItsVehicle"]
+  - route: "POST /api/v1/dispatch/offers/{offerId}/accept"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa proposition"
+        tests: ["dispatch.DispatchOfferApiIntegrationTests#anotherDriversOfferIsNotFoundForBothResponses"]
+  - route: "POST /api/v1/dispatch/offers/{offerId}/decline"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa proposition, depuis la tablette de son véhicule"
+        tests: ["dispatch.DispatchOfferApiIntegrationTests#anotherDriversOfferIsNotFoundForBothResponses", "dispatch.DispatchOfferApiIntegrationTests#decliningFromTheTabletOfAnotherVehicleIsNotFoundAndNothingIsWritten"]
+  - route: "GET /api/v1/dispatch/unassigned-rides"
+    allowed: [OPERATOR]
+    refused: [PASSENGER, DRIVER, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/dispatch/rides/{rideId}/assignment"
+    allowed: [OPERATOR]
+    refused: [PASSENGER, DRIVER, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/dispatch/settings"
+    allowed: [OPERATOR, ADMIN]
+    refused: [PASSENGER, DRIVER, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/admin/dispatch/settings"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/payments/cash"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["payment.CashPaymentApiIntegrationTests#onlyTheAssignedDriverFromTheTabletOfItsVehicleRecordsThePayment"]
+  - route: "POST /api/v1/payments/mobile-money"
+    allowed: [PASSENGER]
+    refused: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["payment.MobileMoneyPaymentApiIntegrationTests#anotherPassengerSeesNoRide"]
+  - route: "GET /api/v1/payments/{paymentId}"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : le paiement de sa course"
+        tests: ["payment.PaymentConsultationApiIntegrationTests#anotherPassengerDoesNotSeeThePaymentsOfAnAppRide"]
+      - rule: "chauffeur : le paiement de sa course"
+        tests: ["payment.PaymentConsultationApiIntegrationTests#aDriverDoesNotSeeThePaymentsOfAnotherDriversRide", "payment.PaymentConsultationApiIntegrationTests#theAssignedDriverFromAnotherVehicleTabletIsRefused"]
+  - route: "GET /api/v1/rides/{rideId}/payments"
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["payment.PaymentConsultationApiIntegrationTests#anotherPassengerDoesNotSeeThePaymentsOfAnAppRide"]
+      - rule: "chauffeur : sa course"
+        tests: ["payment.PaymentConsultationApiIntegrationTests#aDriverDoesNotSeeThePaymentsOfAnotherDriversRide", "payment.PaymentConsultationApiIntegrationTests#theAssignedDriverFromAnotherVehicleTabletIsRefused"]
+  - route: "POST /api/v1/rides/{rideId}/payments/wave-qr"
+    allowed: [DRIVER]
+    refused: [PASSENGER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "chauffeur : sa course, depuis la tablette de son véhicule"
+        tests: ["payment.WaveQrPaymentApiIntegrationTests#aRideOfAnotherDriverIsNotFound", "payment.WaveQrPaymentApiIntegrationTests#aRideOfAnotherVehicleThanTheCallingTabletIsNotFound"]
+  - route: "POST /api/v1/payments/webhooks/wave"
+    allowed: []
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: public
+    reference: "contrat 3.45.0, receiveWaveWebhook, x-roles vide. Protégée par la signature Wave-Signature (401 sans elle)"
+    anonymous_status: [401]
+  - route: "POST /api/v1/payments/webhooks/orange-money"
+    served: false
+    allowed: []
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: public
+    reference: "contrat 3.45.0, receiveOrangeMoneyWebhook (lot 2), x-roles vide ; signature Orange Money"
+  - route: "GET /api/v1/payments/unpaid-rides"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/payments/reconciliation-required"
+    served: false
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/admin/payment/settings"
+    allowed: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/admin/payment/settings"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/payments/{paymentId}/refunds"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/refunds"
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/refunds/{refundId}"
+    served: false
+    allowed: [SUPPORT, ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, TABLET]
+    anonymous: 401
+  - route: "POST /api/v1/refunds/{refundId}/outcome"
+    allowed: [SUPPORT]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, ADMIN, TABLET]
+    anonymous: 401
+  - route: "GET /api/v1/rides/{rideId}/receipt"
+    allowed: [PASSENGER, OPERATOR, SUPPORT]
+    refused: [DRIVER, FLEET_MANAGER, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["payment.PaymentReceiptApiIntegrationTests#anotherPassengerCannotTellTheRideExists"]
+  - route: "POST /api/v1/rides/{rideId}/receipt/sms"
+    allowed: [PASSENGER, OPERATOR, SUPPORT]
+    refused: [DRIVER, FLEET_MANAGER, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager : sa course"
+        tests: ["payment.PaymentReceiptSmsApiIntegrationTests#anotherPassengerAndAnUnknownRideGetNotFound"]
+  - route: "POST /api/v1/safety/alerts"
+    allowed: [PASSENGER, DRIVER]
+    refused: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager et chauffeur : sa course"
+        tests: ["safety.SafetyAlertApiIntegrationTests#anotherDriverAnotherPassengerAndAnotherTabletAreNotFound"]
+  - route: "POST /api/v1/safety/ratings"
+    allowed: [PASSENGER, DRIVER]
+    refused: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager et chauffeur : sa course"
+        tests: ["safety.SafetyRatingApiIntegrationTests#aForeignCallerIsRefusedWithNotFound"]
+  - route: "POST /api/v1/safety/reports"
+    allowed: [PASSENGER, DRIVER]
+    refused: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "passager et chauffeur : sa course"
+        tests: ["safety.SafetyReportApiIntegrationTests#aForeignCallerIsRefusedWithNotFound"]
+  - route: "GET /api/v1/admin/safety/settings"
+    allowed: [OPERATOR, ADMIN]
+    refused: [PASSENGER, DRIVER, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/admin/safety/settings"
+    allowed: [ADMIN]
+    refused: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/notifications/devices/{installationId}"
+    allowed: [PASSENGER, DRIVER]
+    refused: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "son installation"
+        tests: ["notification.PushDeviceApiIntegrationTests#anInstallationOfAnotherUserWithAnotherTokenIsRefusedAndUnchanged"]
+  - route: "DELETE /api/v1/notifications/devices/{installationId}"
+    allowed: [PASSENGER, DRIVER]
+    refused: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
+    anonymous: 401
+    ownership:
+      - rule: "son installation"
+        tests: ["notification.PushDeviceApiIntegrationTests#unregisteringTheInstallationOfAnotherUserChangesNothingAndRevealsNothing"]
+  - route: "GET /api/v1/notifications/preferences"
+    served: false
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
+  - route: "PUT /api/v1/notifications/preferences"
+    served: false
+    allowed: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    refused: [TABLET]
+    anonymous: 401
