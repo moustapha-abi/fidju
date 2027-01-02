@@ -40,14 +40,6 @@ class RefundService {
 
     private static final Logger log = LoggerFactory.getLogger(RefundService.class);
 
-    /** Causes d'échec, textes fixes en français (ADR 0057) ; leurs codes viennent avec le contrat 3.45.0. */
-    static final String REFUSED_CAUSE = "Remboursement refusé par Wave.";
-
-    static final String NOT_SENT_CAUSE = "La demande n'est pas partie chez Wave.";
-
-    /** Code du contrat, traduit par le back-office (choix 149 A du product owner titulaire, 2 janvier 2027). */
-    static final String SUPPORT_REPORTED_CAUSE = "SUPPORT_REPORTED";
-
     private final RidePaymentUpdates rides;
     private final PaymentRepository payments;
     private final RefundStore refunds;
@@ -163,9 +155,9 @@ class RefundService {
             case WaveRefundGateway.Outcome.Succeeded succeeded -> current.resolved(
                     RefundStatus.SUCCEEDED, succeeded.providerReference(), null, null, now);
             case WaveRefundGateway.Outcome.Refused refused -> current.resolved(
-                    RefundStatus.FAILED, null, REFUSED_CAUSE, null, now);
+                    RefundStatus.FAILED, null, RefundFailureReason.PROVIDER_DECLINED, null, now);
             case WaveRefundGateway.Outcome.NotSent notSent -> current.resolved(
-                    RefundStatus.FAILED, null, NOT_SENT_CAUSE, null, now);
+                    RefundStatus.FAILED, null, RefundFailureReason.NOT_SENT, null, now);
             case WaveRefundGateway.Outcome.Deferred deferred -> current.resolved(
                     current.status(), null, null, current.unconfirmedReason(), null);
             case WaveRefundGateway.Outcome.Unknown unknown -> current.resolved(
@@ -214,7 +206,7 @@ class RefundService {
         StoredRefund next = current.recorded(
                 done ? RefundStatus.SUCCEEDED : RefundStatus.FAILED,
                 order.providerReference(),
-                done ? null : SUPPORT_REPORTED_CAUSE,
+                done ? null : RefundFailureReason.SUPPORT_REPORTED,
                 actorUserId,
                 actorRole,
                 order.comment(),

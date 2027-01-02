@@ -299,11 +299,31 @@ class RefundApiIntegrationTests {
         refund(payment, "PROVIDER", 500)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("FAILED"))
-                .andExpect(jsonPath("$.failureReason").value(RefundService.REFUSED_CAUSE));
+                .andExpect(jsonPath("$.failureReason").value("PROVIDER_DECLINED"));
 
         assertThat(state(payment)).isEqualTo("0/0/3");
         assertThat(events.stream(RefundSucceeded.class)).isEmpty();
         refund(payment, "MANUAL", 500).andExpect(status().isCreated());
+    }
+
+    @Test
+    void aRequestThatNeverLeftFailsAsNotSent() throws Exception {
+        UUID payment = wavePayment();
+        waveAnswer = () -> new WaveRefundGateway.Outcome.NotSent();
+
+        refund(payment, "PROVIDER", 500)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureReason").value("NOT_SENT"));
+
+        assertThat(jdbc.queryForObject("SELECT failure_reason FROM fidju.payment_refunds", String.class))
+                .isEqualTo("NOT_SENT");
+        assertThat(jdbc.queryForList(
+                        "SELECT cause FROM fidju.payment_refund_journal WHERE status = 'FAILED' AND payment_id = ?",
+                        String.class,
+                        payment))
+                .containsExactly("NOT_SENT");
+        assertThat(state(payment)).isEqualTo("0/0/3");
     }
 
     @ParameterizedTest

@@ -126,7 +126,7 @@ class RefundStore {
             UUID id, StoredRefund refund, String reason, UUID actorUserId, String actorRole, Instant occurredAt) {
         String cause = refund.unconfirmedReason() != null
                 ? refund.unconfirmedReason().name()
-                : refund.failureReason();
+                : name(refund.failureReason());
         jdbc.update(JOURNAL, new MapSqlParameterSource()
                 .addValue("id", id, Types.OTHER)
                 .addValue("refundId", refund.id(), Types.OTHER)
@@ -155,7 +155,7 @@ class RefundStore {
                 .addValue("mode", refund.mode().name())
                 .addValue("status", refund.status().name())
                 .addValue("amountXof", refund.amountXof())
-                .addValue("cause", refund.failureReason(), Types.VARCHAR)
+                .addValue("cause", name(refund.failureReason()), Types.VARCHAR)
                 .addValue("actorUserId", refund.outcomeRecordedByUserId(), Types.OTHER)
                 .addValue("actorRole", refund.outcomeRecordedByRole())
                 .addValue("occurredAt", utc(refund.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
@@ -218,7 +218,7 @@ class RefundStore {
                 .addValue("id", refund.id(), Types.OTHER)
                 .addValue("status", refund.status().name())
                 .addValue("providerReference", refund.providerReference(), Types.VARCHAR)
-                .addValue("failureReason", refund.failureReason(), Types.VARCHAR)
+                .addValue("failureReason", name(refund.failureReason()), Types.VARCHAR)
                 .addValue(
                         "unconfirmedReason",
                         refund.unconfirmedReason() == null ? null : refund.unconfirmedReason().name(),
@@ -232,6 +232,7 @@ class RefundStore {
 
     private static StoredRefund refund(ResultSet row) throws SQLException {
         String unconfirmed = row.getString("unconfirmed_reason");
+        String failure = row.getString("failure_reason");
         OffsetDateTime completed = row.getObject("completed_at", OffsetDateTime.class);
         OffsetDateTime supportCheck = row.getObject("support_check_required_at", OffsetDateTime.class);
         return new StoredRefund(
@@ -245,7 +246,7 @@ class RefundStore {
                 row.getString("reason"),
                 row.getString("manual_details"),
                 row.getString("provider_reference"),
-                row.getString("failure_reason"),
+                failure == null ? null : RefundFailureReason.valueOf(failure),
                 unconfirmed == null ? null : RefundUnconfirmedReason.valueOf(unconfirmed),
                 row.getBoolean("provider_answered"),
                 row.getObject("requested_by_user_id", UUID.class),
@@ -256,6 +257,10 @@ class RefundStore {
                 row.getObject("outcome_recorded_by_user_id", UUID.class),
                 row.getString("outcome_recorded_by_role"),
                 row.getString("outcome_comment"));
+    }
+
+    private static String name(RefundFailureReason reason) {
+        return reason == null ? null : reason.name();
     }
 
     private static OffsetDateTime utc(Instant instant) {

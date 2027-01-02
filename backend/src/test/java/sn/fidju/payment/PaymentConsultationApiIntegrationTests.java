@@ -618,8 +618,8 @@ class PaymentConsultationApiIntegrationTests {
         jdbc.update(
                 "INSERT INTO fidju.payments (id, ride_id, shift_id, method, status, revision, amount_xof,"
                         + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id,"
-                        + " recorded_by_role, created_at, completed_at) VALUES (?, ?, ?, ?, ?, 1, ?, 500, 500, ?, ?, ?,"
-                        + " ?, ?)",
+                        + " recorded_by_role, created_at, completed_at, failure_reason)"
+                        + " VALUES (?, ?, ?, ?, ?, 1, ?, 500, 500, ?, ?, ?, ?, ?, ?)",
                 id,
                 ride,
                 shift,
@@ -630,7 +630,8 @@ class PaymentConsultationApiIntegrationTests {
                 author,
                 author == null ? null : "DRIVER",
                 createdAt.atOffset(ZoneOffset.UTC),
-                succeeded ? createdAt.atOffset(ZoneOffset.UTC) : null);
+                succeeded ? createdAt.atOffset(ZoneOffset.UTC) : null,
+                "FAILED".equals(status) ? "PROVIDER_ERROR" : null);
         return id;
     }
 }

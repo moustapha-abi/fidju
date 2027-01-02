@@ -23,14 +23,46 @@ class WaveWebhookEventTests {
         assertThat(event.toString()).doesNotContain("221000000000", "cos-1", "T_1");
     }
 
-    @Test
-    void readsAFailureWithAKnownCodeOnly() {
-        String body = "{\"id\":\"EV_1\",\"type\":\"checkout.session.payment_failed\",\"data\":{\"id\":\"cos-1\","
-                + "\"last_payment_error\":{\"code\":\"%s\",\"message\":\"texte\"}}}";
+    private static final String FAILED = "{\"id\":\"EV_1\",\"type\":\"checkout.session.payment_failed\","
+            + "\"data\":{\"id\":\"cos-1\"%s}}";
 
-        assertThat(parse(body.formatted("insufficient-funds")).orElseThrow().failureReason())
-                .isEqualTo("insufficient-funds");
-        assertThat(parse(body.formatted("inconnu")).orElseThrow().failureReason()).isNull();
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "blocked-account",
+                "cross-border-payment-not-allowed",
+                "customer-age-restricted",
+                "insufficient-funds",
+                "kyb-limits-exceeded",
+                "payer-mobile-mismatch"
+            })
+    void aCodeThatWaveNamesIsADeclineAndIsNotKept(String code) {
+        WaveWebhookEvent event = failure(code);
+
+        assertThat(event.failureReason()).isEqualTo(PaymentFailureReason.PROVIDER_DECLINED);
+        assertThat(event.toString()).contains("PROVIDER_DECLINED").doesNotContain(code);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"payment-failure", "code-inconnu-fictif", "code avec des espaces"})
+    void aGenericOrUnknownCodeFallsBackToProviderErrorAndIsNotKept(String code) {
+        WaveWebhookEvent event = failure(code);
+
+        assertThat(event.failureReason()).isEqualTo(PaymentFailureReason.PROVIDER_ERROR);
+        assertThat(event.toString()).doesNotContain(code);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"last_payment_error\":{}", ",\"last_payment_error\":{\"code\":null}"})
+    void aFailureWithoutCodeFallsBackToProviderError(String error) {
+        assertThat(parse(FAILED.formatted(error)).orElseThrow().failureReason())
+                .isEqualTo(PaymentFailureReason.PROVIDER_ERROR);
+    }
+
+    private static WaveWebhookEvent failure(String code) {
+        return parse(FAILED.formatted(
+                        ",\"last_payment_error\":{\"code\":\"" + code + "\",\"message\":\"texte\"}"))
+                .orElseThrow();
     }
 
     @Test
