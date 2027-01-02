@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.sql.Connection;
@@ -23,16 +25,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -58,6 +64,7 @@ import sn.fidju.shared.RealtimeMessage;
             "fidju.payment.wave.webhook.secret=" + WaveWebhookApiIntegrationTests.SECRET
         })
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 class WaveWebhookApiIntegrationTests {
 
@@ -77,6 +84,9 @@ class WaveWebhookApiIntegrationTests {
 
     @MockitoSpyBean
     private SimpMessagingTemplate broker;
+
+    @Autowired
+    private ObjectMapper json;
 
     private UUID passenger;
     private UUID driver;
@@ -307,12 +317,80 @@ class WaveWebhookApiIntegrationTests {
                 .isTrue();
         mvc.perform(get("/api/v1/rides/" + ride + "/payments")
                         .header(HttpHeaders.AUTHORIZATION, bearer(passenger)))
-                .andExpect(jsonPath("$.items[0].failureReason").value("insufficient-funds"));
+                .andExpect(jsonPath("$.items[0].failureReason").value("PROVIDER_DECLINED"));
 
         deliver(success("EV_S" + ride, ride, "500", "XOF")).andExpect(status().isOk());
 
         assertThat(paymentsOf(ride)).containsExactly("WAVE:SUCCEEDED:3:true");
+        assertThat(jdbc.queryForObject(
+                        "SELECT failure_reason FROM fidju.payments WHERE ride_id = ?", String.class, ride))
+                .isNull();
         assertThat(rideStatus(ride)).isEqualTo("PAYEE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "insufficient-funds, PROVIDER_DECLINED",
+        "blocked-account, PROVIDER_DECLINED",
+        "payment-failure, PROVIDER_ERROR",
+        "code-inconnu-fictif, PROVIDER_ERROR",
+        ", PROVIDER_ERROR"
+    })
+    void onlyTheNormalisedCauseOfAFailureIsKeptServedAndLoggedAndAReplayChangesNothing(
+            String code, String reason, CapturedOutput output) throws Exception {
+        UUID ride = pendingRide();
+        String event = "EV_F" + ride;
+        String body = failure(event, ride, code);
+        clearInvocations(broker);
+
+        deliver(body).andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(false));
+        // Rejeu du même événement, avec un autre code : ignoré.
+        deliver(failure(event, ride, "payment-failure".equals(code) ? "insufficient-funds" : "payment-failure"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicate").value(true));
+
+        assertThat(paymentsOf(ride)).containsExactly("WAVE:FAILED:2:false");
+        assertThat(jdbc.queryForObject(
+                        "SELECT failure_reason FROM fidju.payments WHERE ride_id = ?", String.class, ride))
+                .isEqualTo(reason);
+        mvc.perform(get("/api/v1/rides/" + ride + "/payments")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(passenger)))
+                .andExpect(jsonPath("$.items[0].failureReason").value(reason));
+        await().atMost(Duration.ofSeconds(20))
+                .untilAsserted(() -> assertThat(sentMessages()).contains("\"failureReason\":\"" + reason + "\""));
+        assertThat(output.getAll()).contains("Notification Wave reçue");
+        if (code != null) {
+            assertThat(jdbc.queryForList(
+                            "SELECT p::text FROM fidju.payments p UNION ALL"
+                                    + " SELECT e::text FROM fidju.payment_wave_webhook_events e",
+                            String.class))
+                    .noneMatch(row -> row.contains(code));
+            assertThat(sentMessages()).doesNotContain(code);
+            assertThat(output.getAll()).doesNotContain(code);
+        }
+    }
+
+    /** Contenu ({@code data}) des messages envoyés, en JSON : leur {@code toString} le masque. */
+    private String sentMessages() {
+        return mockingDetails(broker).getInvocations().stream()
+                .flatMap(invocation -> Arrays.stream(invocation.getArguments()))
+                .filter(RealtimeMessage.class::isInstance)
+                .map(message -> json(((RealtimeMessage) message).data()))
+                .collect(Collectors.joining("\n"));
+    }
+
+    private String json(Object data) {
+        try {
+            return json.writeValueAsString(data);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String failure(String event, UUID ride, String code) {
+        String error = code == null ? "" : ",\"last_payment_error\":{\"code\":\"" + code + "\"}";
+        return "{\"id\":\"" + event + "\",\"type\":\"checkout.session.payment_failed\",\"data\":{\"id\":\""
+                + reference(ride) + "\"" + error + "}}";
     }
 
     @Test

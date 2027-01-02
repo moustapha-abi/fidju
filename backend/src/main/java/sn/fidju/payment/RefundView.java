@@ -17,7 +17,7 @@ record RefundView(
         String reason,
         String manualDetails,
         String providerReference,
-        String failureReason,
+        RefundFailureReason failureReason,
         RefundUnconfirmedReason unconfirmedReason,
         PaymentView.ActorView requestedBy,
         Instant createdAt,

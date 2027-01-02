@@ -198,7 +198,10 @@ class PaymentRepository {
                 .addValue("status", payment.status().name())
                 .addValue("revision", payment.revision())
                 .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("failureReason", payment.failureReason(), Types.VARCHAR));
+                .addValue(
+                        "failureReason",
+                        payment.failureReason() == null ? null : payment.failureReason().name(),
+                        Types.VARCHAR));
         if (updated != 1) {
             throw new IllegalStateException("Paiement " + payment.id() + " non mis à jour.");
         }
@@ -377,7 +380,7 @@ class PaymentRepository {
                 row.getString("provider_reference"),
                 row.getString("checkout_url"),
                 instant(row.getObject("expires_at", OffsetDateTime.class)),
-                row.getString("failure_reason"),
+                failureReason(row.getString("failure_reason")),
                 row.getLong("refunded_amount_xof"),
                 row.getLong("pending_refund_amount_xof"));
     }
@@ -388,5 +391,9 @@ class PaymentRepository {
 
     private static OffsetDateTime utc(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private static PaymentFailureReason failureReason(String value) {
+        return value == null ? null : PaymentFailureReason.valueOf(value);
     }
 }

@@ -24,7 +24,7 @@ record StoredRefund(
         String reason,
         String manualDetails,
         String providerReference,
-        String failureReason,
+        RefundFailureReason failureReason,
         RefundUnconfirmedReason unconfirmedReason,
         boolean providerAnswered,
         UUID requestedByUserId,
@@ -40,7 +40,7 @@ record StoredRefund(
     StoredRefund resolved(
             RefundStatus next,
             String reference,
-            String failure,
+            RefundFailureReason failure,
             RefundUnconfirmedReason unconfirmed,
             Instant completed) {
         return new StoredRefund(id, paymentId, rideId, method, mode, next, amountXof, reason, manualDetails, reference,
@@ -52,7 +52,7 @@ record StoredRefund(
     StoredRefund recorded(
             RefundStatus next,
             String reference,
-            String failure,
+            RefundFailureReason failure,
             UUID actorUserId,
             String actorRole,
             String comment,

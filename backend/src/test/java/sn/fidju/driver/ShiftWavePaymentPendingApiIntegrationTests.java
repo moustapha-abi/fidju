@@ -419,12 +419,14 @@ class ShiftWavePaymentPendingApiIntegrationTests {
     private void insertPayment(UUID ride, String method, String status, Instant createdAt) {
         jdbc.update(
                 "INSERT INTO fidju.payments (id, ride_id, shift_id, method, status, revision, amount_xof,"
-                        + " announced_price_xof, amount_due_xof, created_at) VALUES (?, ?, ?, ?, ?, 1, 500, 500, 500, ?)",
+                        + " announced_price_xof, amount_due_xof, created_at, failure_reason)"
+                        + " VALUES (?, ?, ?, ?, ?, 1, 500, 500, 500, ?, ?)",
                 UUID.randomUUID(),
                 ride,
                 shift,
                 method,
                 status,
-                Timestamp.from(createdAt));
+                Timestamp.from(createdAt),
+                "FAILED".equals(status) ? "PROVIDER_ERROR" : null);
     }
 }

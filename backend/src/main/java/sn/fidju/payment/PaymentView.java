@@ -8,8 +8,8 @@ import sn.fidju.ride.RidePaymentUpdates;
 
 /**
  * Schéma {@code Payment} du contrat. {@code refundedAmountXof} et
- * {@code pendingRefundAmountXof} sont les cumuls des remboursements (L1-PAY-03) ; {@code failureReason} est le code d'échec
- * donné par Wave, {@code null} hors d'un paiement {@code FAILED} ; {@code providerReference}, {@code checkoutUrl} et
+ * {@code pendingRefundAmountXof} sont les cumuls des remboursements (L1-PAY-03) ; {@code failureReason} est la cause
+ * normalisée de l'échec, {@code null} hors d'un paiement {@code FAILED} ; {@code providerReference}, {@code checkoutUrl} et
  * {@code expiresAt} ne sont renseignés que pour un paiement en ligne ;
  * {@code recordedBy.displayName} est {@code null}, comme les autres auteurs servis par le cœur.
  *
@@ -45,7 +45,7 @@ record PaymentView(
         String providerReference,
         @JsonUnwrapped Checkout checkout,
         Instant expiresAt,
-        String failureReason,
+        PaymentFailureReason failureReason,
         ActorView recordedBy,
         VehicleView vehicle,
         Instant declaredAt,
@@ -159,7 +159,7 @@ record PaymentView(
                 pendingRefundAmountXof,
                 providerReference,
                 expiresAt,
-                failureReason,
+                failureReason == null ? null : failureReason.name(),
                 recordedBy == null
                         ? null
                         : new RidePaymentUpdates.PaymentMessage.Author(

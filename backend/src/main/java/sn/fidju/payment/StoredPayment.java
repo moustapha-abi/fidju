@@ -31,7 +31,7 @@ import sn.fidju.ride.RidePaymentUpdates.PayableRide;
  * @param providerReference référence de la session chez le fournisseur (paiement en ligne), {@code null} sinon
  * @param checkoutUrl adresse à ouvrir pour payer, tant que le paiement en ligne est {@code PENDING}
  * @param expiresAt expiration de la session d'un paiement en ligne, {@code null} pour tout autre canal
- * @param failureReason code d'échec donné par le fournisseur, {@code null} hors d'un paiement {@code FAILED}
+ * @param failureReason cause normalisée de l'échec, {@code null} hors d'un paiement {@code FAILED}
  */
 record StoredPayment(
         UUID id,
@@ -57,7 +57,7 @@ record StoredPayment(
         String providerReference,
         String checkoutUrl,
         Instant expiresAt,
-        String failureReason,
+        PaymentFailureReason failureReason,
         long refundedAmountXof,
         long pendingRefundAmountXof) {
 
@@ -98,7 +98,7 @@ record StoredPayment(
             String providerReference,
             String checkoutUrl,
             Instant expiresAt,
-            String failureReason) {
+            PaymentFailureReason failureReason) {
         this(id, rideId, shiftId, method, channel, status, revision, amountXof, announcedPriceXof, amountDueXof,
                 discrepancyReason, recordedByUserId, recordedByRole, occurredAt, vehicleId, vehiclePlateNumber,
                 vehicleFleetNumber, idempotencyKey, createdAt, completedAt, providerReference, checkoutUrl, expiresAt,
@@ -260,7 +260,7 @@ record StoredPayment(
     }
 
     /** Ce paiement refusé par le fournisseur ({@code FAILED}). */
-    StoredPayment failed(String reason) {
+    StoredPayment failed(PaymentFailureReason reason) {
         return next(PaymentStatus.FAILED, completedAt, reason);
     }
 
@@ -270,7 +270,7 @@ record StoredPayment(
     }
 
     /** Nouveau statut, révision avancée de 1, sans lien de paiement. */
-    private StoredPayment next(PaymentStatus next, Instant completed, String reason) {
+    private StoredPayment next(PaymentStatus next, Instant completed, PaymentFailureReason reason) {
         return new StoredPayment(id, rideId, shiftId, method, channel, next, revision + 1, amountXof,
                 announcedPriceXof, amountDueXof, discrepancyReason, recordedByUserId, recordedByRole, occurredAt,
                 vehicleId, vehiclePlateNumber, vehicleFleetNumber, idempotencyKey, createdAt, completed,

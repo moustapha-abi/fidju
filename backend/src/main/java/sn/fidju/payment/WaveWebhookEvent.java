@@ -16,7 +16,8 @@ import java.util.Set;
  * journalisé.
  *
  * @param amountXof montant en francs CFA entiers ; {@code null} hors d'un succès, ou s'il n'est pas un entier
- * @param failureReason code d'échec connu, sinon {@code null}
+ * @param failureReason cause normalisée d'un échec, {@code null} pour tout autre événement ; le code brut de Wave, lu ici
+ *     seulement, n'est ni gardé ni journalisé
  */
 record WaveWebhookEvent(
         String id,
@@ -26,7 +27,7 @@ record WaveWebhookEvent(
         Long amountXof,
         String currency,
         String transactionId,
-        String failureReason) {
+        PaymentFailureReason failureReason) {
 
     enum Kind {
         SUCCESS,
@@ -44,15 +45,17 @@ record WaveWebhookEvent(
     static final String COMPLETED = "checkout.session.completed";
     static final String PAYMENT_FAILED = "checkout.session.payment_failed";
 
-    /** Codes de {@code last_payment_error} relevés sur la documentation de Wave (L0-H3, section 10). */
-    private static final Set<String> FAILURE_CODES = Set.of(
+    /**
+     * Codes de {@code last_payment_error} par lesquels Wave nomme la cause d'un refus, relevés sur sa documentation
+     * (L0-H3, section 10). Le code générique {@code payment-failure} n'en est pas un.
+     */
+    private static final Set<String> DECLINE_CODES = Set.of(
             "blocked-account",
             "cross-border-payment-not-allowed",
             "customer-age-restricted",
             "insufficient-funds",
             "kyb-limits-exceeded",
-            "payer-mobile-mismatch",
-            "payment-failure");
+            "payer-mobile-mismatch");
 
     /** Longueur des colonnes de texte de V66. */
     private static final int MAX_LENGTH = 100;
@@ -83,7 +86,7 @@ record WaveWebhookEvent(
         String transactionId = text(data.path("transaction_id"));
         Kind kind = Kind.OTHER;
         Long amount = null;
-        String failure = null;
+        PaymentFailureReason failure = null;
         if (COMPLETED.equals(type) && "succeeded".equals(text(data.path("payment_status")))) {
             kind = Kind.SUCCESS;
             amount = amount(data.path("amount"));
@@ -95,11 +98,16 @@ record WaveWebhookEvent(
             if (sessionId == null) {
                 return Optional.empty();
             }
-            String code = text(data.path("last_payment_error").path("code"));
-            failure = code != null && FAILURE_CODES.contains(code) ? code : null;
+            failure = failureReason(text(data.path("last_payment_error").path("code")));
         }
         return Optional.of(new WaveWebhookEvent(
                 id, type, kind, sessionId, amount, text(data.path("currency")), transactionId, failure));
+    }
+
+    private static PaymentFailureReason failureReason(String code) {
+        return code != null && DECLINE_CODES.contains(code)
+                ? PaymentFailureReason.PROVIDER_DECLINED
+                : PaymentFailureReason.PROVIDER_ERROR;
     }
 
     /** Texte non vide, assez court, fait de caractères d'identifiant seulement ; sinon {@code null}. */

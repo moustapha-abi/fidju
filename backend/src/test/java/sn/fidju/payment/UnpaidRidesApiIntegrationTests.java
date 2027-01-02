@@ -748,8 +748,8 @@ class UnpaidRidesApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.payments (id, ride_id, shift_id, method, status, revision, amount_xof,"
-                        + " announced_price_xof, amount_due_xof, created_at) VALUES (?, ?, ?, 'WAVE', 'FAILED', 2, 500,"
-                        + " 500, 500, ?)",
+                        + " announced_price_xof, amount_due_xof, created_at, failure_reason)"
+                        + " VALUES (?, ?, ?, 'WAVE', 'FAILED', 2, 500, 500, 500, ?, 'PROVIDER_ERROR')",
                 id,
                 ride,
                 openShift,

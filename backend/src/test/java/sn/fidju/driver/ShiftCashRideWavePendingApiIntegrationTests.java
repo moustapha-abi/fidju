@@ -210,8 +210,8 @@ class ShiftCashRideWavePendingApiIntegrationTests {
             }
             case FAILURE -> {
                 jdbc.update(
-                        "UPDATE fidju.payments SET status = 'FAILED', checkout_url = NULL, revision = 2"
-                                + " WHERE ride_id = ?",
+                        "UPDATE fidju.payments SET status = 'FAILED', failure_reason = 'PROVIDER_ERROR',"
+                                + " checkout_url = NULL, revision = 2 WHERE ride_id = ?",
                         ride);
                 jdbc.update(
                         "UPDATE fidju.rides SET payment_status = 'FAILED', revision = revision + 1 WHERE id = ?",
