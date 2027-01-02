@@ -415,7 +415,10 @@ class OrderController extends Notifier<OrderState> {
       // Réponse définitive : la tentative est close, la suivante aura une nouvelle clé.
       if (!failure.keepsKey) _attempt = null;
       // Code refusé à la commande : plus aucune réduction affichée.
-      if (failure.kind == OrderFailureKind.promoRefused) ref.read(promoProvider.notifier).reset();
+      if (failure.kind == OrderFailureKind.promoRefused ||
+          failure.kind == OrderFailureKind.promoTooManyAttempts) {
+        ref.read(promoProvider.notifier).reset();
+      }
       if (failure.kind == OrderFailureKind.rideAlreadyOpen) {
         // `409 PASSENGER_RIDE_ALREADY_OPEN` : la course existe déjà, on la rejoint
         // au lieu d'un message sans issue. Si elle n'est pas retrouvée (réseau,
@@ -473,6 +476,7 @@ class OrderController extends Notifier<OrderState> {
         PriceFailureKind.promoInvalid ||
         PriceFailureKind.promoExhausted ||
         PriceFailureKind.promoPassengerLimit => OrderFailureKind.promoRefused,
+        PriceFailureKind.promoTooManyAttempts => OrderFailureKind.promoTooManyAttempts,
       });
     }
   }

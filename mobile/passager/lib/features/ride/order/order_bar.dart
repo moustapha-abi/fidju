@@ -131,7 +131,8 @@ class OrderBar extends ConsumerWidget {
             ref.invalidate(priceEstimateProvider);
           },
         ),
-        OrderFailureKind.promoRefused => FidjuButton(
+        OrderFailureKind.promoRefused ||
+        OrderFailureKind.promoTooManyAttempts => FidjuButton(
           key: buttonKey,
           label: l10n.priceOrderAt(fullPrice),
           onPressed: submit,
@@ -219,6 +220,10 @@ class _OrderFailureBanner extends StatelessWidget {
       ),
       OrderFailureKind.promoRefused => StatusBanner(
         message: l10n.promoRefusedAtOrder(fullPrice),
+        variant: StatusBannerVariant.warning,
+      ),
+      OrderFailureKind.promoTooManyAttempts => StatusBanner(
+        message: l10n.promoTooManyAttemptsAtOrder(fullPrice),
         variant: StatusBannerVariant.warning,
       ),
       OrderFailureKind.rejected => StatusBanner(

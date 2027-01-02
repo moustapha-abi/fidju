@@ -78,6 +78,7 @@ void main() {
     '08-deja-utilise': problem(422, code: 'PROMO_CODE_PASSENGER_LIMIT_REACHED'),
     '09-sans-reseau': const NetworkUnavailable(NetworkFailure.unreachable),
     '10-pas-de-reponse': const NetworkUnavailable(NetworkFailure.timeout),
+    '14-trop-d-essais': problem(429, code: 'RATE_LIMITED', retryAfter: const Duration(minutes: 15)),
   };
   for (final MapEntry<String, Object> failure in failures.entries) {
     testWidgets('capture : ${failure.key}', (WidgetTester tester) async {

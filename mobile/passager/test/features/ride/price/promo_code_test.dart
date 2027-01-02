@@ -210,6 +210,97 @@ void main() {
     });
   });
 
+  group('trop de codes essayés (429 avec un code)', () {
+    ApiProblem limited([Duration? wait]) =>
+        problem(429, code: 'RATE_LIMITED', retryAfter: wait);
+
+    testWidgets('message propre avec le délai arrondi à la minute supérieure', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend()
+        ..promoFailure = limited(const Duration(seconds: 841));
+      await pumpOrderApp(tester, backend: backend);
+      await applyCode(tester, 'BIENVENUE');
+
+      expect(
+        find.textContaining('Vous avez essayé trop de codes. Réessayez dans 15${nbsp}minutes.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Trop de demandes'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('promo-recap')), findsNothing);
+      expect(
+        tester.getSize(find.byKey(const ValueKey<String>('promo-continue-without'))).height,
+        greaterThanOrEqualTo(48),
+      );
+    });
+
+    testWidgets('délai de moins d\'une minute : « 1 minute »', (WidgetTester tester) async {
+      final OrderBackend backend = OrderBackend()
+        ..promoFailure = limited(const Duration(seconds: 20));
+      await pumpOrderApp(tester, backend: backend);
+      await applyCode(tester, 'BIENVENUE');
+
+      expect(find.textContaining('dans 1${nbsp}minute.'), findsOneWidget);
+    });
+
+    testWidgets('sans Retry-After : « Réessayez plus tard »', (WidgetTester tester) async {
+      final OrderBackend backend = OrderBackend()..promoFailure = limited();
+      await pumpOrderApp(tester, backend: backend);
+      await applyCode(tester, 'BIENVENUE');
+
+      expect(find.textContaining('Réessayez plus tard.'), findsOneWidget);
+    });
+
+    testWidgets('« Continuer sans code » retire le code et redemande le prix', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend()
+        ..promoFailure = limited(const Duration(minutes: 15));
+      final OrderHarness app = await pumpOrderApp(tester, backend: backend);
+      await applyCode(tester, 'BIENVENUE');
+      final int before = backend.anonymousEstimates.length;
+
+      await tapVisible(tester, find.text('Continuer sans code'));
+      await tester.pumpAndSettle();
+
+      expect(backend.anonymousEstimates, hasLength(before + 1));
+      expect(
+        (backend.anonymousEstimates.last.body! as Map<String, Object?>).containsKey('promoCode'),
+        isFalse,
+      );
+      expect(app.container.read(promoProvider).input, isEmpty);
+      expect(find.byKey(const ValueKey<String>('promo-notice')), findsNothing);
+      expect(find.text('Ajouter un code promo'), findsOneWidget);
+      expect(backend.rides, isEmpty);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+      expect(backend.rides, hasLength(1));
+    });
+
+    testWidgets('au moment de commander : aucune course, message propre', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend();
+      final OrderHarness app = await pumpOrderApp(tester, backend: backend);
+      await applyCode(tester, 'BIENVENUE');
+      backend.promoFailure = limited(const Duration(minutes: 15));
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(backend.rides, isEmpty);
+      expect(find.textContaining('Vous avez essayé trop de codes'), findsOneWidget);
+      expect(find.text('Commander à 500${nbsp}FCFA'), findsOneWidget);
+      expect(app.container.read(promoProvider).applied, isNull);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+      expect(backend.rides, hasLength(1));
+      final PostedCall estimate = backend.authenticatedEstimates.last;
+      expect((estimate.body! as Map<String, Object?>).containsKey('promoCode'), isFalse);
+    });
+  });
+
   group('visiteur sans compte', () {
     testWidgets('invitation à se connecter, puis code vérifié au retour', (
       WidgetTester tester,

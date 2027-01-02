@@ -27,6 +27,9 @@ enum PromoNotice {
   /// Usages permis à ce passager atteints.
   passengerLimit,
 
+  /// Trop de codes refusés : le cœur ne vérifie plus de code pour le moment.
+  tooManyAttempts,
+
   /// Aucun réseau.
   offline,
 
@@ -48,6 +51,7 @@ class PromoState {
     this.input = '',
     this.verifying = false,
     this.notice,
+    this.retryAfter,
     this.applied,
     this.owner,
     this.afterLogin = false,
@@ -64,6 +68,10 @@ class PromoState {
 
   /// Pourquoi le code n'est pas appliqué.
   final PromoNotice? notice;
+
+  /// Délai donné par le cœur avant un nouvel essai ([PromoNotice.tooManyAttempts]),
+  /// s'il est connu.
+  final Duration? retryAfter;
 
   /// Estimation qui porte le code accepté ; `null` : aucune réduction.
   final PriceEstimate? applied;
@@ -235,6 +243,7 @@ class PromoController extends Notifier<PromoState> {
         PriceFailureKind.promoInvalid => PromoNotice.invalid,
         PriceFailureKind.promoExhausted => PromoNotice.exhausted,
         PriceFailureKind.promoPassengerLimit => PromoNotice.passengerLimit,
+        PriceFailureKind.promoTooManyAttempts => PromoNotice.tooManyAttempts,
         PriceFailureKind.offline => PromoNotice.offline,
         PriceFailureKind.rateLimited => PromoNotice.rateLimited,
         PriceFailureKind.accountDisabled => PromoNotice.accountDisabled,
@@ -247,7 +256,7 @@ class PromoController extends Notifier<PromoState> {
           notice == PromoNotice.passengerLimit) {
         _forgetPending();
       }
-      _refuse(code, notice);
+      _refuse(code, notice, retryAfter: failure.retryAfter);
     } on Object {
       // Cause imprévue (session changée pendant l'appel) : le champ reste utilisable.
       if (!identical(_run, run)) return;
@@ -260,8 +269,8 @@ class PromoController extends Notifier<PromoState> {
   PromoNotice _noSessionOr(PromoNotice notice) =>
       ref.read(sessionControllerProvider).value is SessionSignedIn ? notice : PromoNotice.visitor;
 
-  void _refuse(String code, PromoNotice notice) =>
-      state = PromoState(open: true, input: code, notice: notice);
+  void _refuse(String code, PromoNotice notice, {Duration? retryAfter}) =>
+      state = PromoState(open: true, input: code, notice: notice, retryAfter: retryAfter);
 }
 
 /// Code promotionnel de la commande en préparation.
