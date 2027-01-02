@@ -23,7 +23,7 @@ class PassengerErasureLockStartupTests {
 
     private static final String OPEN = "--fidju.account.deletion.erasure-enabled=true";
 
-    /** Les trois modules ont leur implémentation : celle de {@code ride} est retirée du contexte pour l'essai. */
+    /** Les quatre modules ont leur implémentation : celle de {@code ride} est retirée du contexte pour l'essai. */
     @Test
     void refusesToStartWhenOpenWithoutAnImplementation(CapturedOutput output) {
         assertThatThrownBy(() -> {
@@ -37,6 +37,17 @@ class PassengerErasureLockStartupTests {
     }
 
     @Test
+    void refusesToStartWhenOpenWithoutThePricingImplementation() {
+        assertThatThrownBy(() -> {
+                    try (ConfigurableApplicationContext context = runWithout("pricingPassengerDataEraser", OPEN)) {
+                        // Ne doit pas démarrer.
+                    }
+                })
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Modules sans PassengerDataEraser : pricing.");
+    }
+
+    @Test
     void startsWhenClosedWithoutAnImplementation() {
         try (ConfigurableApplicationContext context =
                 runWithout("ridePassengerDataEraser", "--fidju.account.deletion.erasure-enabled=false")) {
@@ -45,7 +56,7 @@ class PassengerErasureLockStartupTests {
     }
 
     @Test
-    void startsWhenOpenWithTheThreeImplementations() {
+    void startsWhenOpenWithEveryImplementation() {
         try (ConfigurableApplicationContext context = run(unchanged -> {}, OPEN)) {
             assertThat(context.isRunning()).isTrue();
             assertThat(context.getBeansOfType(PassengerDataEraser.class).values())

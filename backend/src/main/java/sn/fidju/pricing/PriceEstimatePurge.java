@@ -25,6 +25,9 @@ import org.springframework.scheduling.annotation.Scheduled;
  * de conservation sont supprimées. Une estimation encore valable, ou échue depuis moins longtemps, n'est jamais
  * supprimée ; une échéance exactement à la limite est gardée.
  *
+ * <p>Les estimations d'un compte passager supprimé sont en outre effacées à l'échéance de sa suppression
+ * ({@code PricingPassengerDataEraser}, L1-ACC-03).
+ *
  * <p>Aucune clé étrangère ne pointe vers {@code price_estimates} : la course garde seulement l'identifiant de
  * l'estimation reprise ({@code rides.price_estimate_id}, V11) et ne la relit qu'à sa création ({@link PriceEstimates}).
  * Passé le délai, une estimation inconnue est refusée comme une estimation qui n'a jamais existé.

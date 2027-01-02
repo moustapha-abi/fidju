@@ -34,12 +34,12 @@ class PassengerErasureLockTests {
     void theSwitchAloneIsEnoughToRefuse(Integer days) {
         assertThatThrownBy(() -> lock(true, days).afterSingletonsInstantiated())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification.");
+                .hasMessageContaining("Modules sans PassengerDataEraser : ride, safety, notification, pricing.");
     }
 
     @ParameterizedTest
     @CsvSource({"false", "true"})
-    void nothingIsRefusedWithTheThreeModules(boolean enabled) {
+    void nothingIsRefusedWithAllModules(boolean enabled) {
         assertThatCode(() -> lock(enabled, 7, OwningModule.values()).afterSingletonsInstantiated())
                 .doesNotThrowAnyException();
     }

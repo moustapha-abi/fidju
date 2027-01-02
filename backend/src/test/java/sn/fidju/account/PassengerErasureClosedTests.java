@@ -34,12 +34,14 @@ class PassengerErasureClosedTests {
         KeycloakAdminJournal keycloak = mock(KeycloakAdminJournal.class);
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        PassengerDataEraser eraser = mock(PassengerDataEraser.class);
         var erasure = new PassengerErasure(
                 deletions,
                 users,
                 usernames,
                 keycloak,
-                new StaticListableBeanFactory(Map.<String, Object>of()).getBeanProvider(PassengerDataEraser.class),
+                new StaticListableBeanFactory(Map.<String, Object>of("pricingEraser", eraser))
+                        .getBeanProvider(PassengerDataEraser.class),
                 new AccountDeletionProperties(delayDays, retentionMonths, null, Duration.ofMinutes(1), enabled),
                 events,
                 transactions,
@@ -47,6 +49,6 @@ class PassengerErasureClosedTests {
 
         erasure.eraseDue();
 
-        verifyNoInteractions(deletions, users, usernames, keycloak, events, transactions);
+        verifyNoInteractions(deletions, users, usernames, keycloak, events, transactions, eraser);
     }
 }
