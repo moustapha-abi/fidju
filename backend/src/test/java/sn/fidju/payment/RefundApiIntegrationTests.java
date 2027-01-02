@@ -627,7 +627,7 @@ class RefundApiIntegrationTests {
         outcome(refund, failed(), bearer("SUPPORT", support), null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"))
-                .andExpect(jsonPath("$.failureReason").value(RefundService.SUPPORT_REPORTED_CAUSE))
+                .andExpect(jsonPath("$.failureReason").value("SUPPORT_REPORTED"))
                 .andExpect(jsonPath("$.providerReference").value(nullValue()))
                 .andExpect(jsonPath("$.outcomeComment").value(COMMENT));
 
