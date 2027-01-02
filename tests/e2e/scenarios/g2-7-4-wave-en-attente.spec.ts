@@ -12,8 +12,8 @@ import { exigerPileLocale, memeInstant } from '../outils/positions';
  * `initiateMobileMoneyPayment`, `closeShift`, `recordCashPayment`).
  *
  * La session Wave est ouverte chez le **faux fournisseur** de la pile de développement : aucune requête ne sort, rien
- * n'est débité, et le lien rendu est sous le domaine réservé `.invalid`. Aucune notification de Wave n'est jouée : sans
- * secret de webhook dans la pile, « paiement refusé ou abandonné » (et la confirmation) restent hors de ce scénario.
+ * n'est débité, et le lien rendu est sous le domaine réservé `.invalid`. Aucune notification de Wave n'est jouée : le
+ * paiement refusé est joué par `g2-8-9-wave-refuse-especes.spec.ts`, la confirmation par `g2-8-8-wave-payee.spec.ts`.
  *
  * Deux cas du contrat : course prévue `WAVE` (attente bornée par le délai saisi) et course prévue en espèces payée en
  * ligne (question 123 du contrat, option C : aucune échéance, attente bornée par la session).

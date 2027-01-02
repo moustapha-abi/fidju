@@ -88,8 +88,9 @@ class SafetyAlertsTests {
             .addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
+    private final TrackingIdempotentRequestRepository requests = mock(TrackingIdempotentRequestRepository.class);
     private final SafetyAlerts registry = new SafetyAlerts(alerts, messages, views, mock(HeldSafetyAlerts.class),
-            mapper, new IdGenerator(), clock, mock(PlatformTransactionManager.class));
+            requests, mapper, new IdGenerator(), clock, mock(PlatformTransactionManager.class));
 
     private NewSafetyAlert written;
 
@@ -98,6 +99,24 @@ class SafetyAlertsTests {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    // ---------------------------------------------------------------- détachement d'un compte (L1-ACC-03)
+
+    @Test
+    void detachingAPassengerRedactsTheMemorisedAnswersOfTheDetachedAlertsOnly() {
+        UUID passenger = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        org.mockito.Mockito.when(alerts.detachPassenger(passenger))
+                .thenReturn(java.util.List.of(first, second), java.util.List.of());
+
+        assertThat(registry.detachPassenger(passenger)).containsExactly(first, second);
+        assertThat(registry.detachPassenger(passenger)).isEmpty();
+
+        org.mockito.Mockito.verify(requests).redactPassenger(first);
+        org.mockito.Mockito.verify(requests).redactPassenger(second);
+        org.mockito.Mockito.verifyNoMoreInteractions(requests);
     }
 
     // ---------------------------------------------------------------- écriture au registre

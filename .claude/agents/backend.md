@@ -31,3 +31,7 @@ Java 21, Spring Boot 3, Spring Modulith, Spring Security en serveur de ressource
 
 - Pas de vraies clés Wave ou Orange Money, pas d'appel aux environnements de production.
 - Pas de nouvelle dépendance majeure sans accord de l'agent `architecte`.
+
+## Avant toute poussée
+
+Lancer en local `./mvnw -q verify`. Une seule poussée par tour de corrections, au plus une relance manuelle de la CI par commit de tête, aucune relance d'essai quand Actions est en panne (`CLAUDE.md`, « Façon de travailler »).

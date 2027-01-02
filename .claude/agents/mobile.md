@@ -33,3 +33,7 @@ Les écrans de référence sont décrits dans `docs/conception/maquettes.md`.
 
 - Pas de publication sur Google Play ou l'App Store, pas de signature avec les clés de production.
 - Pas de stockage de données de paiement sur l'appareil.
+
+## Avant toute poussée
+
+Lancer en local `flutter analyze` et `flutter test` (si Flutter est disponible). Une seule poussée par tour de corrections, au plus une relance manuelle de la CI par commit de tête, aucune relance d'essai quand Actions est en panne (`CLAUDE.md`, « Façon de travailler »).

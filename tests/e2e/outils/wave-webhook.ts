@@ -52,6 +52,24 @@ export function corpsSuccesWave(succes: SuccesWave): string {
   });
 }
 
+export interface EchecWave {
+  /** Identifiant de l'événement : la clé du traitement unique. */
+  evenement: string;
+  /** Référence de la session (`Payment.providerReference`). */
+  session: string;
+  /** Code de `last_payment_error` (liste du cœur, `backend/README.md`), rendu dans `Payment.failureReason`. */
+  code: string;
+}
+
+/** Corps brut d'un échec de paiement (`checkout.session.payment_failed`), au format supposé par le cœur. */
+export function corpsEchecWave(echec: EchecWave): string {
+  return JSON.stringify({
+    id: echec.evenement,
+    type: 'checkout.session.payment_failed',
+    data: { id: echec.session, last_payment_error: { code: echec.code } },
+  });
+}
+
 /** Échange avec `receiveWaveWebhook`, joint en preuve (JRN-WAVE) : sans l'en-tête de signature. */
 export interface EchangeWave {
   horodatage: string;

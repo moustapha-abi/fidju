@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import {
   CHEMIN_WEBHOOK_WAVE,
+  corpsEchecWave,
   corpsSuccesWave,
   envoyerNotificationWave,
   signatureWave,
@@ -44,6 +45,14 @@ test.describe('Notification Wave', () => {
         transaction_id: 'tx-1',
         payer_name: 'payeur-fictif',
       },
+    });
+  });
+
+  test('corps d\'échec : type payment_failed, code dans last_payment_error', () => {
+    expect(JSON.parse(corpsEchecWave({ evenement: 'evt-1', session: 'cos-1', code: 'insufficient-funds' }))).toEqual({
+      id: 'evt-1',
+      type: 'checkout.session.payment_failed',
+      data: { id: 'cos-1', last_payment_error: { code: 'insufficient-funds' } },
     });
   });
 
