@@ -11,8 +11,8 @@ import java.util.UUID;
  * demande passe {@code FAILED} (étape {@code ERASURE}) et l'effacement est repris. Le message de l'exception n'est pas
  * journalisé.
  *
- * <p>Chaque implémentation déclare son module ({@link #module()}). Tant que {@code ride}, {@code safety} et
- * {@code notification} n'ont pas la leur, le cœur refuse de démarrer avec l'effacement ouvert
+ * <p>Chaque implémentation déclare son module ({@link #module()}). Tant que {@code ride}, {@code safety},
+ * {@code notification} et {@code pricing} n'ont pas la leur, le cœur refuse de démarrer avec l'effacement ouvert
  * ({@code PassengerErasureLock}).
  */
 public interface PassengerDataEraser {
@@ -21,7 +21,8 @@ public interface PassengerDataEraser {
     enum OwningModule {
         RIDE,
         SAFETY,
-        NOTIFICATION
+        NOTIFICATION,
+        PRICING
     }
 
     /** Module dont cette implémentation efface les données. */

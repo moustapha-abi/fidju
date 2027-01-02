@@ -448,6 +448,14 @@ BEGIN
         GRANT UPDATE (status, released_at, customer_phone)
             ON TABLE "${flyway:defaultSchema}".promo_code_redemptions TO fidju_app;
     END IF;
+    -- Détachement du compte passager à l'échéance de sa suppression (L1-ACC-03, V81) : le déclencheur
+    -- promo_code_redemptions_account_guard n'admet que le retrait daté.
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = '${flyway:defaultSchema}' AND table_name = 'promo_code_redemptions'
+                 AND column_name = 'passenger_detached_at') THEN
+        GRANT UPDATE (passenger_user_id, applied_by_user_id, passenger_detached_at)
+            ON TABLE "${flyway:defaultSchema}".promo_code_redemptions TO fidju_app;
+    END IF;
 END
 $$;
 

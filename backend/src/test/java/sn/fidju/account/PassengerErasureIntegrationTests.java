@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
@@ -34,6 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -290,6 +292,67 @@ class PassengerErasureIntegrationTests {
         erasure.eraseDue();
         assertThat(state()).isEqualTo("DATA_ERASED");
         assertThat(keycloak.findUserByUsername(username)).isEmpty();
+    }
+
+    /** Données du module Tarification (implémentation réelle) : rien avant l'échéance, tout à l'échéance. */
+    @Test
+    void thePricingDataLeavesTheAccountAtTheDueDateOnly() throws Exception {
+        UUID code = UUID.randomUUID();
+        UUID ride = UUID.randomUUID();
+        pricingData(code, ride);
+        try {
+            requestDeletion();
+            clock.set(DUE.minusMillis(1));
+            erasure.eraseDue();
+
+            assertThat(count("price_estimates", "created_by_user_id", passenger)).isEqualTo(1);
+            assertThat(count("promo_code_redemptions", "passenger_user_id", passenger)).isEqualTo(1);
+            assertThat(count("promo_code_attempts", "user_id", passenger)).isEqualTo(1);
+            assertThat(count("pricing_idempotent_requests", "caller_id", passenger)).isEqualTo(1);
+
+            clock.set(DUE);
+            erasure.eraseDue();
+            erasure.eraseDue();
+
+            assertThat(state()).isEqualTo("DATA_ERASED");
+            assertThat(count("price_estimates", "created_by_user_id", passenger)).isZero();
+            assertThat(count("promo_code_redemptions", "applied_by_user_id", passenger)).isZero();
+            assertThat(count("promo_code_attempts", "user_id", passenger)).isZero();
+            assertThat(count("pricing_idempotent_requests", "caller_id", passenger)).isZero();
+            assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM fidju.promo_code_redemptions WHERE ride_id = ?"
+                                    + " AND passenger_user_id IS NULL AND passenger_detached_at = ?",
+                            Integer.class, ride, at(DUE)))
+                    .isEqualTo(1);
+        } finally {
+            TestDatabase.owner().update("DELETE FROM fidju.promo_code_redemptions WHERE promo_code_id = ?", code);
+            TestDatabase.owner().update("DELETE FROM fidju.promo_codes WHERE id = ?", code);
+        }
+    }
+
+    private void pricingData(UUID code, UUID ride) {
+        TestDatabase.owner().update(
+                "INSERT INTO fidju.promo_codes (id, code, discount_type, discount_amount_xof, valid_from,"
+                        + " usage_count, active, created_by_user_id, created_at)"
+                        + " VALUES (?, ?, 'FIXED_AMOUNT', 100, ?, 1, true, ?, ?)",
+                code, "EFFACE-" + code.toString().substring(0, 8).toUpperCase(Locale.ROOT), at(START),
+                UUID.randomUUID(), at(START));
+        jdbc.update("INSERT INTO fidju.price_estimates (id, fare_id, price_xof, discount_xof, amount_due_xof, pickup,"
+                        + " dropoff, created_by_user_id, created_by_role, created_at, expires_at, promo_code_id)"
+                        + " SELECT ?, id, 500, 100, 400, ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 'PASSENGER', ?, ?, ?"
+                        + " FROM fidju.fares WHERE effective_until IS NULL",
+                UUID.randomUUID(), passenger, at(START), at(START.plusSeconds(300)), code);
+        jdbc.update("INSERT INTO fidju.promo_code_redemptions (id, promo_code_id, ride_id, passenger_user_id,"
+                        + " applied_by_user_id, applied_by_role, discount_xof, status, created_at)"
+                        + " VALUES (?, ?, ?, ?, ?, 'PASSENGER', 100, 'APPLIED', ?)",
+                UUID.randomUUID(), code, ride, passenger, passenger, at(START));
+        jdbc.update("INSERT INTO fidju.promo_code_attempts (id, user_id, attempted_at) VALUES (?, ?, ?)",
+                UUID.randomUUID(), passenger, at(START));
+        jdbc.update("INSERT INTO fidju.pricing_idempotent_requests (id, caller_id, idempotency_key, operation,"
+                        + " request_hash, response_status, response_body, created_at)"
+                        + " VALUES (?, ?, ?, 'createPriceEstimate', decode(repeat('00', 32), 'hex'), 201, '{}', ?)",
+                UUID.randomUUID(), passenger, UUID.randomUUID(), at(START));
     }
 
     /** Défense : un compte qui n'est plus seulement passager n'est jamais effacé. */

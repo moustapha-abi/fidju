@@ -25,16 +25,21 @@
  * ({@code PriceEstimatePurge}, {@code fidju.pricing.estimates.retention} ; ADR 0035, point 3), les réponses mémorisées
  * 24 heures après leur création ({@code PricingIdempotentResponsePurge}).
  *
+ * <p>Effacement à l'échéance des données d'un compte passager ({@code PricingPassengerDataEraser}, SPI
+ * {@link sn.fidju.account.PassengerDataEraser}, L1-ACC-03) : estimations, essais refusés et réponses mémorisées du compte
+ * supprimés, usages de codes détachés.
+ *
  * <p>Pas encore : limite de tentatives sur le code saisi (tant qu'elle manque, les codes restent fermés par
  * {@code fidju.pricing.promo-codes.enabled}, faux par défaut), liste des usages
  * ({@code listPromoCodeRedemptions}), distance, durée et tracé du trajet (OSRM) dans l'estimation.
  *
- * <p>Dépend du paquet technique partagé et de l'API publique du module {@code tracking}
+ * <p>Dépend du paquet technique partagé, de l'API publique du module {@code account} (SPI
+ * {@link sn.fidju.account.PassengerDataEraser}) et de celle du module {@code tracking}
  * ({@link sn.fidju.tracking.ServiceZones} : zone de service).
  */
 @ApplicationModule(
         displayName = "Tarification",
-        allowedDependencies = {"shared", "tracking"})
+        allowedDependencies = {"shared", "account", "tracking"})
 package sn.fidju.pricing;
 
 import org.springframework.modulith.ApplicationModule;
