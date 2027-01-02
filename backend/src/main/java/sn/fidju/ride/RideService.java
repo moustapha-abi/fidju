@@ -892,6 +892,20 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         realtime.paymentStatusChanged(published, payment);
     }
 
+    /** Total remboursé : voir {@link RidePaymentUpdates#applyRefundedAmount}. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyRefundedAmount(UUID rideId, UUID paymentId, long refundedAmountXof) {
+        StoredRide ride = rides.lockById(rideId)
+                .orElseThrow(() -> new IllegalStateException("Course " + rideId + " absente."));
+        StoredRide.Paid paid = ride.paid();
+        // Le remboursement d'un autre paiement (rapprochement) ne compte pas ; un total déjà appliqué ne change rien.
+        if (paid == null || !paymentId.equals(paid.paymentId()) || refundedAmountXof <= paid.refundedAmountXof()) {
+            return;
+        }
+        rides.updateRefundedAmount(ride, ride.refunded(refundedAmountXof));
+    }
+
     /**
      * File des demandes sans chauffeur ({@code listUnassignedRides}) : courses {@code DISPATCH_OPERATEUR}, des plus
      * anciennes aux plus récentes (heure de création, puis identifiant).

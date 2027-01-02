@@ -42,10 +42,12 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.ride.RidePaymentUpdates;
 
 /**
  * {@code createRefund} et {@code listRefunds} de bout en bout (L1-PAY-03) : sécurité réelle, idempotence, vraie base
@@ -100,6 +102,12 @@ class RefundApiIntegrationTests {
 
     @Autowired
     private RefundService service;
+
+    @Autowired
+    private RidePaymentUpdates rides;
+
+    @Autowired
+    private TransactionTemplate transaction;
 
     @Autowired
     private ApplicationEvents events;
@@ -193,6 +201,89 @@ class RefundApiIntegrationTests {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REFUND_ALREADY_REFUNDED"));
         assertThat(CALLS.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aSucceededRefundIsServedToThePassengerOnlyAndAdvancesTheRevision() throws Exception {
+        UUID payment = wavePayment();
+        UUID ride = paidBy(payment);
+        passengerReadsRefunded(ride, 0, 1);
+
+        refund(payment, "PROVIDER", 500).andExpect(status().isCreated());
+
+        passengerReadsRefunded(ride, 500, 2);
+        mvc.perform(get("/api/v1/rides").header(HttpHeaders.AUTHORIZATION, bearer("PASSENGER", passenger)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].refundedAmountXof").value(500));
+        mvc.perform(get("/api/v1/rides/" + ride + "/receipt")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("PASSENGER", passenger)))
+                .andExpect(jsonPath("$.refundedAmountXof").value(500));
+        for (String token : List.of(
+                TestTokens.driverOn(TABLET).subject(driver.toString()).bearer(),
+                bearer("OPERATOR", UUID.randomUUID()),
+                bearer("FLEET_MANAGER", UUID.randomUUID()),
+                bearer("SUPPORT", support))) {
+            mvc.perform(get("/api/v1/rides/" + ride).header(HttpHeaders.AUTHORIZATION, token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.refundedAmountXof").doesNotExist());
+            mvc.perform(get("/api/v1/rides").header(HttpHeaders.AUTHORIZATION, token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].refundedAmountXof").doesNotExist());
+        }
+        assertThat(jdbc.queryForObject(
+                        "SELECT status || '/' || version FROM fidju.rides WHERE id = ?", String.class, ride))
+                .isEqualTo("PAYEE/1");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_events", Integer.class)).isZero();
+
+        // Le même total appliqué de nouveau ne change ni le total ni la révision.
+        transaction.executeWithoutResult(status -> {
+            rides.lockForPayment(ride);
+            rides.applyRefundedAmount(ride, payment, 500);
+        });
+        passengerReadsRefunded(ride, 500, 2);
+    }
+
+    @Test
+    void aRefundThatDidNotSucceedIsNotCounted() throws Exception {
+        UUID payment = wavePayment();
+        UUID ride = paidBy(payment);
+
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Refused();
+        refund(payment, "PROVIDER", 500).andExpect(jsonPath("$.status").value("FAILED"));
+        passengerReadsRefunded(ride, 0, 1);
+
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Deferred();
+        refund(payment, "PROVIDER", 500).andExpect(jsonPath("$.status").value("PENDING"));
+        passengerReadsRefunded(ride, 0, 1);
+
+        jdbc.update("UPDATE fidju.payment_refunds SET provider_answered = false WHERE status = 'PENDING'");
+        service.interruptUnanswered();
+        passengerReadsRefunded(ride, 0, 1);
+    }
+
+    @Test
+    void theRefundOfAnotherPaymentOfTheRideIsNeitherOnTheRideNorOnTheReceipt() throws Exception {
+        UUID settling = wavePayment();
+        UUID ride = paidBy(settling);
+        // Second paiement réussi de la même course, mis en rapprochement (ADR 0009, ADR 0082).
+        UUID other = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, created_at, completed_at, provider_reference)"
+                        + " VALUES (?, ?, ?, 'WAVE', 'ONLINE_CHECKOUT', 'SUCCEEDED', 1, 500, 500, 500, now(), now(), ?)",
+                other,
+                ride,
+                shift,
+                "cos-secrete-" + other);
+
+        refund(other, "MANUAL", 500).andExpect(status().isCreated());
+
+        passengerReadsRefunded(ride, 0, 1);
+        mvc.perform(get("/api/v1/rides/" + ride + "/receipt")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("PASSENGER", passenger)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundedAmountXof").value(0))
+                .andExpect(jsonPath("$.refunds", hasSize(0)));
     }
 
     @Test
@@ -323,6 +414,9 @@ class RefundApiIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM fidju.rides WHERE id = ?", String.class, ride))
                 .isEqualTo("PAYEE");
         assertThat(CALLS.get()).isZero();
+        // Encaissement réel puis remboursement manuel : même total sur la course que sur le reçu.
+        mvc.perform(get("/api/v1/rides/" + ride).header(HttpHeaders.AUTHORIZATION, bearer("PASSENGER", passenger)))
+                .andExpect(jsonPath("$.refundedAmountXof").value(500));
     }
 
     @ParameterizedTest
@@ -552,6 +646,24 @@ class RefundApiIntegrationTests {
                 shift,
                 "cos-secrete-" + id);
         return id;
+    }
+
+    /** Course du paiement, marquée payée par lui ; rend son identifiant. */
+    private UUID paidBy(UUID payment) {
+        UUID ride = jdbc.queryForObject("SELECT ride_id FROM fidju.payments WHERE id = ?", UUID.class, payment);
+        jdbc.update(
+                "UPDATE fidju.rides SET final_price_xof = 500, paid_at = now(), payment_status = 'SUCCEEDED',"
+                        + " last_payment_id = ? WHERE id = ?",
+                payment,
+                ride);
+        return ride;
+    }
+
+    private void passengerReadsRefunded(UUID ride, int refundedXof, int revision) throws Exception {
+        mvc.perform(get("/api/v1/rides/" + ride).header(HttpHeaders.AUTHORIZATION, bearer("PASSENGER", passenger)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundedAmountXof").value(refundedXof))
+                .andExpect(jsonPath("$.revision").value(revision));
     }
 
     /** Course de l'app du passager, prix annoncé 500 XOF. */
