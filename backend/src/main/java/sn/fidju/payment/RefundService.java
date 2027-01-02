@@ -40,12 +40,13 @@ class RefundService {
 
     private static final Logger log = LoggerFactory.getLogger(RefundService.class);
 
-    /** Causes d'échec, textes fixes en français (ADR 0057). */
+    /** Causes d'échec, textes fixes en français (ADR 0057) ; leurs codes viennent avec le contrat 3.45.0. */
     static final String REFUSED_CAUSE = "Remboursement refusé par Wave.";
 
     static final String NOT_SENT_CAUSE = "La demande n'est pas partie chez Wave.";
 
-    static final String SUPPORT_REPORTED_CAUSE = "Échec constaté par le support.";
+    /** Code du contrat, traduit par le back-office (choix 149 A du product owner titulaire, 2 janvier 2027). */
+    static final String SUPPORT_REPORTED_CAUSE = "SUPPORT_REPORTED";
 
     private final RidePaymentUpdates rides;
     private final PaymentRepository payments;
