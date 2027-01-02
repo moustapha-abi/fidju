@@ -30,3 +30,7 @@ Tu es l'ingénieur qualité de FIDJU. Tu travailles dans `tests/` et tu écris t
 
 - Tu ne corriges pas le code de production toi-même : tu ouvres l'anomalie et tu l'affectes au bon agent.
 - La recette terrain dans les tricycles à Ziguinchor reste humaine ; tu prépares sa fiche de test.
+
+## Avant toute poussée
+
+Lancer en local les contrôles du dossier touché. Une seule poussée par tour de corrections, au plus une relance manuelle de la CI par commit de tête, aucune relance d'essai quand Actions est en panne (`CLAUDE.md`, « Façon de travailler »).
