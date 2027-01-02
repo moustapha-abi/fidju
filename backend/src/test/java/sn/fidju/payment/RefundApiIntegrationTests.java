@@ -50,8 +50,8 @@ import sn.fidju.account.security.TestTokens;
 import sn.fidju.ride.RidePaymentUpdates;
 
 /**
- * {@code createRefund} et {@code listRefunds} de bout en bout (L1-PAY-03) : sécurité réelle, idempotence, vraie base
- * PostgreSQL (Testcontainers) sous {@code fidju_app}, passerelle Wave de test. Données fictives.
+ * {@code createRefund}, {@code listRefunds} et {@code recordRefundOutcome} de bout en bout (L1-PAY-03) : sécurité
+ * réelle, idempotence, vraie base PostgreSQL (Testcontainers) sous {@code fidju_app}, passerelle Wave de test. Données fictives.
  */
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
@@ -68,6 +68,8 @@ class RefundApiIntegrationTests {
     private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-000000000be1");
     private static final UUID TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000bf1");
     private static final String REASON = "Motif-confidentiel 771234567";
+    private static final String COMMENT = "Commentaire-confidentiel : vu au portail marchand";
+    private static final String WAVE_REFERENCE = "ref-saisie-secrete";
 
     private static final AtomicInteger CALLS = new AtomicInteger();
     private static volatile boolean waveAvailable = true;
@@ -93,6 +95,9 @@ class RefundApiIntegrationTests {
             };
         }
     }
+
+    @Autowired
+    private RefundStore store;
 
     @Autowired
     private MockMvc mvc;
@@ -579,6 +584,267 @@ class RefundApiIntegrationTests {
                                 + " WHERE id = ?",
                         payment))
                 .hasMessageContaining("payments_refund_amounts_ck");
+    }
+
+    @Test
+    void aSucceededOutcomeSettlesTheRefundAsAWaveSuccessDoes() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+
+        outcome(refund, succeeded(), bearer("SUPPORT", support), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(refund.toString()))
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.providerReference").value(WAVE_REFERENCE))
+                .andExpect(jsonPath("$.failureReason").value(nullValue()))
+                .andExpect(jsonPath("$.unconfirmedReason").value(nullValue()))
+                .andExpect(jsonPath("$.supportCheckRequiredAt").isString())
+                .andExpect(jsonPath("$.outcomeRecordedBy.userId").value(support.toString()))
+                .andExpect(jsonPath("$.outcomeRecordedBy.role").value("SUPPORT"))
+                .andExpect(jsonPath("$.outcomeComment").value(COMMENT))
+                .andExpect(jsonPath("$.completedAt").isString());
+
+        assertThat(state(payment)).isEqualTo("500/0/3");
+        assertThat(events.stream(RefundSucceeded.class)).singleElement()
+                .extracting(RefundSucceeded::refundId).isEqualTo(refund);
+        assertThat(jdbc.queryForObject(
+                        "SELECT status || '|' || actor_role || '|' || provider_reference || '|' || outcome_comment"
+                                + " || '|' || previous_unconfirmed_reason FROM fidju.payment_refund_journal"
+                                + " WHERE actor_user_id = ? AND outcome_comment IS NOT NULL AND refund_id = ?",
+                        String.class,
+                        support,
+                        refund))
+                .isEqualTo("SUCCEEDED|SUPPORT|" + WAVE_REFERENCE + "|" + COMMENT + "|PROVIDER_TIMEOUT");
+        assertThat(CALLS.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedOutcomeFreesTheAmountForANewRequest() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+        refund(payment, "MANUAL", 500).andExpect(jsonPath("$.code").value("REFUND_PENDING"));
+
+        outcome(refund, failed(), bearer("SUPPORT", support), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureReason").value("SUPPORT_REPORTED"))
+                .andExpect(jsonPath("$.providerReference").value(nullValue()))
+                .andExpect(jsonPath("$.outcomeComment").value(COMMENT));
+
+        assertThat(state(payment)).isEqualTo("0/0/3");
+        assertThat(events.stream(RefundSucceeded.class)).isEmpty();
+        refund(payment, "MANUAL", 500).andExpect(status().isCreated());
+    }
+
+    @Test
+    void theOutcomeIsRecordedOnceAndReplayedWithTheSameKey() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+        UUID key = UUID.randomUUID();
+        String token = bearer("SUPPORT", support);
+        outcome(refund, succeeded(), token, key).andExpect(status().isOk());
+
+        outcome(refund, succeeded(), token, key)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(refund.toString()))
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        outcome(refund, failed(), token, key)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        outcome(refund, failed(), token, UUID.randomUUID())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFUND_OUTCOME_NOT_ALLOWED"));
+        outcome(refund, succeeded(), token, null).andExpect(status().isConflict());
+
+        assertThat(state(payment)).isEqualTo("500/0/3");
+        assertThat(events.stream(RefundSucceeded.class)).hasSize(1);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.payment_refund_journal WHERE outcome_comment IS NOT NULL",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT response_body FROM fidju.payment_idempotent_requests", String.class))
+                .noneMatch(body -> body.contains("confidentiel") || body.contains(WAVE_REFERENCE));
+    }
+
+    @Test
+    void twoSimultaneousOutcomesSettleTheRefundOnce() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+
+        CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> statusOfOutcome(refund, succeeded()));
+        CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> statusOfOutcome(refund, failed()));
+
+        assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+        assertThat(state(payment)).isIn("500/0/3", "0/0/3");
+    }
+
+    @Test
+    void aLateWaveAnswerDoesNotChangeARecordedOutcome() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+        outcome(refund, failed(), bearer("SUPPORT", support), null).andExpect(status().isOk());
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Succeeded("ref-wave-tardive");
+
+        StoredRefund answered = service.callProvider(store.findById(refund).orElseThrow());
+
+        assertThat(answered.status()).isEqualTo(RefundStatus.FAILED);
+        assertThat(answered.providerReference()).isNull();
+        assertThat(state(payment)).isEqualTo("0/0/3");
+        assertThat(events.stream(RefundSucceeded.class)).isEmpty();
+    }
+
+    @Test
+    void anOutcomeIsRefusedUnlessTheRefundAwaitsTheSupport() throws Exception {
+        String token = bearer("SUPPORT", support);
+        UUID manualPayment = wavePayment();
+        refund(manualPayment, "MANUAL", 500).andExpect(status().isCreated());
+        UUID manual = refundOf(manualPayment);
+        UUID unconfirmedPayment = wavePayment();
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Unknown(RefundUnconfirmedReason.PROVIDER_TIMEOUT);
+        refund(unconfirmedPayment, "PROVIDER", 500).andExpect(status().isCreated());
+        UUID stillResent = refundOf(unconfirmedPayment);
+        UUID pendingPayment = wavePayment();
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Deferred();
+        refund(pendingPayment, "PROVIDER", 500).andExpect(status().isCreated());
+
+        for (UUID refused : List.of(manual, stillResent, refundOf(pendingPayment))) {
+            outcome(refused, succeeded(), token, null)
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_OUTCOME_NOT_ALLOWED"));
+        }
+
+        assertThat(state(unconfirmedPayment)).isEqualTo("0/500/2");
+        assertThat(state(pendingPayment)).isEqualTo("0/500/2");
+        assertThat(events.stream(RefundSucceeded.class)).hasSize(1);
+    }
+
+    @Test
+    void aSuccessWithoutTheWaveReferenceIsRefused() throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+
+        for (String body : List.of(
+                "{\"outcome\":\"SUCCEEDED\",\"comment\":\"Vu\"}",
+                "{\"outcome\":\"SUCCEEDED\",\"comment\":\"Vu\",\"providerReference\":null}")) {
+            outcome(refund, body, bearer("SUPPORT", support), null)
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("REFUND_PROVIDER_REFERENCE_REQUIRED"));
+        }
+
+        assertThat(state(payment)).isEqualTo("0/500/2");
+        assertThat(refundStatus()).isEqualTo("UNCONFIRMED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"comment\":\"Vu\"}",
+        "{\"outcome\":\"PENDING\",\"comment\":\"Vu\"}",
+        "{\"outcome\":\"FAILED\"}",
+        "{\"outcome\":\"FAILED\",\"comment\":\"  \"}",
+        "{\"outcome\":\"FAILED\",\"comment\":\"Vu\",\"providerReference\":\"ref\"}",
+        "{\"outcome\":\"SUCCEEDED\",\"comment\":\"Vu\",\"providerReference\":\"\"}"
+    })
+    void anInvalidOutcomeBodyIsRefusedBeforeLookingForTheRefund(String body) throws Exception {
+        outcome(UUID.randomUUID(), body, bearer("SUPPORT", support), null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void anOutcomeOnAnUnknownRefundIsNotFound() throws Exception {
+        String token = bearer("SUPPORT", support);
+        outcome(UUID.randomUUID(), failed(), token, null)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        mvc.perform(post("/api/v1/refunds/abc/outcome")
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(failed()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Remboursement inconnu."));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "OPERATOR", "FLEET_MANAGER", "PASSENGER", "DRIVER"})
+    void onlyTheSupportRecordsAnOutcome(String role) throws Exception {
+        UUID payment = wavePayment();
+        UUID refund = refundAwaitingSupport(payment);
+        String token = role.equals("DRIVER")
+                ? TestTokens.driverOn(TABLET).subject(driver.toString()).bearer()
+                : bearer(role, UUID.randomUUID());
+
+        outcome(refund, failed(), token, null).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/refunds/" + refund + "/outcome")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(failed()))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(refundStatus()).isEqualTo("UNCONFIRMED");
+    }
+
+    @Test
+    void theOutcomeLogsCarryNoCommentNorWaveReference(CapturedOutput output) throws Exception {
+        UUID refund = refundAwaitingSupport(wavePayment());
+
+        outcome(refund, succeeded(), bearer("SUPPORT", support), UUID.randomUUID()).andExpect(status().isOk());
+
+        assertThat(output.getAll())
+                .contains("issue SUCCEEDED notée par le compte " + support)
+                .doesNotContain("Commentaire-confidentiel", WAVE_REFERENCE, "Motif-confidentiel", "cos-secrete");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "UPDATE fidju.payment_refunds SET outcome_recorded_by_user_id = gen_random_uuid(),"
+                + " outcome_recorded_by_role = 'SUPPORT', outcome_comment = 'x'",
+        "UPDATE fidju.payment_refunds SET outcome_comment = 'x'"
+    })
+    void theDatabaseRefusesAnOutcomeThatWasNotExpected(String sql) throws Exception {
+        refund(wavePayment(), "MANUAL", 500).andExpect(status().isCreated());
+
+        assertThatThrownBy(() -> jdbc.update(sql)).as(sql).hasStackTraceContaining("payment_refunds_outcome_ck");
+    }
+
+    /** Remboursement « à vérifier » aux renvois épuisés ; les renvois n'étant pas faits, l'heure est posée en base. */
+    private UUID refundAwaitingSupport(UUID payment) throws Exception {
+        waveAnswer = () -> new WaveRefundGateway.Outcome.Unknown(RefundUnconfirmedReason.PROVIDER_TIMEOUT);
+        refund(payment, "PROVIDER", 500).andExpect(jsonPath("$.status").value("UNCONFIRMED"));
+        UUID refund = refundOf(payment);
+        jdbc.update("UPDATE fidju.payment_refunds SET support_check_required_at = now() WHERE id = ?", refund);
+        return refund;
+    }
+
+    private UUID refundOf(UUID payment) {
+        return jdbc.queryForObject("SELECT id FROM fidju.payment_refunds WHERE payment_id = ?", UUID.class, payment);
+    }
+
+    private static String succeeded() {
+        return "{\"outcome\":\"SUCCEEDED\",\"comment\":\"" + COMMENT + "\",\"providerReference\":\""
+                + WAVE_REFERENCE + "\"}";
+    }
+
+    private static String failed() {
+        return "{\"outcome\":\"FAILED\",\"comment\":\"" + COMMENT + "\"}";
+    }
+
+    private ResultActions outcome(UUID refund, String body, String token, UUID key) throws Exception {
+        var request = post("/api/v1/refunds/" + refund + "/outcome")
+                .header(HttpHeaders.AUTHORIZATION, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+        if (key != null) {
+            request.header(KEY, key.toString());
+        }
+        return mvc.perform(request);
+    }
+
+    private int statusOfOutcome(UUID refund, String body) {
+        try {
+            return outcome(refund, body, bearer("SUPPORT", support), null).andReturn().getResponse().getStatus();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private int statusOfManual(UUID payment) {

@@ -20,15 +20,20 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code createRefund} et {@code listRefunds} (L1-PAY-03), réservés au support et à l'administrateur, vérifiés aussi par
- * le filtre de sécurité. {@code Idempotency-Key} est facultatif ; la réponse mémorisée ne garde que l'identifiant du
- * remboursement, relu au rejeu dans son état du moment (ni motif ni détail copiés, aucun nouvel appel au fournisseur).
+ * {@code createRefund}, {@code listRefunds} et {@code recordRefundOutcome} (L1-PAY-03), réservés au support et à
+ * l'administrateur, au support seul pour la saisie de l'issue ; rôles vérifiés aussi par le filtre de sécurité.
+ * {@code Idempotency-Key} est facultatif ; la réponse mémorisée ne garde que l'identifiant du
+ * remboursement, relu au rejeu dans son état du moment (ni motif, ni détail, ni commentaire copiés,
+ * aucun nouvel appel au fournisseur).
  */
 @RestController
 class RefundController {
 
     /** {@code x-roles} de {@code createRefund} et de {@code listRefunds}. */
     static final String REFUND_ROLES = "hasAnyRole('SUPPORT', 'ADMIN')";
+
+    /** {@code x-roles} de {@code recordRefundOutcome}. */
+    static final String OUTCOME_ROLES = "hasRole('SUPPORT')";
 
     private final RefundService refunds;
     private final RefundStore store;
@@ -87,6 +92,35 @@ class RefundController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(mapper.valueToTree(RefundView.of(refund)));
+    }
+
+    @PostMapping("/api/v1/refunds/{refundId}/outcome")
+    @PreAuthorize(OUTCOME_ROLES)
+    public ResponseEntity<JsonNode> recordRefundOutcome(
+            @PathVariable("refundId") UUID refundId,
+            @RequestHeader(name = PaymentController.IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
+            @RequestBody RefundOutcomeRequest request,
+            HttpServletRequest http) {
+        RefundOutcomeOrder order = RefundRules.outcomeOrder(refundId, request);
+        UUID userId = PaymentCaller.requiredUserId();
+
+        if (idempotencyKey == null) {
+            StoredRefund refund = refunds.recordOutcome(userId, "SUPPORT", order);
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapper.valueToTree(RefundView.of(refund)));
+        }
+        return idempotency.execute(
+                new PaymentIdempotency.Call(
+                        userId,
+                        idempotencyKey,
+                        "recordRefundOutcome",
+                        RefundRules.outcomeFingerprint(order),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI(),
+                        RefundController::identifierOnly,
+                        this::current),
+                () -> RefundView.of(refunds.recordOutcome(userId, "SUPPORT", order)));
     }
 
     @GetMapping("/api/v1/refunds")

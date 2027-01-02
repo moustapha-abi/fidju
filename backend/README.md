@@ -1248,7 +1248,11 @@ Emplacements des textes : `{receiptNumber}` (36 caractères aujourd'hui), `{date
 
 Total remboursé de la course (L1-PAY-04, contrat 3.39.0, migration V78) : au passage à `SUCCEEDED`, dans la même transaction, `RidePaymentUpdates.applyRefundedAmount` porte sur la course le total remboursé du paiement qui l'a payée et fait avancer sa `revision`, sans transition ni message WebSocket. `Ride.refundedAmountXof` est servi au passager seulement. Le reçu (`getRideReceipt`) ne compte lui aussi que les remboursements de ce paiement.
 
-Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, saisie de son issue (contrat à amender), notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
+Aucun adaptateur réel : le comportement de Wave est à confirmer en recette. Pas encore : renvoi d'une demande sans réponse, alerte `REFUND_UNCONFIRMED`, notification de remboursement, `getRefund`, SMS au passager (`RefundSucceeded` est publié, sans écouteur).
+
+#### Issue notée par le support (migration V79 ; contrat 3.38.0)
+
+`recordRefundOutcome` (`POST /api/v1/refunds/{refundId}/outcome`), rôle `SUPPORT` seul, `Idempotency-Key` facultatif : `SUCCEEDED` (référence chez Wave obligatoire) ou `FAILED` (montant libéré), commentaire obligatoire, sous le même verrou qu'une réponse de Wave, sans appel à Wave. Ouverte seulement pour un remboursement `UNCONFIRMED` dont `support_check_required_at` est renseigné. Tant que le renvoi par le cœur n'est pas réalisé, rien ne le renseigne : la route répond `409 REFUND_OUTCOME_NOT_ALLOWED`. Journal d'audit : auteur, issue, référence, commentaire et dernière cause « à vérifier ».
 
 ## Module Attribution (`sn.fidju.dispatch`)
 

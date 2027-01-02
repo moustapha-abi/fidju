@@ -46,6 +46,10 @@ enum PaymentErrorCode {
     REFUND_PROVIDER_NOT_SUPPORTED(422, "Remboursement par le fournisseur indisponible"),
     /** 422 : remboursement manuel sans description. */
     REFUND_DETAILS_REQUIRED(422, "Description obligatoire"),
+    /** 409 : remboursement qui n'attend pas que le support note son issue. */
+    REFUND_OUTCOME_NOT_ALLOWED(409, "Issue non saisissable"),
+    /** 422 : issue « remboursé » notée sans la référence du remboursement chez Wave. */
+    REFUND_PROVIDER_REFERENCE_REQUIRED(422, "Référence Wave obligatoire"),
     /** 422 : course sans numéro de téléphone pour l'envoi du reçu ({@code sendRideReceiptSms}). */
     RECEIPT_RECIPIENT_UNKNOWN(422, "Destinataire du reçu inconnu"),
     /** 429 : envoi du reçu non ouvert ou limite atteinte ; jamais mémorisé avec une clé d'idempotence. */
