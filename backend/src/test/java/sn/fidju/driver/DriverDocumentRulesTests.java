@@ -3,6 +3,8 @@ package sn.fidju.driver;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,5 +68,36 @@ class DriverDocumentRulesTests {
         refuses(() -> DriverDocumentCursor.read("abc"), DriverErrorCode.VALIDATION_ERROR);
         refuses(() -> DriverDocumentCursor.read("%%%"), DriverErrorCode.VALIDATION_ERROR);
         refuses(() -> DriverDocumentCursor.read("a".repeat(600)), DriverErrorCode.VALIDATION_ERROR);
+    }
+
+    private static DriverDocumentRules.Changes changes(String json) {
+        try {
+            return DriverDocumentRules.changes(json == null ? null : new ObjectMapper().readTree(json));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
+    @Test
+    void anAbsentFieldIsKeptAndANullOneIsCleared() {
+        var changes = changes("{\"documentNumber\":\"  AB-2 \",\"expiresOn\":null,\"autre\":1}");
+
+        assertThat(changes).isEqualTo(new DriverDocumentRules.Changes(true, "AB-2", false, null, true, null));
+        assertThat(changes.toString()).doesNotContain("AB-2");
+        assertThat(changes("{\"issuedOn\":\"2026-02-03\",\"documentNumber\":\" \"}"))
+                .isEqualTo(new DriverDocumentRules.Changes(
+                        true, null, true, LocalDate.of(2026, 2, 3), false, null));
+        assertThat(changes("{\"documentNumber\":\"\"}"))
+                .isEqualTo(new DriverDocumentRules.Changes(true, null, false, null, false, null));
+    }
+
+    @Test
+    void anUnusableCorrectionIsRefused() {
+        for (String body : new String[] {
+            null, "[]", "null", "{}", "{\"type\":\"PHOTO\"}", "{\"documentNumber\":3}", "{\"issuedOn\":\"\"}",
+            "{\"expiresOn\":\"31/01/2028\"}", "{\"documentNumber\":\"" + "1".repeat(51) + "\"}"
+        }) {
+            refuses(() -> changes(body), DriverErrorCode.VALIDATION_ERROR);
+        }
     }
 }

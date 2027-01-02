@@ -19,8 +19,8 @@ import sn.fidju.shared.BusinessZone;
  * transaction de l'écriture qui les cause : le registre de publications y inscrit la livraison, et une transaction
  * annulée ne publie rien.
  *
- * <p>Toute écriture qui change un permis en vigueur appelle {@link #licenseChanged} ; aujourd'hui le téléversement, et
- * les futures {@code updateDriverDocument} et {@code deleteDriverDocument}.
+ * <p>Toute écriture d'un permis appelle {@link #licenseChanged} : {@code uploadDriverDocument},
+ * {@code updateDriverDocument} et {@code deleteDriverDocument}.
  */
 @Component
 class DriverLicenses implements DriverLicenseStatus {

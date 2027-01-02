@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.DirectoryUser;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.driver.DriverDocumentAccessTrace.Action;
+import sn.fidju.driver.DriverDocumentRules.Changes;
 import sn.fidju.driver.DriverDocumentStore.Row;
 import sn.fidju.driver.DriverDocumentViews.DriverDocument;
 import sn.fidju.driver.DriverDocumentViews.DriverDocumentPage;
@@ -22,9 +23,9 @@ import sn.fidju.driver.PlannedShiftViews.Actor;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Pièces du dossier chauffeur (L1-DRV-03, partie 1) : téléverser (la nouvelle pièce d'un type remplace la précédente),
- * lister, consulter et lire le fichier. Chaque opération écrit le journal dans sa transaction. Les contrôles précèdent
- * les écritures.
+ * Pièces du dossier chauffeur (L1-DRV-03) : téléverser (la nouvelle pièce d'un type remplace la précédente), lister,
+ * consulter, lire le fichier, corriger les métadonnées et supprimer. Chaque opération écrit le journal dans sa
+ * transaction. Les contrôles précèdent les écritures.
  */
 @Service
 class DriverDocumentService {
@@ -104,10 +105,7 @@ class DriverDocumentService {
 
         UUID id = ids.newId();
         byte[] file = cipher.encrypt(content, fileContext(driverId, id));
-        byte[] number = upload.documentNumber() == null
-                ? null
-                : cipher.encrypt(
-                        upload.documentNumber().getBytes(StandardCharsets.UTF_8), numberContext(driverId, id));
+        byte[] number = encryptNumber(upload.documentNumber(), driverId, id);
         Instant now = now();
         Row row = new Row(
                 id,
@@ -132,6 +130,54 @@ class DriverDocumentService {
             licenses.licenseChanged(driverId, id);
         }
         return views(List.of(row)).get(0);
+    }
+
+    /**
+     * Corrige les métadonnées d'une pièce, en vigueur ou remplacée ; le fichier ne change pas. Même invariant que
+     * {@link #upload} pour {@code noRollbackFor} : aucune {@code DriverException} après la première écriture.
+     */
+    @Transactional(noRollbackFor = DriverException.class)
+    public DriverDocument update(UUID driverId, UUID documentId, Changes changes, UUID authorId) {
+        Row row = store.findForUpdate(driverId, documentId).orElseThrow(DriverDocumentService::unknownDocument);
+        LocalDate issuedOn = changes.hasIssuedOn() ? changes.issuedOn() : row.issuedOn();
+        LocalDate expiresOn = changes.hasExpiresOn() ? changes.expiresOn() : row.expiresOn();
+        DriverDocumentRules.requireLicenseExpiry(row.type(), expiresOn);
+        byte[] number =
+                changes.hasNumber() ? encryptNumber(changes.number(), driverId, documentId) : row.documentNumber();
+
+        Row updated = new Row(
+                row.id(),
+                row.driverId(),
+                row.type(),
+                row.status(),
+                number,
+                issuedOn,
+                expiresOn,
+                row.contentType(),
+                row.sizeBytes(),
+                row.uploadedByUserId(),
+                row.uploadedByRole(),
+                row.uploadedAt());
+        store.updateMetadata(updated);
+        trace.record(Action.UPDATED, driverId, documentId, authorId, now());
+        if (row.type() == DriverDocumentType.DRIVING_LICENSE) {
+            licenses.licenseChanged(driverId, documentId);
+        }
+        return views(List.of(updated)).get(0);
+    }
+
+    /**
+     * Supprime définitivement la pièce et son fichier ; le journal garde qui, quand et quelle pièce. La suppression de
+     * la pièce en vigueur ne remet pas en vigueur une pièce remplacée (le contrat ne le prévoit pas).
+     */
+    @Transactional(noRollbackFor = DriverException.class)
+    public void delete(UUID driverId, UUID documentId, UUID authorId) {
+        DriverDocumentType type =
+                store.delete(driverId, documentId).orElseThrow(DriverDocumentService::unknownDocument);
+        trace.record(Action.DELETED, driverId, documentId, authorId, now());
+        if (type == DriverDocumentType.DRIVING_LICENSE) {
+            licenses.licenseChanged(driverId, documentId);
+        }
     }
 
     @Transactional
@@ -180,9 +226,17 @@ class DriverDocumentService {
     }
 
     private Row require(UUID driverId, UUID documentId) {
-        return store.find(driverId, documentId)
-                .orElseThrow(() ->
-                        new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Pièce inconnue pour ce chauffeur."));
+        return store.find(driverId, documentId).orElseThrow(DriverDocumentService::unknownDocument);
+    }
+
+    private static DriverException unknownDocument() {
+        return new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Pièce inconnue pour ce chauffeur.");
+    }
+
+    private byte[] encryptNumber(String number, UUID driverId, UUID documentId) {
+        return number == null
+                ? null
+                : cipher.encrypt(number.getBytes(StandardCharsets.UTF_8), numberContext(driverId, documentId));
     }
 
     private void requireDriver(UUID driverId) {

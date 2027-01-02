@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
@@ -57,6 +60,21 @@ class DriverDocumentCipherTests {
         assertThatThrownBy(() -> cipher(KEY).decrypt(sealed, "piece-2")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> cipher(Base64.getEncoder().encodeToString(otherKey)).decrypt(sealed, "piece-1"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aKeyedHashIsStableAndDependsOnTheKey() throws NoSuchAlgorithmException {
+        byte[] otherKey = new byte[32];
+        otherKey[0] = 1;
+        String clear = "NUMERO-FICTIF-7788";
+
+        String hash = cipher(KEY).keyedHash(clear);
+
+        assertThat(hash).hasSize(64).isEqualTo(cipher(KEY).keyedHash(clear));
+        assertThat(cipher(Base64.getEncoder().encodeToString(otherKey)).keyedHash(clear)).isNotEqualTo(hash);
+        assertThat(hash).isNotEqualTo(HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(clear.getBytes(StandardCharsets.UTF_8))));
+        assertThatThrownBy(() -> cipher("").keyedHash(clear)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

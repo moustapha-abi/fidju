@@ -1,11 +1,13 @@
 package sn.fidju.driver;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,14 +17,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
+import sn.fidju.driver.DriverDocumentRules.Changes;
 import sn.fidju.driver.DriverDocumentService.DocumentFile;
 import sn.fidju.driver.DriverDocumentService.Upload;
 import sn.fidju.driver.DriverDocumentService.Uploader;
@@ -31,11 +37,11 @@ import sn.fidju.driver.DriverDocumentViews.DriverDocumentPage;
 
 /**
  * Routes du dossier chauffeur (L1-DRV-03) : {@code uploadDriverDocument}, {@code listDriverDocuments},
- * {@code getDriverDocument} et {@code downloadDriverDocumentFile}, réservées à {@code FLEET_MANAGER} et {@code ADMIN}
- * ({@code x-roles} du contrat).
+ * {@code getDriverDocument}, {@code updateDriverDocument}, {@code deleteDriverDocument} et
+ * {@code downloadDriverDocumentFile}, réservées à {@code FLEET_MANAGER} et {@code ADMIN} ({@code x-roles} du contrat).
  *
- * <p>Avec {@code Idempotency-Key}, la réponse mémorisée du téléversement, qui porte le numéro de la pièce, est chiffrée
- * ({@link ShiftIdempotency.BodyProtection}).
+ * <p>Avec {@code Idempotency-Key}, les réponses mémorisées du téléversement et de la correction, qui portent le numéro de
+ * la pièce, sont chiffrées ({@link ShiftIdempotency.BodyProtection}).
  *
  * <p>Les images sont traitées une à la fois ({@link DriverDocumentImageGate}). L'attente se fait ici, avant la
  * transaction : une requête en file ne retient ni connexion à la base ni verrou, et son expiration n'écrit rien.
@@ -80,6 +86,59 @@ class DriverDocumentController {
     public DriverDocument getDriverDocument(
             @PathVariable("driverId") UUID driverId, @PathVariable("documentId") UUID documentId) {
         return documents.get(driverId, documentId, DriverActor.requiredUserId());
+    }
+
+    /** {@code updateDriverDocument} : 200 et la pièce ; seuls les champs présents sont modifiés. */
+    @PatchMapping(DOCUMENTS + "/{documentId}")
+    @PreAuthorize(PlannedShiftController.MANAGE_ROLES)
+    public ResponseEntity<?> updateDriverDocument(
+            @PathVariable("driverId") UUID driverId,
+            @PathVariable("documentId") UUID documentId,
+            @RequestHeader(name = ShiftController.IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
+            @RequestBody(required = false) JsonNode body,
+            HttpServletRequest http) {
+        UUID authorId = DriverActor.requiredUserId();
+        Changes changes = DriverDocumentRules.changes(body);
+        if (idempotencyKey == null) {
+            return ResponseEntity.ok(documents.update(driverId, documentId, changes, authorId));
+        }
+        return idempotency.execute(
+                new ShiftIdempotency.Call(
+                        authorId,
+                        idempotencyKey,
+                        "updateDriverDocument",
+                        fingerprint(driverId, documentId, changes),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> documents.update(driverId, documentId, changes, authorId),
+                protection(authorId, idempotencyKey));
+    }
+
+    /** {@code deleteDriverDocument} : 204 sans corps. */
+    @DeleteMapping(DOCUMENTS + "/{documentId}")
+    @PreAuthorize(PlannedShiftController.MANAGE_ROLES)
+    public ResponseEntity<?> deleteDriverDocument(
+            @PathVariable("driverId") UUID driverId,
+            @PathVariable("documentId") UUID documentId,
+            @RequestHeader(name = ShiftController.IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
+            HttpServletRequest http) {
+        UUID authorId = DriverActor.requiredUserId();
+        if (idempotencyKey == null) {
+            documents.delete(driverId, documentId, authorId);
+            return ResponseEntity.noContent().build();
+        }
+        return idempotency.execute(
+                new ShiftIdempotency.Call(
+                        authorId,
+                        idempotencyKey,
+                        "deleteDriverDocument",
+                        deletionFingerprint(driverId, documentId),
+                        HttpStatus.NO_CONTENT.value(),
+                        http.getRequestURI()),
+                () -> {
+                    documents.delete(driverId, documentId, authorId);
+                    return null;
+                });
     }
 
     /** Le contrat impose {@code Cache-Control: no-store} et le type de la pièce (JPEG, PNG ou PDF). */
@@ -127,7 +186,6 @@ class DriverDocumentController {
         if (idempotencyKey == null) {
             return ResponseEntity.status(HttpStatus.CREATED).body(documents.upload(driverId, upload, uploader));
         }
-        String context = "driver-document-response:" + uploader.userId() + ":" + idempotencyKey;
         return idempotency.execute(
                 new ShiftIdempotency.Call(
                         uploader.userId(),
@@ -137,17 +195,59 @@ class DriverDocumentController {
                         HttpStatus.CREATED.value(),
                         instance),
                 () -> documents.upload(driverId, upload, uploader),
-                new ShiftIdempotency.BodyProtection() {
-                    @Override
-                    public String seal(String body) {
-                        return cipher.encryptText(body, context);
-                    }
+                protection(uploader.userId(), idempotencyKey));
+    }
 
-                    @Override
-                    public String open(String stored) {
-                        return cipher.decryptText(stored, context);
-                    }
-                });
+    private ShiftIdempotency.BodyProtection protection(UUID userId, UUID idempotencyKey) {
+        String context = "driver-document-response:" + userId + ":" + idempotencyKey;
+        return new ShiftIdempotency.BodyProtection() {
+            @Override
+            public String seal(String body) {
+                return cipher.encryptText(body, context);
+            }
+
+            @Override
+            public String open(String stored) {
+                return cipher.decryptText(stored, context);
+            }
+        };
+    }
+
+    /**
+     * Chemin et champs présents ; un champ présent à {@code null} (liste d'une valeur nulle) diffère d'un champ absent.
+     * Seul le SHA-256 de ce texte est gardé. Le numéro n'y entre que par son empreinte à clé secrète
+     * ({@link DriverDocumentCipher#keyedHash}) : l'empreinte conservée ne permet pas de le retrouver sans la clé.
+     */
+    private String fingerprint(UUID driverId, UUID documentId, Changes changes) {
+        Map<String, Object> fingerprint = new LinkedHashMap<>();
+        fingerprint.put("driverId", driverId);
+        fingerprint.put("documentId", documentId);
+        if (changes.hasNumber()) {
+            String number = changes.number();
+            fingerprint.put("documentNumber", Arrays.asList(number == null ? null : cipher.keyedHash(number)));
+        }
+        if (changes.hasIssuedOn()) {
+            fingerprint.put("issuedOn", String.valueOf(changes.issuedOn()));
+        }
+        if (changes.hasExpiresOn()) {
+            fingerprint.put("expiresOn", String.valueOf(changes.expiresOn()));
+        }
+        return json(fingerprint);
+    }
+
+    private String deletionFingerprint(UUID driverId, UUID documentId) {
+        Map<String, Object> fingerprint = new LinkedHashMap<>();
+        fingerprint.put("driverId", driverId);
+        fingerprint.put("documentId", documentId);
+        return json(fingerprint);
+    }
+
+    private String json(Map<String, Object> fingerprint) {
+        try {
+            return mapper.writeValueAsString(fingerprint);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Empreinte de la requête non calculable.", e);
+        }
     }
 
     private static byte[] content(MultipartFile file) {
@@ -170,8 +270,8 @@ class DriverDocumentController {
             fingerprint.put(
                     "file",
                     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(upload.content())));
-            return mapper.writeValueAsString(fingerprint);
-        } catch (NoSuchAlgorithmException | JsonProcessingException e) {
+            return json(fingerprint);
+        } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("Empreinte de la requête non calculable.", e);
         }
     }
