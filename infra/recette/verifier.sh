@@ -340,19 +340,21 @@ if [ "$journal_compose" = 1 ]; then
     ko "journal du frontal : redirection prompt=none absente du journal"
   fi
   # Lien de partage (ADR 0097) : jeton fictif dans l'adresse demandée et dans Referer, sur la
-  # route elle-même (aussi sous une écriture que le cœur pourrait recevoir : double barre) et en
+  # route elle-même (aussi sous d'autres écritures : double barre, barre encodée %2F) et en
   # Referer d'une autre page. Le jeton est cherché dans tout le journal, sortie d'erreur comprise.
   jeton="fictif$(openssl rand -hex 16)"
   marque="partage$(openssl rand -hex 6)"
   partage="/api/v1/shared-rides/$jeton"
   http --output /dev/null --header "Referer: $base$partage" "$base$partage?verification=$marque"
   http --output /dev/null --path-as-is "$base/$partage?verification=$marque-double"
+  http --output /dev/null --path-as-is "$base/api/v1/shared-rides%2F$jeton?verification=$marque-encodee"
   http --output /dev/null --header "Referer: $base$partage" "$base$chemin-partage?verification=$marque"
   # Redirection de HTTP vers HTTPS : le chemin, donc le jeton, est recopié dans Location.
   curl --silent --max-time 20 --noproxy "$hote" --output /dev/null "http://$hote$partage?verification=$marque-http"
   attendues=(
     "\"uri\":\"/api/v1/shared-rides/REDACTED?verification=$marque\""
     "\"uri\":\"//api/v1/shared-rides/REDACTED?verification=$marque-double\""
+    "\"uri\":\"/api/v1/shared-rides%2FREDACTED?verification=$marque-encodee\""
     "\"uri\":\"$chemin-partage?verification=$marque\""
     "\"Referer\":[\"$base/api/v1/shared-rides/REDACTED\"]"
     "\"Location\":[\"https://$hote/api/v1/shared-rides/REDACTED?verification=$marque-http\"]"

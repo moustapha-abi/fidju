@@ -24,11 +24,12 @@
 # l'en-tête Location des réponses (la redirection de HTTP vers HTTPS y recopie le chemin). Caddy
 # n'admet qu'un filtre par champ : le jeton de partage (segment de chemin) et les paramètres de
 # requête passent donc par le même filtre `multi_regexp`.
-#   1. jeton du lien de partage : tout ce qui suit shared-rides/ dans le chemin (ADR 0097) ;
+#   1. jeton du lien de partage : tout ce qui suit shared-rides/ dans le chemin, la barre étant
+#      aussi reconnue sous sa forme encodée %2F (ADR 0097) ;
 #   2. paramètres OIDC code, state, session_state et id_token_hint (C61, C70) et numéro du client
 #      customerPhone (C8).
 (masque_adresse) {
-	regexp (?i)(/shared(?:-|%2d)rides[^/?#]*/+)[^?#]+ ${1}REDACTED
+	regexp (?i)(/shared(?:-|%2d)rides[^/?#]*?(?:/|%2f)+)[^?#]+ ${1}REDACTED
 	regexp (?i)([?&](?:code|state|session_state|id_token_hint|customerPhone)=)[^&#]* ${1}REDACTED
 }
 
