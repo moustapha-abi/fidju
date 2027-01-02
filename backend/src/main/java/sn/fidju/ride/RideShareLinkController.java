@@ -16,7 +16,8 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * {@code createRideShareLink} (L1-RID-04) : {@code 201} et le lien, {@code x-roles: [PASSENGER]}, {@code
  * Idempotency-Key} obligatoire. Un rejeu rend la réponse mémorisée (même lien, même {@code smsSent}) sans second lien ni
- * second SMS.
+ * second SMS. Après {@code expiresAt}, il ne rend plus le jeton ni l'{@code url} d'origine
+ * ({@link RideShareLinkResponseErasure}).
  *
  * <p>Empreinte mémorisée avec la clé : la course et la forme <b>masquée</b> du numéro (indicatif et deux derniers
  * chiffres). Une empreinte du numéro complet le laisserait retrouver dans la base par essais successifs. Conséquence :
@@ -28,9 +29,13 @@ class RideShareLinkController {
     private final RideShareLinkService links;
     private final RideIdempotency idempotency;
 
-    RideShareLinkController(RideShareLinkService links, RideIdempotency idempotency) {
+    private final RideShareLinkResponseErasure erasure;
+
+    RideShareLinkController(
+            RideShareLinkService links, RideIdempotency idempotency, RideShareLinkResponseErasure erasure) {
         this.links = links;
         this.idempotency = idempotency;
+        this.erasure = erasure;
     }
 
     @PostMapping("/api/v1/rides/{rideId}/share-links")
@@ -46,10 +51,11 @@ class RideShareLinkController {
                 new RideIdempotency.Call(
                         passenger,
                         idempotencyKey,
-                        "createRideShareLink",
+                        RideShareLinkResponseErasure.OPERATION,
                         rideId + ";" + (recipient == null ? "-" : recipient.masked()),
                         HttpStatus.CREATED.value(),
-                        http.getRequestURI()),
+                        http.getRequestURI(),
+                        erasure::atReplay),
                 () -> links.create(passenger, rideId, recipient));
     }
 

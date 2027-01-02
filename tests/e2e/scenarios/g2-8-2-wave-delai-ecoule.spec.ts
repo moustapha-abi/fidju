@@ -11,8 +11,8 @@ import { fermerLeService } from '../outils/caisse';
  * section 4 ; L1-PAY-01, L1-PAY-02, ADR 0009, ADR 0061 décision 6 ; `websocket.md` 3.2 et 3.4).
  *
  * Ce scénario n'initie aucun paiement Wave (la session en attente est jouée par G2-7.4). La course est commandée avec le
- * mode `WAVE`, terminée, et le délai d'attente court sans tentative de paiement. « Wave refusé ou abandonné » n'est pas
- * joué (notification signée de Wave), ni les écrans de l'app et du back-office.
+ * mode `WAVE`, terminée, et le délai d'attente court sans tentative de paiement. « Wave refusé » est joué par
+ * `g2-8-9-wave-refuse-especes.spec.ts` ; l'abandon et les écrans de l'app et du back-office ne le sont pas.
  *
  * **Délai d'essai, sans règle métier** : le titulaire saisit la valeur réelle (L1-PAY-02, question ouverte). Le délai
  * d'avant est remis en fin d'essai ; s'il n'avait jamais été saisi, la valeur d'essai reste en base de développement (un

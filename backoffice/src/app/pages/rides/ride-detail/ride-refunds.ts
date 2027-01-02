@@ -20,7 +20,9 @@ import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import {
   exactXof,
+  isAwaitingSupport,
   isRefundablePayment,
+  REFUND_OUTCOME_ROLES,
   rideCancelledByKey,
   ridePaymentMethodKey,
   ridePaymentRefundBlock,
@@ -38,6 +40,16 @@ interface RefundCard {
   readonly payment: Payment | null;
   /** Paiement à rembourser de nouveau après cet échec, ou `null`. */
   readonly retry: Payment | null;
+  /** « À vérifier » : ce que dit l'encadré, et la saisie de l'issue offerte ou non. */
+  readonly check: RefundCheck | null;
+}
+
+/** Encadré d'un remboursement « à vérifier ». */
+interface RefundCheck {
+  readonly helpKey: string;
+  /** Renvois épuisés, lu par un rôle qui ne note pas l'issue. */
+  readonly supportOnly: boolean;
+  readonly recordable: boolean;
 }
 
 /**
@@ -60,6 +72,8 @@ export class RideRefundList implements OnInit {
   readonly paymentsRead = input(false);
   /** « Nouvelle tentative » après un échec. */
   readonly refundRequested = output<Payment>();
+  /** « Noter l'issue » d'un remboursement à vérifier. */
+  readonly outcomeRequested = output<Refund>();
   /** « Actualiser » ou « Réessayer » : le parent relit les paiements et les remboursements. */
   readonly refreshRequested = output<void>();
 
@@ -76,7 +90,9 @@ export class RideRefundList implements OnInit {
 
   protected readonly cards = computed<readonly RefundCard[]>(() => {
     const items = this.state().items;
-    const readable = this.store().readable() && this.paymentsRead();
+    const listRead = this.store().readable();
+    const readable = listRead && this.paymentsRead();
+    const support = this.auth.hasAnyRole(REFUND_OUTCOME_ROLES);
     return items.map((refund, index) => {
       const payment = this.payments().find((known) => known.id === refund.paymentId) ?? null;
       // Seulement sur la demande la plus récente du paiement, et si plus rien ne s'y oppose.
@@ -90,7 +106,7 @@ export class RideRefundList implements OnInit {
         ridePaymentRefundBlock(payment, items) === null
           ? payment
           : null;
-      return { refund, payment, retry };
+      return { refund, payment, retry, check: refundCheck(refund, support, listRead) };
     });
   });
 
@@ -116,4 +132,21 @@ export class RideRefundList implements OnInit {
   protected canRetryRead(error: ApiError): boolean {
     return error.status !== 401 && error.status !== 403 && error.status !== 404;
   }
+}
+
+/**
+ * Pendant les renvois à Wave, rien à noter. Ensuite, le support note l'issue, sur une liste à
+ * jour seulement ; les autres lisent que seul le support le peut.
+ */
+function refundCheck(refund: Refund, support: boolean, listRead: boolean): RefundCheck | null {
+  if (refund.status !== 'UNCONFIRMED') {
+    return null;
+  }
+  const due = isAwaitingSupport(refund);
+  const help = !due ? 'retrying' : support ? 'support' : 'other';
+  return {
+    helpKey: `rides.detail.refunds.unconfirmedHelp.${help}`,
+    supportOnly: due && !support,
+    recordable: due && support && listRead,
+  };
 }

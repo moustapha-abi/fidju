@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -21,6 +23,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import sn.fidju.account.ActivePassengerLock;
+import sn.fidju.account.PassengerAccountDisabledException;
 
 /**
  * Écritures du service des installations push, sans base : l'enregistrement est un seul ordre atomique d'insertion ou de
@@ -33,8 +37,22 @@ class PushDeviceServiceTests {
     private static final String TOKEN = "jeton-fcm-fictif-abcdef";
 
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-    private final PushDeviceService service = new PushDeviceService(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ActivePassengerLock passengers = mock(ActivePassengerLock.class);
+    private final PushDeviceService service =
+            new PushDeviceService(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), passengers);
     private final PushDeviceCaller caller = new PushDeviceCaller(UUID.randomUUID(), Set.of("PASSENGER"));
+
+    @Test
+    void aDisabledPassengerAccountRegistersNothing() {
+        doThrow(PassengerAccountDisabledException.class).when(passengers).lockActive(caller.userId());
+
+        assertThatThrownBy(() -> service.register(
+                        caller,
+                        new PushDeviceOrder(INSTALLATION, PushPlatform.ANDROID, PushApp.PASSENGER, TOKEN, "1.0")))
+                .isInstanceOf(PassengerAccountDisabledException.class);
+
+        verifyNoInteractions(jdbc);
+    }
 
     @Test
     @SuppressWarnings("unchecked")

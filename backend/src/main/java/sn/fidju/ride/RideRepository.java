@@ -79,6 +79,10 @@ class RideRepository {
     private static final String UPDATE_LAST_PAYMENT_STATUS = UPDATE_PAYMENT_ATTEMPT
             + " AND last_payment_id = :lastPaymentId";
 
+    private static final String UPDATE_REFUNDED_AMOUNT = "UPDATE fidju.rides SET revision = :revision,"
+            + " refunded_amount_xof = :refundedAmountXof"
+            + " WHERE id = :id AND status = 'PAYEE' AND revision = :fromRevision";
+
     /**
      * Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. Sur une course
      * anonymisée (V38), la destination effacée n'est pas réécrite : les trois colonnes restent nulles.
@@ -112,7 +116,7 @@ class RideRepository {
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id, payment_status,"
-            + " mobile_payment_deadline_at, anonymized_at, promo_code"
+            + " mobile_payment_deadline_at, anonymized_at, promo_code, refunded_amount_xof"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -489,6 +493,18 @@ class RideRepository {
                 == 1;
     }
 
+    /** Total remboursé d'une course {@code PAYEE} ({@link StoredRide#refunded}). */
+    void updateRefundedAmount(StoredRide from, StoredRide to) {
+        int updated = jdbc.update(UPDATE_REFUNDED_AMOUNT, new MapSqlParameterSource()
+                .addValue("id", to.id())
+                .addValue("revision", to.revision())
+                .addValue("refundedAmountXof", to.paid().refundedAmountXof())
+                .addValue("fromRevision", from.revision()));
+        if (updated != 1) {
+            throw new IllegalStateException("Course " + to.id() + " modifiée pendant son remboursement.");
+        }
+    }
+
     /** Course anonymisée (V38) ; lue dans la transaction de l'écriture, course déjà verrouillée. */
     private boolean isAnonymized(UUID id) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
@@ -838,7 +854,11 @@ class RideRepository {
         if (at == null) {
             return null;
         }
-        return new StoredRide.Paid(rs.getObject("last_payment_id", UUID.class), rs.getLong("final_price_xof"), at);
+        return new StoredRide.Paid(
+                rs.getObject("last_payment_id", UUID.class),
+                rs.getLong("final_price_xof"),
+                at,
+                rs.getLong("refunded_amount_xof"));
     }
 
     /** Annulation lue (migration V13), ou {@code null} : la contrainte rides_cancellation_ck la rend complète ou vide. */

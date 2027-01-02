@@ -135,6 +135,12 @@ fidju:
   # fleet:
   #   maintenance-due-by-date:
   #     enabled: true
+  # Vérification des permis de conduire (L1-DRV-03), alerte DRIVER_LICENSE_EXPIRING : chaque jour à 00:05 dans le fuseau
+  # business-zone et au démarrage. Réglage technique ; désactivé dans les tests. Le préavis n'est pas ici : il se saisit
+  # par updateDriverSettings.
+  # driver:
+  #   license-expiry-check:
+  #     enabled: true
   # Livraisons d'événements en échec (sn.fidju.shared.EventPublicationResubmission). Détail : backend/README.md,
   # « Registre de publications des événements ».
   # - alert-after, retry-for, delete-after : fixés par la décision du product owner du 1er novembre 2026 (option A).
@@ -241,8 +247,8 @@ fidju:
       response-delay-days: ${FIDJU_ACCOUNT_DELETION_RESPONSE_DELAY_DAYS:}
       retry-interval: ${FIDJU_ACCOUNT_DELETION_RETRY_INTERVAL:1m}
       # Effacement à l'échéance, irréversible : fermé par défaut. Il faut aussi processing-delay-days et
-      # accounting-records-retention-months. Verrou : avec true, le cœur refuse de démarrer tant que ride, safety et
-      # notification n'ont pas leur implémentation de PassengerDataEraser.
+      # accounting-records-retention-months. Verrou : avec true, le cœur refuse de démarrer tant qu'un de ride, safety et
+      # notification n'a pas son implémentation de PassengerDataEraser. Manque encore : ride.
       erasure-enabled: ${FIDJU_ACCOUNT_DELETION_ERASURE_ENABLED:false}
     # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
     # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
@@ -435,6 +441,8 @@ fidju:
     # décidés, aucune valeur ; tant qu'un seul manque, createRideShareLink répond 429 RATE_LIMITED.
     share-link:
       validity: ${FIDJU_RIDE_SHARE_LINK_VALIDITY:2h}
+      # Pause entre deux retraits du jeton des réponses mémorisées des liens expirés (issue #894). Valeur technique.
+      response-erasure-interval: ${FIDJU_RIDE_SHARE_LINK_RESPONSE_ERASURE_INTERVAL:PT1M}
       url-template: ${FIDJU_RIDE_SHARE_LINK_URL_TEMPLATE:}
       max-links-per-ride: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_RIDE:}
       max-links-per-passenger: ${FIDJU_RIDE_SHARE_LINK_MAX_PER_PASSENGER:}

@@ -22,8 +22,9 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Trois temps pour un remboursement par le fournisseur : {@link #reserve} valide en base le remboursement
  * {@code PENDING} et sa réservation ; {@link #callProvider} appelle la passerelle hors de toute transaction, puis écrit
- * l'issue sous le verrou de la course. Un remboursement manuel est réussi dès {@link #reserve}. Ni la course ni la
- * remise de caisse ne changent (choix R4 A), et aucun message temps réel n'est émis ({@code websocket.md}).
+ * l'issue sous le verrou de la course. Un remboursement manuel est réussi dès {@link #reserve}. Ni le statut de la
+ * course ni la remise de caisse ne changent (choix R4 A), et aucun message temps réel n'est émis ({@code websocket.md}).
+ * Au passage à {@code SUCCEEDED}, la course porte le total remboursé et sa {@code revision} avance (L1-PAY-04).
  *
  * <p>Un remboursement {@code UNCONFIRMED} reste réservé : le renvoi de la demande par le cœur n'est pas réalisé, ni la
  * saisie de son issue (contrat à amender).
@@ -227,7 +228,13 @@ class RefundService {
         return payments.findById(paymentId).orElseThrow(PaymentException::paymentNotFound);
     }
 
+    /**
+     * Remboursement réussi, cumuls du paiement déjà à jour : porte le total sur la course (même transaction, course
+     * verrouillée) puis publie {@link RefundSucceeded}.
+     */
     private void publishSucceeded(StoredRefund refund, Instant now) {
+        StoredPayment payment = payments.findById(refund.paymentId()).orElseThrow();
+        rides.applyRefundedAmount(refund.rideId(), payment.id(), payment.refundedAmountXof());
         events.publishEvent(new RefundSucceeded(
                 refund.id(), refund.paymentId(), refund.rideId(), refund.amountXof(), refund.completedAt(), now));
     }

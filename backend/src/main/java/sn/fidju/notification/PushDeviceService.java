@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import sn.fidju.account.ActivePassengerLock;
 
 /**
  * Installations push (L1-NOT-01, partie 1) : enregistrement ou renouvellement du jeton d'une installation pour le compte
@@ -47,10 +48,12 @@ class PushDeviceService {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
+    private final ActivePassengerLock passengers;
 
-    PushDeviceService(NamedParameterJdbcTemplate jdbc, Clock clock) {
+    PushDeviceService(NamedParameterJdbcTemplate jdbc, Clock clock, ActivePassengerLock passengers) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.passengers = passengers;
     }
 
     /**
@@ -58,8 +61,14 @@ class PushDeviceService {
      *
      * @throws PushDeviceException {@code 409 PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT} si l'installation est à un autre compte
      *     et que le jeton reçu diffère du jeton enregistré
+     * @throws sn.fidju.account.PassengerAccountDisabledException compte passager désactivé (suppression demandée)
      */
     PushDeviceView register(PushDeviceCaller caller, PushDeviceOrder order) {
+        // Sérialisé avec la suppression du compte (L1-ACC-03) : un enregistrement accepté par la sécurité juste avant la
+        // demande ne recrée pas un jeton après la suppression de ceux du compte.
+        if (caller.roles().contains("PASSENGER")) {
+            passengers.lockActive(caller.userId());
+        }
         OffsetDateTime now = clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC);
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("installationId", order.installationId())

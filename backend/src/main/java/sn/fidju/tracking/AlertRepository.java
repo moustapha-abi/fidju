@@ -32,7 +32,16 @@ class AlertRepository {
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
             + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id,"
             + " raised_by_id, raised_by_role, passenger_id, escalated_by_sms_at,"
-            + " tablet_id, held_actions, held_since, expired_actions, held_safety_outcome, safety_alert_id";
+            + " tablet_id, held_actions, held_since, expired_actions, held_safety_outcome, safety_alert_id,"
+            + " driver_document_id";
+
+    private static final String INSERT_DRIVER_LICENSE = "INSERT INTO alerts (id, type, status, driver_id,"
+            + " driver_document_id, due_date, created_at) VALUES (:id, 'DRIVER_LICENSE_EXPIRING', 'OPEN', :driverId,"
+            + " :documentId, :dueDate, CAST(:createdAt AS timestamptz))"
+            + " ON CONFLICT (driver_id) WHERE type = 'DRIVER_LICENSE_EXPIRING' AND status <> 'RESOLVED' DO NOTHING";
+
+    /** Espace de noms du verrou « permis » par chauffeur ; valeur arbitraire, à ne pas réutiliser. */
+    private static final int DRIVER_LICENSE_LOCK_NAMESPACE = 0x44524c43;
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
@@ -93,6 +102,14 @@ class AlertRepository {
             + " CAST(:createdAt AS timestamptz), CAST(:raisedById AS uuid), :raisedByRole,"
             + " CAST(:passengerId AS uuid))";
 
+    /** Auteur passager remplacé, jamais effacé : une alerte {@code SAFETY} a toujours un auteur (V31). */
+    static final String DETACH_PASSENGER = "UPDATE alerts SET passenger_id = NULL,"
+            + " raised_by_id = CASE WHEN raised_by_id = CAST(:passengerId AS uuid) THEN gen_random_uuid()"
+            + " ELSE raised_by_id END"
+            + " WHERE type = 'SAFETY' AND (passenger_id = CAST(:passengerId AS uuid)"
+            + " OR raised_by_id = CAST(:passengerId AS uuid))"
+            + " RETURNING id";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     AlertRepository(NamedParameterJdbcTemplate jdbc) {
@@ -122,7 +139,33 @@ class AlertRepository {
             Instant resolvedAt,
             MaintenanceDue maintenanceDue,
             Safety safety,
-            HeldDetail heldDetail) {
+            HeldDetail heldDetail,
+            DriverLicense driverLicense) {
+
+        /** Alerte qui n'est pas de type {@code DRIVER_LICENSE_EXPIRING}. */
+        StoredAlert(
+                UUID id,
+                AlertType type,
+                AlertStatus status,
+                UUID vehicleId,
+                UUID driverId,
+                UUID shiftId,
+                UUID rideId,
+                GeoPoint position,
+                Instant positionRecordedAt,
+                Instant createdAt,
+                Instant acknowledgedAt,
+                UUID acknowledgedById,
+                String acknowledgedByRole,
+                String acknowledgementComment,
+                Instant resolvedAt,
+                MaintenanceDue maintenanceDue,
+                Safety safety,
+                HeldDetail heldDetail) {
+            this(id, type, status, vehicleId, driverId, shiftId, rideId, position, positionRecordedAt, createdAt,
+                    acknowledgedAt, acknowledgedById, acknowledgedByRole, acknowledgementComment, resolvedAt,
+                    maintenanceDue, safety, heldDetail, null);
+        }
 
         /** Alerte qui n'est pas de type {@code HELD_DRIVER_ACTIONS} ni {@code HELD_SAFETY_ALERT}. */
         StoredAlert(
@@ -177,6 +220,62 @@ class AlertRepository {
                     + ", maintenancePlanId=" + (maintenanceDue == null ? null : maintenanceDue.planId())
                     + ", coordonnées et commentaire masqués]";
         }
+    }
+
+    /**
+     * Permis d'une alerte {@code DRIVER_LICENSE_EXPIRING} (V76).
+     *
+     * @param expiresOn date d'expiration ({@code due_date})
+     */
+    record DriverLicense(UUID driverDocumentId, LocalDate expiresOn) {
+
+        DriverLicense {
+            Objects.requireNonNull(driverDocumentId, "driverDocumentId");
+            Objects.requireNonNull(expiresOn, "expiresOn");
+        }
+
+        @Override
+        public String toString() {
+            return "DriverLicense[driverDocumentId=" + driverDocumentId + "]";
+        }
+    }
+
+    /** Verrou consultatif de transaction : les réévaluations du permis d'un chauffeur passent l'une après l'autre. */
+    void lockDriverLicense(UUID driverId) {
+        jdbc.query(
+                "SELECT pg_advisory_xact_lock(:namespace, :driverKey)",
+                new MapSqlParameterSource()
+                        .addValue("namespace", DRIVER_LICENSE_LOCK_NAMESPACE)
+                        .addValue("driverKey", Objects.requireNonNull(driverId, "driverId").hashCode()),
+                (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
+    /** Alerte « permis » ouverte ou accusée du chauffeur (au plus une, index unique partiel). */
+    Optional<StoredAlert> findUnresolvedDriverLicense(UUID driverId) {
+        return jdbc.query(
+                        "SELECT " + COLUMNS + " FROM alerts WHERE driver_id = :driverId"
+                                + " AND type = 'DRIVER_LICENSE_EXPIRING' AND status <> 'RESOLVED'",
+                        new MapSqlParameterSource("driverId", driverId),
+                        (rs, row) -> map(rs))
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Crée l'alerte « permis », sauf doublon (alerte non résolue du chauffeur).
+     *
+     * @return vrai si l'alerte a été créée
+     */
+    boolean insertDriverLicense(UUID id, UUID driverId, DriverLicense license, Instant createdAt) {
+        return jdbc.update(
+                        INSERT_DRIVER_LICENSE,
+                        new MapSqlParameterSource()
+                                .addValue("id", id)
+                                .addValue("driverId", driverId)
+                                .addValue("documentId", license.driverDocumentId())
+                                .addValue("dueDate", license.expiresOn(), java.sql.Types.DATE)
+                                .addValue("createdAt", utc(createdAt)))
+                == 1;
     }
 
     /**
@@ -255,6 +354,11 @@ class AlertRepository {
         public String toString() {
             return "NewSafetyAlert[id=" + id + ", rideId=" + rideId + ", coordonnées masquées]";
         }
+    }
+
+    /** Détache le compte du passager des alertes {@code SAFETY} et rend les alertes modifiées (L1-ACC-03). */
+    List<UUID> detachPassenger(UUID passengerId) {
+        return jdbc.queryForList(DETACH_PASSENGER, new MapSqlParameterSource("passengerId", passengerId), UUID.class);
     }
 
     /** Crée l'alerte {@code SAFETY}, ouverte. */
@@ -746,7 +850,16 @@ class AlertRepository {
                 instant(rs, "resolved_at"),
                 maintenanceDue(rs),
                 safety(rs),
-                heldDetail(rs));
+                heldDetail(rs),
+                driverLicense(rs));
+    }
+
+    /** Permis d'une alerte {@code DRIVER_LICENSE_EXPIRING}, {@code null} pour les autres types. */
+    private static DriverLicense driverLicense(ResultSet rs) throws SQLException {
+        UUID documentId = rs.getObject("driver_document_id", UUID.class);
+        return documentId == null
+                ? null
+                : new DriverLicense(documentId, rs.getObject("due_date", LocalDate.class));
     }
 
     /** Détail d'une alerte d'actions ou d'alerte de sécurité gardées, {@code null} pour une alerte sans téléphone. */

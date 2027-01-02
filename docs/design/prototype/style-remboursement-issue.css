@@ -1,0 +1,22 @@
+/* FIDJU — prototype : bandeau du support et carte « À vérifier » (L1-PAY-03, proposition 80). Rouge non employé :
+   un remboursement à vérifier est un avertissement, pas une alerte de sécurité. */
+.ri-alerte.fsb-msg { margin-bottom: 16px; }
+.ri-alerte.fsb-msg > div { flex: 1; min-width: 0; }
+.ri-alerte h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.ri-alerte ul { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.ri-alerte li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-weight: 700; }
+.ri-verif { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--jaune-clair); box-shadow: inset 0 0 0 1.5px var(--jaune); color: var(--noir); font-size: 14px; line-height: 1.45; }
+.ri-verif p { margin: 0; }
+.ri-verif-titre { font-weight: 800; }
+.ri-seul { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+.ri-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+.rb-carte .ri-boutons .fsb-b { align-self: auto; }
+.ri-texte { border-top: 1px solid var(--gris-200); padding-top: 6px; }
+.ri-texte p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.ri-texte p:first-child { color: var(--gris-600); font-weight: 600; font-size: 13px; }
+/* Zoom 200 % (fenêtre basse) : le volet défile en entier, titre et boutons compris, au lieu de les garder fixes */
+@media (max-height: 500px) {
+  .ri-volet { overflow-y: auto; }
+  .ri-volet .fsb-vcorps { flex: none; overflow: visible; }
+  .ri-volet .fsb-actions { position: static; margin-top: 0; }
+}

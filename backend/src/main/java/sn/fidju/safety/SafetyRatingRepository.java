@@ -10,8 +10,9 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Table {@code ratings} (V42) : écriture d'une note. Une note est écrite une fois et jamais modifiée ({@code fidju_app}
- * n'a pas le droit {@code UPDATE}, {@code afterMigrate.sql}). Aucun journal : ni note, ni commentaire.
+ * Table {@code ratings} (V42) : écriture d'une note. Une note est écrite une fois ; seul l'effacement d'un compte passager
+ * ({@link SafetyPassengerDataEraser}) la détache ensuite du compte et efface son commentaire ({@code fidju_app} n'a le
+ * droit {@code UPDATE} que sur ces colonnes, {@code afterMigrate.sql}). Aucun journal : ni note, ni commentaire.
  */
 @Repository
 class SafetyRatingRepository {
