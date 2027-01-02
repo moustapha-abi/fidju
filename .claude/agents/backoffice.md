@@ -33,3 +33,7 @@ Les écrans de référence sont décrits dans `docs/conception/maquettes.md`.
 
 - `ng lint`, `ng test` et `ng build` passent.
 - Captures des écrans modifiés jointes à la pull request.
+
+## Avant toute poussée
+
+Lancer en local `npm ci`, `npm run lint`, `npm test`, `npm run build`. Une seule poussée par tour de corrections, au plus une relance manuelle de la CI par commit de tête, aucune relance d'essai quand Actions est en panne (`CLAUDE.md`, « Façon de travailler »).

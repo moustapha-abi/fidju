@@ -89,8 +89,48 @@ else
   echecs=$((echecs + 1))
 fi
 
+# --branche (workflow_dispatch hors main) : dépôt jetable avec une « main » qui avance après la
+# création de la branche ; seuls les fichiers de la branche comptent.
+depot="$(mktemp -d)"
+trap 'rm -rf "$depot"' EXIT
+g() { git -C "$depot" -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false "$@"; }
+ecrire() {
+  mkdir -p "$depot/$(dirname "$1")"
+  echo "$2" >"$depot/$1"
+  g add -- "$1"
+  g commit -q -m "$1"
+}
+branche() { # <nom attendu> <paquets> <ios> <base>
+  total=$((total + 1))
+  local obtenu
+  obtenu="$(cd "$depot" && "$script" --branche "$4" 2>/dev/null)"
+  if [ "$obtenu" = "$(printf '%s\nios=%s\n' "$2" "$3")" ]; then
+    echo "ok    $1"
+  else
+    echo "ECHEC $1 (obtenu : ${obtenu//$'\n'/ | })"
+    echecs=$((echecs + 1))
+  fi
+}
+g init -q -b main
+ecrire README.md base
+g checkout -q -b travail
+ecrire mobile/chauffeur/lib/a.dart un
+g checkout -q main
+ecrire mobile/shared/lib/b.dart main-avance
+g checkout -q travail
+branche "branche : seulement ses fichiers, pas ceux de main" 'paquets=["chauffeur"]' false main
+g checkout -q -b vide main
+branche "branche sans écart avec main : prudence" "$TOUS" true main
+total=$((total + 1))
+if (cd "$depot" && "$script" --branche inexistante >/dev/null 2>&1); then
+  echo "ECHEC base illisible acceptée"
+  echecs=$((echecs + 1))
+else
+  echo "ok    base illisible : échec"
+fi
+
 # Option absente ou inconnue : sortie non nulle.
-for args in "" "--inconnue" "--tout --fichiers"; do
+for args in "" "--inconnue" "--tout --fichiers" "--branche"; do
   total=$((total + 1))
   # shellcheck disable=SC2086  # découpage voulu des options
   if "$script" $args >/dev/null 2>&1 </dev/null; then

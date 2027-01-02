@@ -57,6 +57,8 @@ jobs:
         run: |
           jq empty keycloak/realm-fidju.json
           shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh keycloak/demarrer-dev.sh
+          # Contrôle « main a changé ? » des exécutions de nuit (backend.yml, mobile.yml, issue #908).
+          scripts/tester-main-a-change.sh
           # Royaume de développement, connexion du chauffeur (issue #294, ADR 0055) : thème FIDJU,
           # politique CSP de même origine avec, dans form-action, le back-office de développement et le schéma privé, clients de tablette
           # sans connexion directe ni flux implicite, PKCE, retour limité au schéma privé.
