@@ -211,7 +211,7 @@ test.describe('Critères 2 et 7 — remboursement d\'une course payée', () => {
         ]);
         expect(apres.revision).toBeGreaterThan(avant.revision);
         // Les autres vues ne portent pas le total remboursé.
-        for (const lecteur of [operateur, support, api]) {
+        for (const lecteur of [operateur, support, gestionnaire, api]) {
           expect(Object.keys(await lireCourse(lecteur, rideId))).not.toContain('refundedAmountXof');
         }
         const evenements = await operateur.listerEvenementsCourse(rideId);
@@ -299,6 +299,7 @@ test.describe('Critères 2 et 7 — remboursement d\'une course payée', () => {
         paiement.amountXof,
         [paiement.amountXof],
       ]);
+      expect(Object.keys(recu.refunds[0] ?? {}).sort()).toEqual(['amountXof', 'refundedAt']);
     };
 
     const paiementUn = premiere.paiement as Paiement;
