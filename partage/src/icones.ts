@@ -10,6 +10,7 @@ export const ICONES = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/>',
   valide: '<path d="M4.5 12.5l5 5 10-11"/>',
   fermer: '<path d="M6 6l12 12M18 6L6 18"/>',
+  tricycle: '<circle cx="6" cy="17.5" r="2.5"/><circle cx="18" cy="17.5" r="2.5"/><path d="M3.5 17.5V9.5a3 3 0 0 1 3-3H14l3.5 5.5H21v5.5h-.5"/><path d="M8.5 17.5h7"/><path d="M14 6.5V12h3.5"/><path d="M8 6.5V12h6"/>',
 } as const;
 
 export type NomIcone = keyof typeof ICONES;

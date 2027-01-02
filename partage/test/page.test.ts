@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { repondre } from '../bouchon/reponses.js';
 import { lireTrajet, Resultat } from '../src/api.js';
+import type { CreerCarte } from '../src/carte/vue.js';
+import type { Position } from '../src/course.js';
 import { demarrer } from '../src/page.js';
 
 const lireBouchon = (jeton: string) =>
@@ -12,9 +14,16 @@ const lireBouchon = (jeton: string) =>
 
 let enLigne = true;
 
+/* Carte de test : la vraie demande WebGL, elle est contrôlée par les captures. */
+function fausseCarte() {
+  const carte = { placer: vi.fn<(position: Position) => void>(), detruire: vi.fn() };
+  return { ...carte, creer: vi.fn<CreerCarte>(async () => carte) };
+}
+
 async function ouvrir(
   fragment: string,
   lire: (jeton: string) => Promise<Resultat> = lireBouchon,
+  creerCarte: CreerCarte = fausseCarte().creer,
 ): Promise<HTMLElement> {
   document.body.innerHTML = '<main id="c"></main><p id="a"></p>';
   window.history.replaceState(null, '', `/${fragment}`);
@@ -34,6 +43,7 @@ async function ouvrir(
     annonces: document.getElementById('a') as HTMLElement,
     fenetre,
     lire,
+    creerCarte,
     maintenant: () => new Date('2027-01-02T10:26:00Z'),
   });
   await attendre();
@@ -152,9 +162,142 @@ describe('page du proche', () => {
   it('pose les valeurs reçues comme du texte', async () => {
     const page = await ouvrir('#bouchon-acceptee', async () => ({
       type: 'course',
-      course: { phase: 'acceptee', prenom: '<img src=x>', tricycle: null, releveA: null },
+      course: {
+        phase: 'acceptee',
+        prenom: '<img src=x>',
+        tricycle: null,
+        position: null,
+        releveA: null,
+      },
     }));
     expect(page.querySelector('img')).toBeNull();
     expect(texte(page)).toContain('<img src=x>');
+  });
+});
+
+const ICI = { lat: 12.5681, lng: -16.2719 };
+const LA = { lat: 12.575, lng: -16.265 };
+
+/** Réponse « Chauffeur en route » à la position donnée. */
+async function a(position: Position | null, heure = '2027-01-02T10:28:00Z'): Promise<Resultat> {
+  return {
+    type: 'course',
+    course: {
+      phase: 'acceptee',
+      prenom: 'Modou',
+      tricycle: null,
+      position,
+      releveA: position ? new Date(heure) : null,
+    },
+  };
+}
+
+describe('carte de la page du proche', () => {
+  beforeEach(() => {
+    enLigne = true;
+  });
+
+  const appuyer = async (page: HTMLElement) => {
+    page.querySelector('button')?.click();
+    await attendre();
+  };
+
+  it.each(['bouchon-acceptee', 'bouchon-sur-place', 'bouchon-en-course'])(
+    '%s : carte à la position reçue, avec texte alternatif et attribution',
+    async (jeton) => {
+      const carte = fausseCarte();
+      const page = await ouvrir(`#${jeton}`, lireBouchon, carte.creer);
+      expect(carte.creer).toHaveBeenCalledTimes(1);
+      expect(carte.creer.mock.calls[0]?.[1]).toEqual(ICI);
+      expect(page.querySelector('.pw-plan')?.getAttribute('role')).toBe('img');
+      expect(page.querySelector('.pw-plan')?.getAttribute('aria-label')).toBe(
+        'Carte\u00a0: position du tricycle relevée à 10:25',
+      );
+      const lien = page.querySelector<HTMLAnchorElement>('.pw-attrib');
+      expect(lien?.textContent).toBe('© les contributeurs d’OpenStreetMap');
+      expect(lien?.href).toBe('https://www.openstreetmap.org/copyright');
+      expect(lien?.rel).toContain('noreferrer');
+    },
+  );
+
+  it.each([
+    'bouchon-recherche',
+    'bouchon-sans-position',
+    'bouchon-terminee',
+    'bouchon-course-annulee',
+    'bouchon-erreur-serveur',
+    'inconnu-0000000000',
+  ])('%s : pas de carte', async (jeton) => {
+    const carte = fausseCarte();
+    const page = await ouvrir(`#${jeton}`, lireBouchon, carte.creer);
+    expect(page.querySelector('.pw-carte, .pw-plan')).toBeNull();
+    expect(carte.creer).not.toHaveBeenCalled();
+  });
+
+  it('déplace la même carte après « Actualiser »', async () => {
+    const carte = fausseCarte();
+    const lire = vi.fn(lireBouchon);
+    const page = await ouvrir('#bouchon-acceptee', lire, carte.creer);
+    const plan = page.querySelector('.pw-plan');
+    lire.mockReturnValueOnce(a(LA));
+    await appuyer(page);
+    expect(carte.creer).toHaveBeenCalledTimes(1);
+    expect(carte.placer).toHaveBeenLastCalledWith(LA);
+    expect(page.querySelector('.pw-plan')).toBe(plan);
+    expect(plan?.getAttribute('aria-label')).toContain('10:28');
+    expect(page.textContent).toContain('Position relevée à 10:28');
+  });
+
+  it('garde la carte après un échec d’actualisation et sans réseau', async () => {
+    const carte = fausseCarte();
+    const lire = vi.fn(lireBouchon);
+    const page = await ouvrir('#bouchon-acceptee', lire, carte.creer);
+    lire.mockResolvedValueOnce({ type: 'erreur' });
+    await appuyer(page);
+    enLigne = false;
+    fenetre.dispatchEvent(new Event('offline'));
+    expect(page.querySelector('.pw-plan')).not.toBeNull();
+    expect(carte.detruire).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Promise<Resultat>]>([
+    ['la position disparaît', () => a(null)],
+    ['la course se termine', () => lireBouchon('bouchon-terminee')],
+    ['le lien expire', () => lireBouchon('inconnu-0000000000')],
+  ])('détruit la carte quand %s', async (_, reponse) => {
+    const carte = fausseCarte();
+    const lire = vi.fn(lireBouchon);
+    const page = await ouvrir('#bouchon-acceptee', lire, carte.creer);
+    lire.mockReturnValueOnce(reponse());
+    await appuyer(page);
+    expect(page.querySelector('.pw-plan')).toBeNull();
+    expect(carte.detruire).toHaveBeenCalledTimes(1);
+  });
+
+  it('garde l’heure seule si la carte ne peut pas être dessinée, et réessaie ensuite', async () => {
+    const carte = fausseCarte();
+    carte.creer.mockRejectedValueOnce(new Error('WebGL indisponible'));
+    const page = await ouvrir('#bouchon-acceptee', lireBouchon, carte.creer);
+    expect(page.querySelector('.pw-carte, .pw-plan')).toBeNull();
+    expect(page.textContent).toContain('Position relevée à 10:25');
+    await appuyer(page);
+    expect(carte.creer).toHaveBeenCalledTimes(2);
+    expect(page.querySelector('.pw-plan')).not.toBeNull();
+  });
+
+  it('détruit une carte prête après la disparition de la position', async () => {
+    const carte = fausseCarte();
+    let finir: () => void = () => undefined;
+    carte.creer.mockReturnValueOnce(
+      new Promise((fin) => (finir = () => fin({ placer: carte.placer, detruire: carte.detruire }))),
+    );
+    const lire = vi.fn(lireBouchon);
+    const page = await ouvrir('#bouchon-acceptee', lire, carte.creer);
+    lire.mockReturnValueOnce(a(null));
+    await appuyer(page);
+    finir();
+    await attendre();
+    expect(carte.detruire).toHaveBeenCalledTimes(1);
+    expect(carte.placer).not.toHaveBeenCalled();
   });
 });

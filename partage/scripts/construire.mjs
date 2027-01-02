@@ -38,3 +38,30 @@ for (const jeu of ['latin', 'latin-ext']) {
   );
 }
 cpSync(join(police, 'LICENSE'), join(dist, 'fonts', 'LICENCE-OFL.txt'));
+
+// Bibliothèques de carte, copiées telles quelles des paquets npm (versions figées), servies par la
+// page : aucun CDN. PMTiles (script classique) embarque fflate.
+const paquet = (nom) => join(racine, 'node_modules', nom);
+const vendor = join(dist, 'vendor');
+mkdirSync(vendor, { recursive: true });
+for (const [source, cible] of [
+  ['maplibre-gl/dist/maplibre-gl.mjs', 'maplibre-gl.mjs'],
+  ['maplibre-gl/dist/maplibre-gl-worker.mjs', 'maplibre-gl-worker.mjs'],
+  ['maplibre-gl/dist/maplibre-gl.css', 'maplibre-gl.css'],
+  ['pmtiles/dist/pmtiles.js', 'pmtiles.js'],
+  ['@protomaps/basemaps/dist/esm/index.js', 'basemaps.mjs'],
+  ['maplibre-gl/LICENSE.txt', 'LICENCE-maplibre-gl.txt'],
+  ['fflate/LICENSE', 'LICENCE-fflate.txt'],
+]) {
+  cpSync(paquet(source), join(vendor, cible));
+}
+// PMTiles et les styles Protomaps n'ont pas de fichier de licence dans leur paquet.
+writeFileSync(
+  join(vendor, 'LICENCES.txt'),
+  ['pmtiles', '@protomaps/basemaps']
+    .map((nom) => {
+      const p = JSON.parse(readFileSync(paquet(`${nom}/package.json`), 'utf8'));
+      return `${p.name} ${p.version}, licence ${p.license}, ${p.repository?.url ?? `https://www.npmjs.com/package/${p.name}`}\n`;
+    })
+    .join(''),
+);

@@ -69,6 +69,16 @@ main { flex: 1; display: flex; flex-direction: column; }
 .pw-releve { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 18px; box-shadow: inset 0 0 0 1.5px var(--gris-200); font-size: 1rem; }
 .pw-releve b { font-weight: 800; font-variant-numeric: tabular-nums; }
 
+.pw-carte { display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; box-shadow: inset 0 0 0 1.5px var(--gris-200); }
+.pw-cadre { position: relative; height: 248px; background: var(--gris-100); }
+/* « position » doublée : la feuille de MapLibre, chargée après celle-ci, ne doit pas l'emporter. */
+.pw-cadre .pw-plan { position: absolute; inset: 0; overflow: hidden; font: inherit; }
+.pw-carte .pw-releve { box-shadow: none; }
+.pw-marqueur { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 3px solid var(--noir); border-radius: 50%; background: var(--jaune); color: var(--noir); box-shadow: 0 0 0 2px var(--blanc); }
+/* Attribution toujours visible (ODbL) ; zone tactile de 48 px autour de la pastille. */
+.pw-attrib { position: absolute; left: 0; bottom: 0; display: flex; align-items: flex-end; max-width: 100%; min-width: 48px; min-height: 48px; padding: 0 8px 6px; color: var(--noir); font-size: 0.75rem; font-weight: 600; }
+.pw-attrib span { padding: 2px 6px; border-radius: 6px; background: var(--blanc); }
+
 .msg { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-radius: 14px; font-size: 1rem; font-weight: 500; line-height: 1.4; }
 .msg-err { background: var(--rouge-clair); color: var(--rouge); }
 .msg-hl { background: var(--noir); color: var(--blanc); }
@@ -100,5 +110,10 @@ main { flex: 1; display: flex; flex-direction: column; }
 @media (min-width: 900px) {
   .pw-tete { justify-content: flex-start; gap: 24px; padding: 18px 40px; font-size: 1.125rem; }
   .pw-corps { padding-top: 24px; }
+  /* Avec la carte : informations à gauche, carte à droite (maquette, proposition 75). */
+  .pw-corps.avec-carte { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); grid-auto-rows: min-content; align-content: start; column-gap: 32px; row-gap: 14px; max-width: none; padding: 24px 40px 0; }
+  .pw-corps.avec-carte > * { grid-column: 1; }
+  .pw-corps.avec-carte > .pw-carte { grid-column: 2; grid-row: 1 / span 12; height: 640px; }
+  .pw-carte .pw-cadre { flex: 1; height: auto; min-height: 0; }
   .pw-pied { padding: 4px 40px 8px; text-align: left; }
 }

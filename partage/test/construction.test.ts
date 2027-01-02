@@ -26,11 +26,17 @@ describe('page construite', () => {
 
   it('n’appelle aucune ressource d’un tiers, hors le lien de confidentialité', () => {
     const adresses = fichiers(dist)
-      .filter((f) => /\.(html|js|css)$/.test(f))
+      /* Les bibliothèques copiées citent des adresses en commentaire : `npm run captures`
+         contrôle qu'aucune adresse tierce n'est appelée. */
+      .filter((f) => /\.(html|js|css)$/.test(f) && !f.startsWith(join(dist, 'vendor')))
       .flatMap((f) => readFileSync(f, 'utf8').match(/https?:\/\/[^\s'")]+/g) ?? [])
       /* Espace de noms SVG : un identifiant, jamais demandé au réseau. */
       .filter((adresse) => adresse !== 'http://www.w3.org/2000/svg');
-    expect(adresses).toEqual(['https://fidju.sn/confidentialite.html']);
+    /* Deux liens de navigation, rien n'en est chargé. */
+    expect([...adresses].sort()).toEqual([
+      'https://fidju.sn/confidentialite.html',
+      'https://www.openstreetmap.org/copyright',
+    ]);
   });
 
   it('écrit les textes dans la page et ferme la politique de contenu', () => {
@@ -39,6 +45,23 @@ describe('page construite', () => {
     expect(page).toContain('<title>Trajet partagé · FIDJU</title>');
     expect(page).toContain("connect-src 'self'");
     expect(page).toContain('name="referrer" content="no-referrer"');
+  });
+
+  it('sert les bibliothèques de carte avec la page et n’ouvre que le fil de calcul', () => {
+    for (const fichier of [
+      'maplibre-gl.mjs',
+      'maplibre-gl-worker.mjs',
+      'maplibre-gl.css',
+      'pmtiles.js',
+      'basemaps.mjs',
+      'LICENCE-maplibre-gl.txt',
+    ]) {
+      expect(statSync(join(dist, 'vendor', fichier)).size, fichier).toBeGreaterThan(0);
+    }
+    const page = readFileSync(join(dist, 'index.html'), 'utf8');
+    expect(page).toContain(
+      "content=\"default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'\"",
+    );
   });
 
   it('sert le logo et l’icône du client, identiques à ceux du site', () => {

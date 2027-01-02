@@ -22,6 +22,8 @@ export const textes = {
   'web.chauffeur': 'Chauffeur',
   'web.tricycle': 'Tricycle {n}',
   'web.releve': 'Position relevée à {h}',
+  'web.carteA11y': 'Carte\u00a0: position du tricycle relevée à {h}',
+  'web.attribution': '© les contributeurs d’OpenStreetMap',
   'web.sansPosition': 'La position du tricycle n’est pas encore disponible.',
   'web.actualiser': 'Actualiser',
   'web.actualisation': 'Actualisation…',

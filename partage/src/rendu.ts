@@ -1,3 +1,4 @@
+import type { VueCarte } from './carte/vue.js';
 import type { Course, Phase } from './course.js';
 import type { Ecran } from './ecran.js';
 import { heureDakar } from './heure.js';
@@ -8,7 +9,12 @@ export interface Contexte {
   enLigne: boolean;
   /** Relit la course : « Actualiser » et « Réessayer ». */
   relire: () => void;
+  /** Carte gardée d'un affichage à l'autre. */
+  carte: VueCarte;
 }
+
+/** Page de licence des données cartographiques : simple lien, rien n'en est chargé. */
+const OSM = 'https://www.openstreetmap.org/copyright';
 
 const STATUTS: Record<
   Exclude<Phase, 'terminee' | 'annulee'>,
@@ -98,15 +104,25 @@ function carteChauffeur(course: Course): HTMLElement | null {
   );
 }
 
-function position(course: Course): HTMLElement | null {
-  if (course.releveA) {
-    return el(
-      'p',
-      'pw-releve',
-      icone('horloge', 22),
-      avecHeure('web.releve', heureDakar(course.releveA)),
-    );
+function attribution(): HTMLAnchorElement {
+  const lien = el('a', 'pw-attrib', el('span', '', t('web.attribution')));
+  lien.id = 'attribution';
+  lien.href = OSM;
+  lien.target = '_blank';
+  lien.rel = 'noopener noreferrer';
+  return lien;
+}
+
+/** La carte et l'heure du relevé ; l'heure seule si la carte ne peut pas être dessinée. */
+function position(course: Course, carte: VueCarte): HTMLElement | null {
+  if (course.position && course.releveA) {
+    const heure = heureDakar(course.releveA);
+    const releve = el('p', 'pw-releve', icone('horloge', 22), avecHeure('web.releve', heure));
+    const plan = carte.plan(course.position, t('web.carteA11y', { h: heure }));
+    if (!plan) return releve;
+    return el('section', 'pw-carte', el('div', 'pw-cadre', plan, attribution()), releve);
   }
+  carte.retirer();
   /* Sans chauffeur attribué, il n'y a pas de position à attendre. */
   if (course.prenom === null && course.tricycle === null) return null;
   return el(
@@ -122,6 +138,8 @@ function corpsCourse(
   contexte: Contexte,
 ): HTMLElement {
   const { course } = ecran;
+  /* Course close : plus de position, la carte est détruite. */
+  if (course.phase === 'terminee' || course.phase === 'annulee') contexte.carte.retirer();
   if (course.phase === 'terminee') {
     return message(rond('valide', 'vert'), 'web.st.terminee', 'web.st.termineeTexte');
   }
@@ -154,9 +172,10 @@ function corpsCourse(
   actualiser.disabled = !contexte.enLigne;
   /* Pendant la demande, le bouton garde le focus : il n'est pas désactivé. */
   if (ecran.enCours) actualiser.setAttribute('aria-disabled', 'true');
+  const situation = position(course, contexte.carte);
   return el(
     'div',
-    'pw-corps',
+    situation?.classList.contains('pw-carte') ? 'pw-corps avec-carte' : 'pw-corps',
     avis,
     el(
       'div',
@@ -165,7 +184,7 @@ function corpsCourse(
       el('div', '', el('h1', '', t(statut.titre)), el('p', '', t(statut.texte))),
     ),
     carteChauffeur(course),
-    position(course),
+    situation,
     actualiser,
   );
 }
@@ -173,6 +192,7 @@ function corpsCourse(
 export function rendre(cible: HTMLElement, ecran: Ecran, contexte: Contexte): void {
   const focus = cible.contains(document.activeElement) ? document.activeElement?.id : undefined;
   let corps: HTMLElement;
+  if (ecran.type !== 'course') contexte.carte.retirer();
   switch (ecran.type) {
     case 'chargement': {
       const tourne = el('span', 'spinner');

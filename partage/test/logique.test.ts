@@ -61,8 +61,21 @@ describe('lecture de SharedRideView', () => {
       phase: 'acceptee',
       prenom: 'Modou',
       tricycle: { numero: '02', plaque: 'DEMO-ZG-02' },
+      position: { lat: 12.5681, lng: -16.2719 },
       releveA: new Date('2027-01-02T10:25:00Z'),
     });
+  });
+
+  it.each([
+    ['absente', null, '2027-01-02T10:25:00Z'],
+    ['sans coordonnées', {}, '2027-01-02T10:25:00Z'],
+    ['en texte', { lat: '12.5', lng: '-16.2' }, '2027-01-02T10:25:00Z'],
+    ['hors bornes', { lat: 91, lng: -16.2 }, '2027-01-02T10:25:00Z'],
+    ['sans heure', { lat: 12.5, lng: -16.2 }, null],
+    ['à l’heure illisible', { lat: 12.5, lng: -16.2 }, 'hier'],
+  ])('ne retient pas une position %s', (_, lastPosition, lastPositionAt) => {
+    const course = lireCourse({ status: 'ACCEPTEE', lastPosition, lastPositionAt });
+    expect(course).toMatchObject({ position: null, releveA: null });
   });
 
   it('ne garde ni chauffeur ni position après la fin de la course', () => {
@@ -71,6 +84,7 @@ describe('lecture de SharedRideView', () => {
       phase: 'terminee',
       prenom: null,
       tricycle: null,
+      position: null,
       releveA: null,
     });
   });

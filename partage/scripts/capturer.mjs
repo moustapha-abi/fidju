@@ -1,6 +1,6 @@
-// Captures de chaque état de la page construite, sur le bouchon, à 360 × 800 en densité 2, et d'un
-// état sur grand écran (1280 × 800), avec contrôle des débordements, des zones tactiles, des contrastes, des adresses appelées et de la
-// console. Playwright et Chromium sont ceux du poste : `npm run captures [dossier]`.
+// Captures de chaque état de la page construite, sur le bouchon (réponses et fond de carte
+// fictifs), à 360 × 800 et 1280 × 800 en densité 2, avec contrôle des débordements, des zones
+// tactiles, des contrastes, de la présence de la carte, des adresses appelées et de la console. Playwright et Chromium sont ceux du poste : `npm run captures [dossier]`.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -10,18 +10,19 @@ import { creerServeur } from './serveur.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sortie =
-  process.argv[2] ?? join(racine, 'docs', 'design', 'captures', '2027-01-02-page-du-proche');
+  process.argv[2] ?? join(racine, 'docs', 'design', 'captures', '2027-01-02-page-du-proche-carte');
 mkdirSync(sortie, { recursive: true });
 
 const API = '**/api/v1/shared-rides/*';
 const ETATS = [
-  { nom: '01-chauffeur-en-route', jeton: 'bouchon-acceptee' },
-  { nom: '02-chauffeur-sur-place', jeton: 'bouchon-sur-place' },
-  { nom: '03-course-en-cours', jeton: 'bouchon-en-course' },
+  { nom: '01-chauffeur-en-route', jeton: 'bouchon-acceptee', carte: true },
+  { nom: '02-chauffeur-sur-place', jeton: 'bouchon-sur-place', carte: true },
+  { nom: '03-course-en-cours', jeton: 'bouchon-en-course', carte: true },
   { nom: '04-position-indisponible', jeton: 'bouchon-sans-position' },
   {
     nom: '05-actualisation-en-echec',
     jeton: 'bouchon-acceptee',
+    carte: true,
     async apres(page) {
       await page.route(API, (route) => route.fulfill({ status: 500, body: '{}' }));
       await page.click('#relire');
@@ -31,6 +32,7 @@ const ETATS = [
   {
     nom: '06-sans-reseau',
     jeton: 'bouchon-acceptee',
+    carte: true,
     async apres(page) {
       await page.context().setOffline(true);
       await page.waitForSelector('.msg-hl');
@@ -47,7 +49,6 @@ const ETATS = [
     attendre: '.spinner',
   },
   { nom: '12-chargement-impossible', jeton: 'bouchon-erreur-serveur' },
-  { nom: '01-chauffeur-en-route', jeton: 'bouchon-acceptee', largeur: 1280 },
 ];
 
 function controler() {
@@ -91,8 +92,7 @@ const origine = `http://127.0.0.1:${serveur.address().port}`;
 const navigateur = await chromium.launch();
 const echecs = [];
 
-for (const etat of ETATS) {
-  const largeur = etat.largeur ?? 360;
+for (const [largeur, etat] of [360, 1280].flatMap((l) => ETATS.map((e) => [l, e]))) {
   // Texte à 100 % (capturé) puis à 200 % (contrôlé seulement).
   for (const taille of [100, 200]) {
     const contexte = await navigateur.newContext({
@@ -110,7 +110,7 @@ for (const etat of ETATS) {
       if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
         signaler(m.text());
     });
-    page.on('request', (requete) => {
+    contexte.on('request', (requete) => {
       if (!requete.url().startsWith(`${origine}/`)) signaler(`tiers appelé : ${requete.url()}`);
       if (requete.url().includes('/api/') && requete.headers()['referer'])
         signaler('en-tête Referer envoyé au cœur');
@@ -118,7 +118,11 @@ for (const etat of ETATS) {
     await etat.avant?.(page);
     await page.goto(`${origine}/#${etat.jeton}`);
     await page.waitForSelector(etat.attendre ?? '#contenu > div:not(:has(.spinner))');
+    const carteDessinee = () => page.waitForSelector('.pw-plan[data-prete]', { timeout: 15_000 });
+    if (etat.carte) await carteDessinee();
     await etat.apres?.(page);
+    if ((await page.locator('.pw-plan canvas').count()) !== (etat.carte ? 1 : 0))
+      signaler(etat.carte ? 'carte absente' : 'carte inattendue');
     await page.evaluate(() => document.fonts.ready);
     if (taille === 200) {
       await page.evaluate(() => {
@@ -144,4 +148,4 @@ if (echecs.length) {
   console.error(echecs.join('\n'));
   process.exit(1);
 }
-console.log(`${ETATS.length} captures dans ${sortie}, contrôles passés.`);
+console.log(`${2 * ETATS.length} captures dans ${sortie}, contrôles passés.`);
