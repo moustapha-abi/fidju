@@ -4,6 +4,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'alert_models.dart';
+import 'alert_position.dart';
 
 /// `triggerSafetyAlert` (`docs/api/openapi.yaml`, `POST /api/v1/safety/alerts`),
 /// rôles `PASSENGER` et `DRIVER`, `Idempotency-Key` obligatoire.
@@ -178,12 +179,19 @@ bool isAlertAction(OutboxPendingAction action) =>
 
 /// Alerte de sécurité d'après le contrat : `triggerSafetyAlert`.
 class ApiAlertGateway implements AlertGateway {
-  const ApiAlertGateway(this._transport);
+  const ApiAlertGateway(this._transport, {this.position});
 
   final AlertTransport _transport;
 
+  /// Position déjà connue au moment du geste ([alertPositionProvider]) ; absente ou `null` :
+  /// l'alerte part sans position.
+  final AlertPositionSource? position;
+
   @override
   Future<AlertResult> send(String rideId) async {
+    // Lue avant toute attente : c'est la position du geste. Elle est enregistrée avec l'alerte
+    // dans la file chiffrée et repart telle quelle (même corps, même `Idempotency-Key`).
+    final Map<String, Object>? point = _point();
     // Une alerte de cette course déjà dans la file : on la retrouve, on n'en crée pas une
     // seconde. Une lecture de la file qui échoue lève : l'appelant n'affirme rien.
     final String? existing = await _transport.pendingKeyForRide(rideId);
@@ -194,7 +202,9 @@ class ApiAlertGateway implements AlertGateway {
     }
     final EnqueueResult result;
     try {
-      result = await _transport.enqueue(body: <String, Object>{'rideId': rideId});
+      result = await _transport.enqueue(
+        body: <String, Object>{'rideId': rideId, 'position': ?point},
+      );
     } on OutboxRefusedException {
       // Aucune session ouverte (ou expirée) : rien n'est enregistré ni envoyé.
       return const AlertRefused(AlertFailure.sessionRequired);
@@ -204,6 +214,18 @@ class ApiAlertGateway implements AlertGateway {
       Rejected(:final ApiProblem problem) => _refused(problem),
       Queued(:final String? idempotencyKey) => AlertQueued(idempotencyKey),
     };
+  }
+
+  /// `Point` du contrat, `null` sans position lisible : rien ne retient l'alerte.
+  Map<String, Object>? _point() {
+    final LocationFix? fix;
+    try {
+      fix = position?.call();
+    } on Object {
+      return null;
+    }
+    if (fix == null || !fix.latitude.isFinite || !fix.longitude.isFinite) return null;
+    return <String, Object>{'lat': fix.latitude, 'lng': fix.longitude};
   }
 
   // Seul `201` dit que l'alerte existe : jamais « envoyée » sans lui.
@@ -265,5 +287,8 @@ class ApiAlertGateway implements AlertGateway {
 /// (`outboxRepositoryProvider`) que l'app fournit avec la session ; les tests remplacent ce
 /// provider par un faux.
 final Provider<AlertGateway> alertGatewayProvider = Provider<AlertGateway>(
-  (Ref ref) => ApiAlertGateway(OutboxAlertTransport(outbox: ref.watch(outboxRepositoryProvider))),
+  (Ref ref) => ApiAlertGateway(
+    OutboxAlertTransport(outbox: ref.watch(outboxRepositoryProvider)),
+    position: ref.watch(alertPositionProvider),
+  ),
 );

@@ -54,6 +54,15 @@ class ContinuousLocationReader implements LocationReader, LocationUpdates {
     _close(const LocationReadException(LocationFailure.unknown));
   }
 
+  /// La dernière position du flux, reçue depuis moins de [maxFixAge] : celle que [read]
+  /// rendrait sans attendre. Un flux devenu muet (GPS coupé, signal perdu) ne donne donc
+  /// plus rien au-delà de cet âge.
+  @override
+  LocationFix? get recentFix {
+    final LocationFix? last = _last;
+    return last != null && _elapsed() - _lastAt <= maxFixAge ? last : null;
+  }
+
   @override
   Future<LocationFix> read({required Duration timeLimit}) async {
     if (!_wanted) return _inner.read(timeLimit: timeLimit);
@@ -65,8 +74,8 @@ class ContinuousLocationReader implements LocationReader, LocationUpdates {
     // Suivi arrêté pendant l'attente : aucun flux n'est rouvert.
     if (!_wanted) throw const LocationReadException(LocationFailure.unknown);
     _open();
-    final LocationFix? last = _last;
-    if (last != null && _elapsed() - _lastAt <= maxFixAge) return last;
+    final LocationFix? recent = recentFix;
+    if (recent != null) return recent;
     final Completer<LocationFix> waiting = _waiting ??= Completer<LocationFix>();
     try {
       return await waiting.future.timeout(timeLimit);

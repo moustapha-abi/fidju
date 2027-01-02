@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
+import 'package:chauffeur/features/alert/alert_position.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -78,12 +79,60 @@ void main() {
   });
 
   group('demande d\'une alerte', () {
-    test('toute alerte passe par la file : la course seule dans le corps, aucune position', () async {
+    test('toute alerte passe par la file : sans position connue, la course seule dans le corps', () async {
       await gateway.send(rideId);
 
       expect(transport.enqueued, <Object?>[
         <String, Object>{'rideId': rideId},
       ]);
+    });
+
+    test('position connue au geste : jointe au format `Point` du contrat', () async {
+      gateway = ApiAlertGateway(
+        transport,
+        position: () => const LocationFix(latitude: 12.5833, longitude: -16.2719),
+      );
+
+      await gateway.send(rideId);
+
+      expect(transport.enqueued, <Object?>[
+        <String, Object>{
+          'rideId': rideId,
+          'position': <String, Object>{'lat': 12.5833, 'lng': -16.2719},
+        },
+      ]);
+    });
+
+    test('la position est celle du geste, lue avant toute attente', () async {
+      LocationFix known = const LocationFix(latitude: 12.1, longitude: -16.2);
+      gateway = ApiAlertGateway(transport, position: () => known);
+
+      final Future<AlertResult> sending = gateway.send(rideId);
+      known = const LocationFix(latitude: 12.9, longitude: -16.9);
+      await sending;
+
+      expect((transport.enqueued.single as Map<String, Object>)['position'], <String, Object>{
+        'lat': 12.1,
+        'lng': -16.2,
+      });
+    });
+
+    test('aucune position, lecture en échec ou valeur illisible : l\'alerte part sans position', () async {
+      final List<AlertPositionSource> sources = <AlertPositionSource>[
+        () => null,
+        () => throw StateError('lecteur en échec'),
+        () => const LocationFix(latitude: double.nan, longitude: -16.2),
+        () => const LocationFix(latitude: 12.5, longitude: double.infinity),
+      ];
+      for (final AlertPositionSource source in sources) {
+        transport.enqueued.clear();
+
+        await ApiAlertGateway(transport, position: source).send(rideId);
+
+        expect(transport.enqueued, <Object?>[
+          <String, Object>{'rideId': rideId},
+        ]);
+      }
     });
 
     test('201 tout de suite : envoyée', () async {

@@ -30,6 +30,12 @@ class SharedAccessLocationReader implements LocationReader, LocationUpdates {
   }
 
   @override
+  LocationFix? get recentFix => switch (_inner) {
+    final LocationUpdates updates => updates.recentFix,
+    _ => null,
+  };
+
+  @override
   Future<LocationAccess> checkAccess() => _inner.checkAccess();
 
   @override

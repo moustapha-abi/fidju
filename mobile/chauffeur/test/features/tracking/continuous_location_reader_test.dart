@@ -70,6 +70,38 @@ void main() {
     expect(device.single.reads, 0);
   });
 
+  test('position déjà connue : rendue sans lecture, sans ouvrir de flux, oubliée à l\'arrêt', () async {
+    expect(device.reader.recentFix, isNull);
+    device.reader.startUpdates();
+    expect(device.reader.recentFix, isNull);
+    expect(device.opened, 0);
+
+    final Future<LocationFix> first = device.read();
+    await pumpEventQueue();
+    await device.emit(12.1);
+    await first;
+
+    expect(device.reader.recentFix?.latitude, 12.1);
+    expect(SharedAccessLocationReader(device.reader).recentFix?.latitude, 12.1);
+    expect(device.single.reads, 0);
+
+    device.reader.stopUpdates();
+    expect(device.reader.recentFix, isNull);
+  });
+
+  test('flux devenu muet : au-delà de l\'âge maximal, plus de position connue', () async {
+    device.reader.startUpdates();
+    final Future<LocationFix> first = device.read();
+    await pumpEventQueue();
+    await device.emit(12.1);
+    await first;
+
+    device.elapsed = device.reader.maxFixAge;
+    expect(device.reader.recentFix?.latitude, 12.1);
+    device.elapsed = device.reader.maxFixAge + const Duration(milliseconds: 1);
+    expect(device.reader.recentFix, isNull);
+  });
+
   test('chaque lecture rend la dernière position reçue, sans rouvrir le flux', () async {
     device.reader.startUpdates();
     final Future<LocationFix> first = device.read();
